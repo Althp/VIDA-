@@ -1,10 +1,12 @@
 {
   "name": "vida-plus",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "private": true,
   "description": "Vida+ — controle de financas, agenda, tarefas e assessor pessoal",
   "scripts": {
     "preview": "node tools/serve.mjs",
+    "bump": "node tools/bump-version.mjs",
+    "csv": "node tools/export-csv.mjs",
     "sync:ios": "cap sync ios",
     "test": "node tools/smoke-test.mjs && node tools/ui-test.mjs",
     "test:smoke": "node tools/smoke-test.mjs",

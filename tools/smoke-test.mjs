@@ -1,6 +1,8 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -15,18 +17,19 @@ const localStorage = {
 
 const sandbox = {
   console, Math, Date, JSON, Intl, Number, String, Array, Object, Map, Set, RegExp, Error,
-  Promise, parseInt, parseFloat, isFinite, isNaN,
+  Promise, parseInt, parseFloat, isFinite, isNaN, btoa, atob,
   setTimeout, clearTimeout, setInterval: () => 0, clearInterval: () => {},
   localStorage,
 };
 const ctx = vm.createContext(sandbox);
 
-for (const f of ['core.js', 'finance.js', 'agenda.js', 'tasks.js', 'home.js', 'assistant.js', 'main.js']) {
+for (const f of ['core.js', 'finance.js', 'agenda.js', 'tasks.js', 'home.js', 'assistant.js', 'sync.js', 'main.js']) {
   const code = fs.readFileSync(path.join(jsDir, f), 'utf8');
   vm.runInContext(code, ctx, { filename: f });
 }
 
 const results = [];
+const pending = [];
 function check(name, fn) {
   try {
     const detail = fn();
@@ -34,6 +37,19 @@ function check(name, fn) {
   } catch (e) {
     results.push({ name, ok: false, detail: e && e.message ? e.message : String(e) });
   }
+}
+function checkAsync(name, fn) {
+  const entry = { name, ok: false, detail: '' };
+  results.push(entry);
+  pending.push((async () => {
+    try {
+      entry.detail = (await fn()) || '';
+      entry.ok = true;
+    } catch (e) {
+      entry.detail = e && e.message ? e.message : String(e);
+      entry.ok = false;
+    }
+  })());
 }
 function assert(cond, msg) { if (!cond) throw new Error(msg || 'assertion failed'); }
 
@@ -276,6 +292,23 @@ check('CSV de lançamentos', () => {
   return lines.length + ' linhas';
 });
 
+check('export-csv no PC reproduz o CSV do app', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vidaplus-csv-'));
+  try {
+    const backupPath = path.join(tmp, 'backup.json');
+    const outPath = path.join(tmp, 'lancamentos.csv');
+    fs.writeFileSync(backupPath, run('exportDBText()'), 'utf8');
+    const res = spawnSync(process.execPath, [path.join(root, 'tools', 'export-csv.mjs'), backupPath, outPath], { encoding: 'utf8' });
+    assert(res.status === 0, 'exit ' + res.status + ': ' + res.stderr);
+    const csv = fs.readFileSync(outPath, 'utf8');
+    assert(csv === run('transactionsCSV()'), 'CSV do PC difere do app');
+    assert(csv.startsWith('\ufeff') && csv.includes('\r\n'), 'formato CSV');
+    return 'identico (' + csv.split('\r\n').length + ' linhas)';
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 check('briefing e chat', () => {
   run('ensureAssistantBriefing()');
   assert(run('db.chat.length') >= 1, 'chat vazio');
@@ -352,6 +385,225 @@ check('lembrete de backup (backupStale)', () => {
   return 'ok';
 });
 
+function makeFakeWebRTCNetwork() {
+  let seq = 0;
+  const offers = new Map();
+  const answers = new Map();
+
+  class FakeEventSource {
+    constructor() { this._listeners = new Map(); }
+    addEventListener(type, fn) {
+      if (!this._listeners.has(type)) this._listeners.set(type, []);
+      this._listeners.get(type).push(fn);
+    }
+    removeEventListener(type, fn) {
+      const list = this._listeners.get(type);
+      if (!list) return;
+      const i = list.indexOf(fn);
+      if (i >= 0) list.splice(i, 1);
+    }
+    _emit(type, ev) {
+      const list = (this._listeners.get(type) || []).slice();
+      for (const fn of list) {
+        try { fn(ev); } catch (e) { console.error('fake webrtc:', e); }
+      }
+    }
+  }
+
+  class FakeDataChannel extends FakeEventSource {
+    constructor(label) {
+      super();
+      this.label = label;
+      this.readyState = 'connecting';
+      this.bufferedAmount = 0;
+      this.peer = null;
+    }
+    send(data) {
+      if (this.readyState !== 'open') throw new Error('channel not open');
+      const target = this.peer;
+      setTimeout(() => {
+        if (target && target.readyState === 'open') target._emit('message', { data });
+      }, 0);
+    }
+    close() {
+      if (this.readyState === 'closed') return;
+      this.readyState = 'closed';
+    }
+  }
+
+  class FakeRTCPeerConnection extends FakeEventSource {
+    constructor(config) {
+      super();
+      this.config = config;
+      this.iceGatheringState = 'new';
+      this.connectionState = 'new';
+      this.signalingState = 'stable';
+      this.localDescription = null;
+      this.remoteDescription = null;
+      this._offerId = null;
+      this._senderDc = null;
+    }
+    createDataChannel(label) {
+      this._senderDc = new FakeDataChannel(label);
+      return this._senderDc;
+    }
+    createOffer() {
+      const id = ++seq;
+      this._offerId = id;
+      offers.set(id, this);
+      return Promise.resolve({ type: 'offer', sdp: `v=0\r\no=fake-offer-${id}` });
+    }
+    createAnswer() {
+      const id = ++seq;
+      answers.set(id, { pc: this, offerPc: offers.get(this._offerId) });
+      return Promise.resolve({ type: 'answer', sdp: `v=0\r\no=fake-answer-${id}` });
+    }
+    setLocalDescription(desc) {
+      this.localDescription = { type: desc.type, sdp: desc.sdp };
+      this.iceGatheringState = 'complete';
+      this._emit('icegatheringstatechange', {});
+      return Promise.resolve();
+    }
+    setRemoteDescription(desc) {
+      this.remoteDescription = { type: desc.type, sdp: desc.sdp };
+      if (desc.type === 'offer') {
+        const m = /fake-offer-(\d+)/.exec(desc.sdp);
+        if (!m || !offers.has(Number(m[1]))) return Promise.reject(new Error('bad offer'));
+        this._offerId = Number(m[1]);
+      } else if (desc.type === 'answer') {
+        const m = /fake-answer-(\d+)/.exec(desc.sdp);
+        const rec = m ? answers.get(Number(m[1])) : null;
+        if (!rec) return Promise.reject(new Error('bad answer'));
+        const senderPc = this;
+        const receiverPc = rec.pc;
+        setTimeout(() => {
+          senderPc.connectionState = 'connected';
+          receiverPc.connectionState = 'connected';
+          const sendDc = senderPc._senderDc;
+          const recvDc = new FakeDataChannel(sendDc.label);
+          recvDc.peer = sendDc;
+          sendDc.peer = recvDc;
+          sendDc.readyState = 'open';
+          recvDc.readyState = 'open';
+          receiverPc._emit('datachannel', { channel: recvDc });
+          recvDc._emit('open', {});
+          sendDc._emit('open', {});
+        }, 0);
+      }
+      return Promise.resolve();
+    }
+    close() {
+      this.connectionState = 'closed';
+      this.signalingState = 'closed';
+    }
+  }
+
+  return { PC: FakeRTCPeerConnection };
+}
+
+function makeSyncContext(FakePC) {
+  const store = {};
+  const localStorage = {
+    getItem: (k) => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = String(v); },
+    removeItem: (k) => { delete store[k]; },
+  };
+  const sb = {
+    console, Math, Date, JSON, Intl, Number, String, Array, Object, Map, Set, RegExp, Error,
+    Promise, parseInt, parseFloat, isFinite, isNaN, btoa, atob,
+    setTimeout, clearTimeout, setInterval: () => 0, clearInterval: () => {},
+    localStorage, RTCPeerConnection: FakePC,
+  };
+  const sctx = vm.createContext(sb);
+  for (const f of ['core.js', 'finance.js', 'sync.js']) {
+    vm.runInContext(fs.readFileSync(path.join(jsDir, f), 'utf8'), sctx, { filename: f });
+  }
+  return { store, run: (code) => vm.runInContext(code, sctx) };
+}
+
+async function waitFor(fn, timeout = 3000) {
+  const start = Date.now();
+  while (Date.now() - start < timeout) {
+    let ok = false;
+    try { ok = !!fn(); } catch (e) { ok = false; }
+    if (ok) return true;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  return false;
+}
+
+checkAsync('transferência P2P envia e importa dados entre navegadores', async () => {
+  const net = makeFakeWebRTCNetwork();
+  const sender = makeSyncContext(net.PC);
+  const receiver = makeSyncContext(net.PC);
+
+  sender.run(`
+    db = defaultDB('Ana');
+    db.settings.onboarded = true;
+    db.transactions.push({ id: 'tx-1', type: 'expense', amount: 4590, categoryId: 'cat-food', accountId: 'acc-bank', date: '2026-12-10', note: 'Mercado', createdAt: 1 });
+    db.tasks.push({ id: 'tk-1', title: 'Pagar conta', done: false });
+    saveDB();
+  `);
+  receiver.run(`
+    db = defaultDB('PC');
+    db.settings.onboarded = true;
+    db.transactions.push({ id: 'old', type: 'income', amount: 100, categoryId: 'cat-salary', accountId: 'acc-bank', date: '2026-12-01', note: 'Antigo', createdAt: 2 });
+    saveDB();
+  `);
+
+  let invalid = false;
+  try { sender.run("syncDecodeCode('VIDA-SYNC1:O:!!!!')"); } catch (e) { invalid = /inválido/i.test(e.message); }
+  assert(invalid, 'codec deveria rejeitar código inválido');
+
+  const offerCode = await sender.run(`(async () => {
+    const r = await syncCreateOffer();
+    return syncEncodeCode('offer', r.sdp);
+  })()`);
+  assert(/^VIDA-SYNC1:O:/.test(offerCode), 'código de oferta: ' + offerCode.slice(0, 30));
+
+  const answerCode = await receiver.run(`(async () => {
+    const r = await syncCreateAnswer(${JSON.stringify(offerCode)});
+    return syncEncodeCode('answer', r.sdp);
+  })()`);
+  assert(/^VIDA-SYNC1:A:/.test(answerCode), 'código de resposta: ' + answerCode.slice(0, 30));
+
+  await sender.run(`syncApplyAnswer(${JSON.stringify(answerCode)})`);
+  assert(await waitFor(() => receiver.run('!!(syncSession && syncSession.meta)')), 'destinatário não recebeu metadados');
+  assert(receiver.run('syncSession.meta.summary.transactions') === 1, 'resumo de lançamentos: ' + receiver.run('JSON.stringify(syncSession.meta.summary)'));
+  assert(receiver.run('syncSession.meta.sender') === 'Ana', 'remetente: ' + receiver.run('syncSession.meta.sender'));
+
+  assert(receiver.run('syncAcceptTransfer()') === true, 'aceitar falhou');
+  assert(await waitFor(() => receiver.run("db.settings.name === 'Ana' && db.transactions.length === 1 && db.transactions[0].id === 'tx-1'")), 'dados não importados: ' + receiver.run('JSON.stringify(db.transactions)'));
+  assert(receiver.run("db.tasks.length === 1 && db.tasks[0].title === 'Pagar conta'"), 'tarefas não importadas');
+
+  const backup = JSON.parse(receiver.store['vidaplus.autobackup']);
+  assert(backup.transactions.length === 1 && backup.transactions[0].id === 'old' && backup.settings.name === 'PC', 'backup automático do destinatário: ' + JSON.stringify(backup.transactions));
+  const saved = JSON.parse(receiver.store['vidaplus.v2']);
+  assert(saved.transactions.length === 1 && saved.transactions[0].id === 'tx-1', 'não persistiu no localStorage');
+
+  assert(await waitFor(() => sender.run('syncSession === null')), 'remetente não recebeu confirmação');
+  assert(await waitFor(() => receiver.run('syncSession === null'), 2500), 'sessão do destinatário não encerrou');
+  return 'Ana -> PC: 1 lançamento, 1 tarefa';
+});
+
+checkAsync('transferência P2P: recusar mantém os dados do destinatário', async () => {
+  const net = makeFakeWebRTCNetwork();
+  const sender = makeSyncContext(net.PC);
+  const receiver = makeSyncContext(net.PC);
+  sender.run("db = defaultDB('Ana'); db.transactions.push({ id: 'tx-1', type: 'expense', amount: 100, categoryId: 'cat-food', accountId: 'acc-bank', date: '2026-12-10', note: 'X', createdAt: 1 });");
+  receiver.run("db = defaultDB('PC'); db.transactions.push({ id: 'own', type: 'income', amount: 200, categoryId: 'cat-salary', accountId: 'acc-bank', date: '2026-12-01', note: 'Meu', createdAt: 2 }); saveDB();");
+  const offerCode = await sender.run(`(async () => { const r = await syncCreateOffer(); return syncEncodeCode('offer', r.sdp); })()`);
+  const answerCode = await receiver.run(`(async () => { const r = await syncCreateAnswer(${JSON.stringify(offerCode)}); return syncEncodeCode('answer', r.sdp); })()`);
+  await sender.run(`syncApplyAnswer(${JSON.stringify(answerCode)})`);
+  assert(await waitFor(() => receiver.run('!!(syncSession && syncSession.meta)')), 'sem metadados para recusar');
+  assert(receiver.run('syncRejectTransfer()') === true, 'recusar falhou');
+  assert(await waitFor(() => sender.run('syncSession === null')), 'remetente não soube da recusa');
+  assert(receiver.run("db.transactions.length === 1 && db.transactions[0].id === 'own'"), 'dados do destinatário mudaram após recusa');
+  receiver.run('syncDispose()');
+  return 'recusado sem alterar dados';
+});
+
+await Promise.all(pending);
 let fail = 0;
 for (const r of results) {
   if (!r.ok) fail++;
