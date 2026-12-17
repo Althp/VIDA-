@@ -33,8 +33,10 @@ function driveLastSyncLabel() {
 function driveSaveLastSync() {
   try { localStorage.setItem(DRIVE_LAST_SYNC_KEY, new Date().toISOString()); } catch (e) { /* armazenamento indisponível */ }
   if (typeof document !== 'undefined') {
-    const label = document.getElementById('set-sync-last');
-    if (label) label.textContent = driveLastSyncLabel();
+    for (const id of ['set-sync-last', 'home-sync-last']) {
+      const label = document.getElementById(id);
+      if (label) label.textContent = driveLastSyncLabel();
+    }
   }
 }
 
