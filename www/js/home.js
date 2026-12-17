@@ -117,6 +117,12 @@ function homeHTML() {
       ${savingsHtml}
     </div>
 
+    <button class="home-sync-card" type="button" data-home-sync aria-label="Abrir sincronização do Google Drive">
+      <span class="home-sync-icon">${icon('cloud')}</span>
+      <span class="home-sync-copy"><b>Sincronizar no Google Drive</b><small id="home-sync-last">${typeof driveLastSyncLabel === 'function' ? esc(driveLastSyncLabel()) : 'Sincronize seus dados entre aparelhos'}</small></span>
+      <span class="home-sync-cta">Sincronizar</span>
+    </button>
+
     ${tipHtml}
     ${backupNudgeHTML()}
 
@@ -155,6 +161,11 @@ function homeHTML() {
 }
 
 function onHomeClick(e) {
+  if (e.target.closest('[data-home-sync]')) {
+    if (typeof openDriveSyncSheet === 'function') openDriveSyncSheet();
+    return;
+  }
+
   const quick = e.target.closest('[data-home-quick]');
   if (quick) {
     const k = quick.dataset.homeQuick;
@@ -189,3 +200,4 @@ function onHomeClick(e) {
     else if (dest === 'backup') openExportSheet();
   }
 }
+
