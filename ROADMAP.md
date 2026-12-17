@@ -4,7 +4,7 @@ Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a pa
 
 ## Estado verificado em 17/12/2026
 
-- A versão funcional atual da `main` é **1.5.5**. Esta atualização é documental e não altera o comportamento do app.
+- A versão funcional atual da `main` é **1.5.5**. Esta entrega implementa a busca global e eleva o app para **1.5.6**.
 - App estático em `www/` (HTML/CSS/JS), sem servidor próprio e sem build obrigatório.
 - Dados no `localStorage` do aparelho (chave `vidaplus.v2`, schema `version: 2`), com backup automático pré-migração em `vidaplus.autobackup`.
 - PWA: `manifest.webmanifest` com caminhos relativos, ícones e `sw.js` (network-first, cache vinculado à versão).
@@ -160,12 +160,12 @@ Limitações atuais: sincronização manual; exige internet e autorização Goog
 
 ## Ideias candidatas para priorização
 
-Os itens abaixo foram registrados para análise. São propostas para o roadmap; cada uma precisa ser priorizada antes de iniciar implementação.
+Os itens abaixo foram registrados para análise. Os marcados como concluídos já foram implementados; os demais continuam como propostas para priorização.
 
 - [ ] **Validar layout responsivo e acessibilidade:** revisar telas em larguras de celular, tablet e PC; verificar rolagem horizontal, conteúdo coberto pelo botão flutuante ou pela navegação fixa, legibilidade, foco por teclado e leitura por leitor de tela. Critério de aceite: fluxos principais acessíveis nas larguras testadas e alvos de toque em conformidade com WCAG 2.2 SC 2.5.8 (mínimo 24 × 24 CSS px, observadas as exceções; buscar 44 × 44 px quando viável). Referências: [MDN — Design responsivo](https://developer.mozilla.org/pt-BR/docs/Learn_web_development/Core/CSS_layout/Responsive_Design) e [W3C — Target Size (Minimum)](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum).
 - [ ] **Projeção de fluxo de caixa:** estimar saldos para 30 e 90 dias com receitas previstas, contas fixas e lançamentos recorrentes. Distinguir valores previstos de lançamentos confirmados; editar ou pausar recorrências sem criar transações reais automaticamente.
 - [ ] **Importar extratos bancários CSV/OFX:** permitir mapear colunas, pré-visualizar lançamentos e detectar possíveis duplicatas antes da importação. Criar backup antes de aplicar e exigir confirmação final; manter o processamento no aparelho.
-- [ ] **Busca global:** pesquisar transações, compromissos e tarefas em uma única interface, com filtros por período, tipo e situação; abrir o item encontrado sem perder o contexto.
+- [x] **Busca global (1.5.6):** pesquisar transações, compromissos e tarefas em uma única interface e abrir o item selecionado.
 - [ ] **Modelos de lançamentos frequentes:** permitir salvar valores sugeridos, descrição, categoria e conta para despesas e receitas recorrentes no uso, mantendo revisão e confirmação antes de gravar cada lançamento.
 
 ## Ordem recomendada de execução

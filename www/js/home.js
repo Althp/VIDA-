@@ -97,8 +97,11 @@ function homeHTML() {
 
   return `
     <div class="home-head">
-      <div class="home-date">${esc(capitalize(fmtDateLong(today)))}</div>
-      <div class="home-title">${greet}</div>
+      <div class="home-head-copy">
+        <div class="home-date">${esc(capitalize(fmtDateLong(today)))}</div>
+        <div class="home-title">${greet}</div>
+      </div>
+      <button class="icon-btn accent home-search-btn" type="button" data-home-search aria-label="Buscar no Vida+">${icon('search')}</button>
     </div>
 
     <div class="hero">
@@ -161,6 +164,11 @@ function homeHTML() {
 }
 
 function onHomeClick(e) {
+  if (e.target.closest('[data-home-search]')) {
+    openGlobalSearch();
+    return;
+  }
+
   if (e.target.closest('[data-home-sync]')) {
     if (typeof openDriveSyncSheet === 'function') openDriveSyncSheet();
     return;

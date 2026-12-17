@@ -1,4 +1,4 @@
-const CACHE = 'vidaplus-1.5.5';
+const CACHE = 'vidaplus-1.5.6';
 const ASSETS = [
   './',
   './index.html',
@@ -8,6 +8,7 @@ const ASSETS = [
   './js/finance.js',
   './js/agenda.js',
   './js/tasks.js',
+  './js/search.js',
   './js/home.js',
   './js/assistant.js',
   './js/drive-config.js',
