@@ -23,7 +23,7 @@ App completo em HTML/CSS/JS (mobile-first, em português) empacotado para iOS co
   - `conta fixa de 1200 de aluguel todo dia 5`
   - `quanto gastei este mês?`, `quanto gastei no mercado?`, `qual meu saldo?`, `o que tenho amanhã?`, `quanto falta para a meta viagem?`, `resumo do mês`, `minhas metas`, `minhas tarefas`, `quais minhas contas fixas?`
   - Toda ação de criação pode ser desfeita pelo botão **Desfazer** na própria mensagem.
-- **Ajustes**: nome, tema (claro/escuro/automático), notificações, vibração (haptics), categorias personalizadas, dados de exemplo, exportar/importar backup e apagar tudo.
+- **Ajustes**: nome, tema (claro/escuro/automático), notificações, vibração (haptics), categorias personalizadas, dados de exemplo, exportar/importar backup, **transferir dados (P2P)** e apagar tudo.
 
 ## Estrutura
 
@@ -40,11 +40,14 @@ www/                 app web (arquivos carregados pelo Capacitor e pelo GitHub P
   js/tasks.js        tarefas
   js/home.js         tela inicial
   js/assistant.js    processamento de linguagem natural do assessor
+  js/sync.js         transferência direta entre aparelhos (WebRTC P2P, sem servidor)
   js/main.js         estado global, navegação, FAB, lembretes e atualização da PWA
   icons/             ícones gerados
 assets/              ícones e splash para o Capacitor
 tools/make-assets.ps1  gera ícones e splash
 tools/serve.mjs        servidor local de preview sem dependências
+tools/bump-version.mjs sobe a versão e sincroniza app, package e service worker
+tools/export-csv.mjs   gera o CSV de lançamentos no PC a partir de um backup JSON
 tools/smoke-test.mjs   testes automatizados do núcleo, assessor, backup e versão
 tools/ui-test.mjs      testes de interface com jsdom
 .github/workflows/ci.yml   roda npm test em Pull Requests
@@ -72,8 +75,8 @@ npm test
 
 Executa duas suítes:
 
-- `tools/smoke-test.mjs` (35 testes) — carrega todos os módulos em um contexto `vm` com `localStorage` simulado e valida lançamentos, parcelamento, eventos, tarefas, metas, orçamento, contas fixas, perguntas, CSV, desfazer, consistência de versão (app × `package.json` × `sw.js`), backup automático pré-migração, JSON corrompido, restauração e lembrete de backup.
-- `tools/ui-test.mjs` (11 testes) — monta o `index.html` no jsdom e simula o uso real: onboarding, navegação nas abas, FAB, formulário de lançamento parcelado, transações, CSV, edição/exclusão, tarefa rápida, chat do assessor com desfazer, agenda, atalhos do início e Ajustes (versão, backup automático e procurar atualização).
+- `tools/smoke-test.mjs` (38 testes) — carrega todos os módulos em um contexto `vm` com `localStorage` simulado e valida lançamentos, parcelamento, eventos, tarefas, metas, orçamento, contas fixas, perguntas, CSV (app e `export-csv.mjs`), desfazer, consistência de versão (app × `package.json` × `sw.js`), backup automático pré-migração, JSON corrompido, restauração, lembrete de backup e transferência P2P (com WebRTC simulado entre dois contextos).
+- `tools/ui-test.mjs` (12 testes) — monta o `index.html` no jsdom e simula o uso real: onboarding, navegação nas abas, FAB, formulário de lançamento parcelado, transações, CSV, edição/exclusão, tarefa rápida, chat do assessor com desfazer, agenda, atalhos do início, Ajustes (versão, backup automático e procurar atualização) e sheet de transferência P2P.
 
 Individualmente: `npm run test:smoke` e `npm run test:ui`. O GitHub Actions roda `npm test` em Pull Requests (`.github/workflows/ci.yml`) e antes de cada deploy no Pages (`.github/workflows/pages.yml`).
 
@@ -94,12 +97,24 @@ Observações:
 
 ### Atualização, backup e rollback
 
-- **Nova versão**: mude `version` no `package.json`, `APP_VERSION` em `www/js/core.js` e `CACHE` em `www/sw.js` (`vidaplus-<versão>`). O `npm test` falha se ficarem diferentes.
+- **Nova versão**: `npm run bump -- minor` (ou `patch`, `major` ou `1.2.0`) atualiza `package.json`, `package-lock.json`, `APP_VERSION` em `www/js/core.js` e `CACHE` em `www/sw.js` (`vidaplus-<versão>`). Use `--dry-run` para só simular. O `npm test` falha se ficarem diferentes.
 - Quando o celular detectar o novo service worker, aparece o toast **Nova versão disponível** com o botão **Recarregar** (os dados não são afetados). Em **Ajustes → Procurar atualização** dá para forçar a checagem; a versão atual aparece no rodapé de Ajustes.
 - **Backup automático**: antes de qualquer migração de schema ou importação, o app guarda o JSON anterior em `vidaplus.autobackup`, restaurável em **Ajustes → Restaurar backup automático**.
 - **Lembrete de backup**: a Home mostra um aviso se você nunca exportou ou se passou de 7 dias desde o último backup; Ajustes mostra a data do último backup.
+- **Exportar CSV no PC**: `npm run csv -- caminho\backup.json` (ou `npm run csv -- -` lendo da entrada padrão) gera `vidaplus-lancamentos-AAAA-MM-DD.csv` com o mesmo formato do app; opcionalmente passe o arquivo de saída como segundo argumento.
 - **Rollback**: `git revert <commit>` + push na `main` (o Pages republica automaticamente o commit anterior).
 - Fluxo **PC ↔ celular**: exporte no celular → importe em `http://localhost:3000` (`npm run preview`) → edite no PC → exporte → importe no celular. Origens diferentes (`localhost`, `SEU_USUARIO.github.io`) têm dados separados.
+
+## Transferir entre aparelhos (P2P, sem servidor)
+
+Os dados podem ir de um navegador para outro diretamente pela rede local (WebRTC DataChannel, sem STUN/TURN, sem nuvem e sem backend). Nenhum dado ou código de pareamento passa por servidor externo.
+
+1. No aparelho **que envia**: **Ajustes → Transferir dados (P2P) → Enviar daqui → Gerar código de envio** e copie o código.
+2. No aparelho **que recebe**: **Ajustes → Transferir dados (P2P) → Receber aqui**, cole o código, toque em **Gerar código de resposta** e copie a resposta.
+3. No aparelho que envia: cole a resposta e toque em **Conectar e enviar**.
+4. No aparelho que recebe: confira o resumo e toque em **Aceitar e importar**. Os dados atuais do destinatário são guardados em `vidaplus.autobackup` antes de serem substituídos.
+
+Limitações: os dois aparelhos precisam estar na **mesma rede Wi-Fi** e com o app aberto; no iOS a PWA suspende em segundo plano; não há merge por item (quem envia substitui os dados do destinatário — envie do aparelho mais atualizado); fora da LAN (ex.: celular no 4G) use Exportar/Importar por arquivo. QR code para pareamento e merge por item estão como opcionais na Fase 7 do `ROADMAP.md`.
 
 ## Gerar ícones e splash
 

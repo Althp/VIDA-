@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const www = path.join(root, 'www');
-const files = ['core.js', 'finance.js', 'agenda.js', 'tasks.js', 'home.js', 'assistant.js', 'main.js'];
+const files = ['core.js', 'finance.js', 'agenda.js', 'tasks.js', 'home.js', 'assistant.js', 'sync.js', 'main.js'];
 
 const dom = new JSDOM(fs.readFileSync(path.join(www, 'index.html'), 'utf8'), {
   url: 'http://localhost/',
@@ -316,6 +316,30 @@ await check('ajustes: versão, backup automático e aviso de backup', async () =
   return 'ok';
 });
 
+
+await check('transferir P2P: sheet, modos e aviso de suporte', async () => {
+  $('.tab[data-tab="finance"]').click();
+  $('[data-fin-act="settings"]').click();
+  const syncBtn = $('[data-data="sync"]');
+  assert(syncBtn, 'botão de transferência ausente');
+  syncBtn.click();
+  const head = $('.sheet-head h2');
+  assert(head && /Transferir dados \(P2P\)/.test(head.textContent), 'sheet: ' + (head && head.textContent));
+  assert($('#sync-send-panel') && $('#sync-send-panel').hidden === false, 'painel enviar oculto');
+  const recvTab = $('[data-sync-mode="receive"]');
+  assert(recvTab, 'aba receber ausente');
+  recvTab.click();
+  assert($('#sync-recv-panel').hidden === false && $('#sync-send-panel').hidden === true, 'troca de modo falhou');
+  if ($('#sync-support-hint')) {
+    assert($('#sync-gen-offer').disabled && $('#sync-recv-answer-btn').disabled, 'botões deveriam estar desabilitados sem WebRTC');
+    return 'aviso sem WebRTC exibido';
+  }
+  $('#sync-recv-offer').value = 'abc';
+  $('#sync-recv-answer-btn').click();
+  await new Promise((r) => setTimeout(r, 30));
+  assert(/não reconhecido|inválido/i.test($('#sync-recv-status').textContent), 'erro esperado: ' + $('#sync-recv-status').textContent);
+  return 'ok';
+});
 
 let fail = 0;
 for (const r of results) {
