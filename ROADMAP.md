@@ -154,6 +154,20 @@ Limitações atuais: sincronização manual; exige internet e autorização Goog
 - Haptics nativos (vibração) só no IPA; na PWA vale `navigator.vibrate` quando suportado (iOS não suporta).
 - Cada origem (`localhost`, `althp.github.io`, `*.pages.dev`, domínio próprio) tem armazenamento próprio e isolado.
 
+## Pendências identificadas na revisão visual
+
+- [ ] Corrigir o ícone de nuvem ausente no cartão de sincronização da tela inicial. `www/js/home.js` chama `icon('cloud')`, mas o sprite de `www/index.html` não define `i-cloud`. Critério de aceite: o ícone aparece no cartão sem deslocar o texto ou o botão, em PC e iPhone.
+
+## Ideias candidatas para priorização
+
+Os itens abaixo foram registrados para análise. São propostas para o roadmap; cada uma precisa ser priorizada antes de iniciar implementação.
+
+- [ ] **Validar layout responsivo e acessibilidade:** revisar telas em larguras de celular, tablet e PC; verificar rolagem horizontal, conteúdo coberto pelo botão flutuante ou pela navegação fixa, legibilidade, foco por teclado e leitura por leitor de tela. Critério de aceite: fluxos principais acessíveis nas larguras testadas e alvos de toque em conformidade com WCAG 2.2 SC 2.5.8 (mínimo 24 × 24 CSS px, observadas as exceções; buscar 44 × 44 px quando viável). Referências: [MDN — Design responsivo](https://developer.mozilla.org/pt-BR/docs/Learn_web_development/Core/CSS_layout/Responsive_Design) e [W3C — Target Size (Minimum)](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum).
+- [ ] **Projeção de fluxo de caixa:** estimar saldos para 30 e 90 dias com receitas previstas, contas fixas e lançamentos recorrentes. Distinguir valores previstos de lançamentos confirmados; editar ou pausar recorrências sem criar transações reais automaticamente.
+- [ ] **Importar extratos bancários CSV/OFX:** permitir mapear colunas, pré-visualizar lançamentos e detectar possíveis duplicatas antes da importação. Criar backup antes de aplicar e exigir confirmação final; manter o processamento no aparelho.
+- [ ] **Busca global:** pesquisar transações, compromissos e tarefas em uma única interface, com filtros por período, tipo e situação; abrir o item encontrado sem perder o contexto.
+- [ ] **Modelos de lançamentos frequentes:** permitir salvar valores sugeridos, descrição, categoria e conta para despesas e receitas recorrentes no uso, mantendo revisão e confirmação antes de gravar cada lançamento.
+
 ## Ordem recomendada de execução
 
 1. **Fases 1–6:** concluídas conforme o estado documentado. O domínio próprio permanece opcional e não bloqueia o uso atual.
