@@ -10,6 +10,7 @@ const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const DRIVE_API = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
 const DRIVE_FOLDER_KEY = 'vidaplus.drive.folder';
+const DRIVE_LAST_SYNC_KEY = 'vidaplus.drive.lastSyncAt';
 const DRIVE_FOLDER_NAME = 'Vida+';
 const DRIVE_FILE_PREFIX = 'vida-plus-device-';
 const DRIVE_FILE_SUFFIX = '.json';
@@ -17,6 +18,25 @@ let driveSyncBusy = false;
 let driveSyncTokenClient = null;
 let driveGisPromise = null;
 let driveSheetObserver = null;
+
+function driveLastSyncLabel() {
+  let lastSyncAt = '';
+  try { lastSyncAt = localStorage.getItem(DRIVE_LAST_SYNC_KEY) || ''; } catch (e) { /* armazenamento indisponível */ }
+  if (!lastSyncAt) return 'Ainda não sincronizado neste aparelho';
+  const date = new Date(lastSyncAt);
+  if (Number.isNaN(date.getTime())) return 'Ainda não sincronizado neste aparelho';
+  return `Última sincronização neste aparelho: ${new Intl.DateTimeFormat('pt-BR', {
+    day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  }).format(date)}`;
+}
+
+function driveSaveLastSync() {
+  try { localStorage.setItem(DRIVE_LAST_SYNC_KEY, new Date().toISOString()); } catch (e) { /* armazenamento indisponível */ }
+  if (typeof document !== 'undefined') {
+    const label = document.getElementById('set-sync-last');
+    if (label) label.textContent = driveLastSyncLabel();
+  }
+}
 
 function driveClientId() {
   const cfg = typeof globalThis !== 'undefined' && globalThis.VIDA_DRIVE_CONFIG;
@@ -211,6 +231,7 @@ async function driveSyncWithToken(token) {
     const ownFile = files.find((file) => file.name === deviceName) || null;
     const content = JSON.stringify(db);
     await driveWriteSnapshot(ownFile, folderId, token, content);
+    driveSaveLastSync();
     return { devices: Math.max(1, files.length), records: db.transactions.length };
   } finally {
     driveSyncBusy = false;
