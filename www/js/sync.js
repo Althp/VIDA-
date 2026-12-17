@@ -514,27 +514,31 @@ function openSyncSheet() {
       <button class="seg-btn" type="button" data-sync-mode="receive">Receber aqui</button>
     </div>
     <div id="sync-send-panel">
-      <p class="hint">1. Gere o código de envio. 2. No outro aparelho, abra <b>Ajustes → Transferir dados (P2P) → Receber aqui</b> e cole o código. 3. Copie o código de resposta e cole abaixo.</p>
+      <p class="hint">Gere o QR ou copie o código. No aparelho que recebe, leia o QR pela câmera ou cole o texto. Depois, leia o QR de resposta ou copie o código de volta.</p>
       <button class="btn primary block" type="button" id="sync-gen-offer" style="margin-top:10px" ${supported ? '' : 'disabled'}>${icon('wifi')}Gerar código de envio</button>
       <div id="sync-offer-box" hidden>
         <label class="field-label" for="sync-offer-code">Código de envio</label>
         <textarea class="code-box" id="sync-offer-code" readonly></textarea>
+        <div class="sync-qr" id="sync-offer-qr" hidden></div>
         <button class="btn ghost small block" type="button" id="sync-copy-offer">${icon('copy')}Copiar código de envio</button>
       </div>
       <div id="sync-answer-box" hidden>
-        <label class="field-label" for="sync-answer-code">Cole aqui o código de resposta do outro aparelho</label>
+        <label class="field-label" for="sync-answer-code">Leia o QR de resposta ou cole o código recebido</label>
         <textarea class="code-box" id="sync-answer-code" placeholder="Cole o código de resposta..."></textarea>
+        <button class="btn ghost small block" type="button" data-scan-target="sync-answer-code">Ler QR code com a câmera</button>
         <button class="btn primary block" type="button" id="sync-send-start" ${supported ? '' : 'disabled'}>${icon('send')}Conectar e enviar</button>
       </div>
       <p class="hint" id="sync-send-status"></p>
     </div>
     <div id="sync-recv-panel" hidden>
-      <label class="field-label" for="sync-recv-offer">Cole aqui o código de envio do outro aparelho</label>
+      <label class="field-label" for="sync-recv-offer">Leia o QR de envio ou cole o código recebido</label>
       <textarea class="code-box" id="sync-recv-offer" placeholder="Cole o código de envio..."></textarea>
+      <button class="btn ghost small block" type="button" data-scan-target="sync-recv-offer">Ler QR code com a câmera</button>
       <button class="btn primary block" type="button" id="sync-recv-answer-btn" ${supported ? '' : 'disabled'}>${icon('wifi')}Gerar código de resposta</button>
       <div id="sync-recv-answer-box" hidden>
         <label class="field-label" for="sync-recv-answer">Envie este código de resposta de volta</label>
         <textarea class="code-box" id="sync-recv-answer" readonly></textarea>
+        <div class="sync-qr" id="sync-answer-qr" hidden></div>
         <button class="btn ghost small block" type="button" id="sync-copy-answer">${icon('copy')}Copiar código de resposta</button>
       </div>
       <div id="sync-incoming" hidden></div>
@@ -542,6 +546,87 @@ function openSyncSheet() {
     </div>`, {
     onMount(sh) {
       const byId = (id) => sh.querySelector('#' + id);
+      let cameraStream = null;
+      let cameraFrame = 0;
+      const stopScanner = () => {
+        if (cameraFrame) cancelAnimationFrame(cameraFrame);
+        cameraFrame = 0;
+        if (cameraStream) cameraStream.getTracks().forEach((track) => track.stop());
+        cameraStream = null;
+        const box = byId('sync-scanner');
+        if (box) { box.hidden = true; box.innerHTML = ''; }
+      };
+      const showQr = (boxId, code) => {
+        const box = byId(boxId);
+        if (!box) return;
+        box.hidden = true;
+        box.innerHTML = '';
+        try {
+          if (typeof qrcode !== 'function') throw new Error('Biblioteca QR indisponível');
+          const qr = qrcode(0, 'L');
+          qr.addData(code);
+          qr.make();
+          box.innerHTML = qr.createImgTag(4, 8);
+          const img = box.querySelector('img');
+          if (img) { img.alt = 'QR code de pareamento Vida+'; img.width = 220; img.height = 220; }
+          box.hidden = false;
+        } catch (e) {
+          box.textContent = 'Este código ficou grande demais para o QR. Use o botão Copiar código.';
+          box.hidden = false;
+        }
+      };
+      const startScanner = async (targetId) => {
+        stopScanner();
+        let box = byId('sync-scanner');
+        if (!box) {
+          box = document.createElement('div');
+          box.id = 'sync-scanner';
+          box.className = 'sync-scanner';
+          byId('sync-mode').after(box);
+        }
+        box.innerHTML = '<video playsinline muted aria-label="Câmera para ler QR code"></video><p class="hint">Aponte a câmera para o QR code do outro aparelho.</p><button class="btn ghost small block" type="button" data-stop-scanner>Parar câmera</button>';
+        box.hidden = false;
+        box.querySelector('[data-stop-scanner]').addEventListener('click', stopScanner);
+        try {
+          if (!navigator.mediaDevices?.getUserMedia || typeof jsQR !== 'function') throw new Error('Câmera ou leitor QR indisponível neste navegador. Cole o código manualmente.');
+          cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+          const video = box.querySelector('video');
+          video.srcObject = cameraStream;
+          await video.play();
+          const canvas = document.createElement('canvas');
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          const scan = () => {
+            if (!cameraStream || box.hidden) return;
+            if (video.readyState >= 2) {
+              canvas.width = Math.min(video.videoWidth, 800);
+              canvas.height = Math.round(video.videoHeight * canvas.width / video.videoWidth);
+              ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+              const result = jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height, { inversionAttempts: 'dontInvert' });
+              if (result?.data) {
+                try {
+                  const parsed = syncDecodeCode(result.data);
+                  const expected = targetId === 'sync-recv-offer' ? 'offer' : 'answer';
+                  if (parsed.kind !== expected) throw new Error('Este QR pertence à outra etapa do pareamento.');
+                  byId(targetId).value = result.data;
+                  byId(targetId).dispatchEvent(new Event('input', { bubbles: true }));
+                  stopScanner();
+                  toast('Código lido. Toque em conectar para continuar.');
+                  return;
+                } catch (e) {
+                  if (e.message !== 'Este QR pertence à outra etapa do pareamento.') {
+                    box.querySelector('.hint').textContent = 'QR inválido. Mantenha o código Vida+ visível para a câmera.';
+                  } else box.querySelector('.hint').textContent = e.message;
+                }
+              }
+            }
+            cameraFrame = requestAnimationFrame(scan);
+          };
+          cameraFrame = requestAnimationFrame(scan);
+        } catch (e) {
+          stopScanner();
+          toast((e && e.message) || 'Não foi possível abrir a câmera. Cole o código manualmente.');
+        }
+      };
       const clearDynamic = () => {
         for (const id of ['sync-offer-box', 'sync-answer-box', 'sync-recv-answer-box', 'sync-incoming']) {
           const el = byId(id);
@@ -563,6 +648,7 @@ function openSyncSheet() {
         byId('sync-mode').querySelectorAll('.seg-btn').forEach((x) => x.classList.toggle('active', x === b));
         byId('sync-send-panel').hidden = mode !== 'send';
         byId('sync-recv-panel').hidden = mode !== 'receive';
+        stopScanner();
         syncDispose();
         clearDynamic();
         const recvOffer = byId('sync-recv-offer');
@@ -578,6 +664,7 @@ function openSyncSheet() {
           const out = await syncCreateOffer();
           byId('sync-offer-code').value = syncEncodeCode('offer', out.sdp);
           byId('sync-offer-box').hidden = false;
+          showQr('sync-offer-qr', byId('sync-offer-code').value);
           byId('sync-answer-box').hidden = false;
           syncSetStatus('send', 'Envie o código acima para o outro aparelho e cole a resposta abaixo.');
         } catch (e) {
@@ -614,6 +701,7 @@ function openSyncSheet() {
           const out = await syncCreateAnswer(byId('sync-recv-offer').value);
           byId('sync-recv-answer').value = syncEncodeCode('answer', out.sdp);
           byId('sync-recv-answer-box').hidden = false;
+          showQr('sync-answer-qr', byId('sync-recv-answer').value);
           syncSetStatus('recv', 'Envie o código de resposta de volta e aguarde a confirmação.');
         } catch (e) {
           syncDispose();
@@ -622,6 +710,7 @@ function openSyncSheet() {
           btn.disabled = false;
         }
       });
+      sh.querySelectorAll('[data-scan-target]').forEach((button) => button.addEventListener('click', () => startScanner(button.dataset.scanTarget)));
       byId('sync-copy-answer').addEventListener('click', async () => {
         const ok = await copyText(byId('sync-recv-answer').value);
         toast(ok ? 'Código de resposta copiado' : 'Não foi possível copiar');
@@ -632,6 +721,7 @@ function openSyncSheet() {
           syncSheetObserver = new MutationObserver(() => {
             if (!document.body.contains(sh)) {
               if (syncSheetObserver) { syncSheetObserver.disconnect(); syncSheetObserver = null; }
+              stopScanner();
               syncDispose();
             }
           });
