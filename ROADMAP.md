@@ -4,11 +4,11 @@ Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a pa
 
 ## Estado verificado em 17/12/2026
 
-- A versão atual da `main` na base desta revisão é **1.5.4**. Esta atualização documental eleva a versão para **1.5.5**, conforme a regra de versionamento do projeto; não há mudança funcional do app.
+- A versão funcional atual da `main` é **1.5.5**. Esta atualização é documental e não altera o comportamento do app.
 - App estático em `www/` (HTML/CSS/JS), sem servidor próprio e sem build obrigatório.
 - Dados no `localStorage` do aparelho (chave `vidaplus.v2`, schema `version: 2`), com backup automático pré-migração em `vidaplus.autobackup`.
 - PWA: `manifest.webmanifest` com caminhos relativos, ícones e `sw.js` (network-first, cache vinculado à versão).
-- A sincronização P2P foi removida; a sincronização manual pelo Google Drive foi implementada. O Client ID OAuth está configurado em `www/js/drive-config.js`; falta concluir a validação real entre aparelhos.
+- A sincronização P2P foi removida; a sincronização manual pelo Google Drive foi implementada. O Client ID OAuth está configurado em `www/js/drive-config.js`; em 17/12/2026, o usuário confirmou que a sincronização está funcionando muito bem no uso real.
 - Acesso à sincronização e exibição do último horário concluído neste aparelho estão na tela inicial (PRs #9 e #10).
 - Qualidade: `npm test` roda `tools/smoke-test.mjs` (39 testes) e `tools/ui-test.mjs` (12 testes com jsdom; inclui consistência de versão).
 - Preview local sem dependências: `npm run preview` (`tools/serve.mjs`, porta 3000).
@@ -133,6 +133,9 @@ Objetivo: usar a conta Google para manter cópias dos dados do PC e do celular n
 - [x] Mesclar por ID, preservar backup local antes da aplicação e propagar exclusões por tombstones.
 - [x] Criar testes simulados de dois aparelhos, conflito, exclusão e backup local.
 - [x] Configurar o OAuth Client ID do Google Cloud e publicar o identificador público em `www/js/drive-config.js` (PR #7; sem client secret).
+
+Registro operacional (17/12/2026): o usuário relata que a sincronização está funcionando muito bem no uso real. Os cenários abaixo continuam pendentes de validação individual e evidência registrada; o relato de funcionamento não comprova automaticamente cada caso de aceite.
+
 - [ ] Validar em aparelhos reais o primeiro login e a autorização `drive.file` nos dois dispositivos.
 - [ ] Validar a primeira sincronização: criação da pasta Vida+, gravação de um snapshot por aparelho e combinação de registros que existam somente em cada lado.
 - [ ] Validar alterações nos dois sentidos: criar, editar e excluir registros; confirmar que exclusões são propagadas por tombstones.
@@ -154,7 +157,7 @@ Limitações atuais: sincronização manual; exige internet e autorização Goog
 ## Ordem recomendada de execução
 
 1. **Fases 1–6:** concluídas conforme o estado documentado. O domínio próprio permanece opcional e não bloqueia o uso atual.
-2. **Fase 7 — validação real do Drive:** executar os cenários de primeiro acesso, merge, edição, exclusão, conflito, falha de rede/autorização e recuperação de backup definidos acima. A integração e o Client ID já estão no repositório; não repetir esses itens como pendências.
+2. **Fase 7 — documentar a validação real do Drive:** registrar evidências dos cenários de primeiro acesso, merge, edição, exclusão, conflito, falha de rede/autorização e recuperação de backup ainda sem comprovação individual. A integração e o Client ID já estão no repositório; não repetir esses itens como pendências.
 3. **Registrar evidências e fechar a fase 7:** atualizar os checkboxes somente após os cenários reais passarem no iPhone e no PC.
 4. **A cada release:** abrir PR, confirmar CI verde, confirmar o job `deploy` verde e verificar a versão publicada. Se somente a publicação falhar por indisponibilidade ou erro de artefato, avaliar e repetir o job `deploy`; não registrar a release como publicada antes de ele concluir com sucesso.
 
