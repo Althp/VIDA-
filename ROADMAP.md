@@ -1,13 +1,13 @@
 # Roadmap — Vida+ como app web (PWA) com edição segura pelo PC
 
-Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a partir do repositório `Althp/VIDA-` (público), usando **GitHub Pages** para deploy (com Cloudflare Pages como alternativa documentada), mantendo os dados 100% locais no aparelho e permitindo alterações feitas no PC de forma segura — sem derrubar o app no celular, sem perder dados e com possibilidade de voltar atrás.
+Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a partir do repositório `Althp/VIDA-` (público), usando **GitHub Pages** para deploy, mantendo os dados no aparelho e permitindo sincronização opcional com uma pasta privada do Google Drive.
 
-## Base do rascunho local (proposta 1.3.0; ainda não publicada)
+## Estado atual da main (1.4.0)
 
-- App estático em `www/` (HTML, CSS e 8 scripts do app e 2 bibliotecas locais), sem backend e sem build obrigatório.
+- App estático em `www/` (HTML/CSS/JS), sem servidor próprio e sem build obrigatório.
 - Dados no `localStorage` do aparelho (chave `vidaplus.v2`, schema `version: 2`), com backup automático pré-migração em `vidaplus.autobackup`.
-- PWA: `manifest.webmanifest` com caminhos relativos, ícones e `sw.js` (network-first, cache `vidaplus-1.3.0`).
-- Transferência P2P entre aparelhos na mesma Wi-Fi (WebRTC DataChannel, sem servidor) em **Ajustes → Transferir dados (P2P)**, com confirmação e backup automático no destinatário.
+- PWA: `manifest.webmanifest` com caminhos relativos, ícones e `sw.js` (network-first, cache vinculado à versão).
+- A sincronização P2P foi retirada da proposta; a substituição será sincronização manual via Google Drive.
 - Qualidade: `npm test` roda `tools/smoke-test.mjs` (39 testes) e `tools/ui-test.mjs` (12 testes com jsdom; inclui consistência de versão).
 - Preview local sem dependências: `npm run preview` (`tools/serve.mjs`, porta 3000).
 - CI/Deploy: `.github/workflows/ci.yml` roda `npm ci` + `npm test` em Pull Requests; `.github/workflows/pages.yml` testa e publica `www/` no GitHub Pages a cada push na `main` (URL: `https://althp.github.io/VIDA-/`).
@@ -21,7 +21,7 @@ Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a pa
 2. **Sem teste verde, sem deploy.** O CI roda `npm test` em todo PR.
 3. **Dados primeiro.** Toda alteração de código deve preservar os dados já salvos no celular (schema versionado + backup antes de migrar).
 4. **Publicação é reversível.** Rollback = reverter commit na `main` ou usar "Manage deployments → Rollback" no Cloudflare Pages.
-5. **Local por padrão.** Nenhum dado vai para servidor externo; a transferência P2P (opcional, iniciada pelo usuário) manda direto para o outro aparelho na mesma rede; o repositório público não deve conter segredos nem dados pessoais.
+5. **Privacidade por padrão.** O app mantém os dados locais; sincronizar com Google Drive é opcional e iniciado pelo usuário. O repositório público não pode conter dados pessoais ou segredos.
 
 ## Fases
 
@@ -55,15 +55,15 @@ Observações:
 
 Problema: PWA instalada no celular pode continuar rodando o JS antigo em cache.
 
-- [x] Versão do app visível em Ajustes (`APP_VERSION = '1.3.0'` em `www/js/core.js`), sincronizada com `package.json` e com o cache do `sw.js` — validado por teste automático.
-- [x] Nome do cache do `sw.js` vinculado à versão (`vidaplus-1.3.0`).
+- [x] Versão do app visível em Ajustes (`APP_VERSION` em `www/js/core.js`), sincronizada com `package.json` e com o cache do `sw.js` — validado por teste automático.
+- [x] Nome do cache do `sw.js` vinculado à versão (`vidaplus-<versão>`).
 - [x] Aviso de atualização: ao detectar novo service worker (`updatefound` / `controllerchange`), mostrar toast "Nova versão disponível" com botão **Recarregar** (evita reload no meio de um lançamento).
 - [x] Checagem de update ao voltar para o app (`visibilitychange`) e botão manual **Procurar atualização** em Ajustes (mostra "Você está na versão mais recente" ou avisa que atualização automática só existe no navegador/PWA).
 - [x] Teste real: `1.1.1` publicada; o celular exibiu **Nova versão disponível → Recarregar** e atualizou.
 
 Critério de aceite: após novo deploy, a PWA no iPhone oferece atualização e os dados permanecem intactos.
 
-Fluxo ao lançar uma versão: `npm run bump -- minor` (ou `patch`/`major`/`X.Y.Z`) atualiza `package.json`, `package-lock.json`, `APP_VERSION` em `www/js/core.js` e `CACHE` em `www/sw.js` (ex.: `vidaplus-1.4.0`). O teste de consistência falha se esquecer algum.
+Fluxo ao lançar uma versão: `npm run bump -- minor` (ou `patch`/`major`/`X.Y.Z`) atualiza `package.json`, `package-lock.json`, `APP_VERSION` em `www/js/core.js` e `CACHE` em `www/sw.js` (ex.: `vidaplus-1.5.0`). O teste de consistência falha se esquecer algum.
 
 ### Fase 4 — Proteção de dados e edição pelo PC
 
@@ -118,19 +118,19 @@ Critério de aceite: qualquer mudança publicada passou por PR com CI verde, foi
 - [x] Automatizar versão: `tools/bump-version.mjs` (`npm run bump -- minor`) atualiza `package.json`, `package-lock.json`, `www/js/core.js` e `www/sw.js`; aceita `patch`/`major`/`X.Y.Z` e `--dry-run`.
 - [x] Exportar CSV também no PC: `tools/export-csv.mjs` (`npm run csv -- backup.json [saida.csv]`, ou `-` para stdin) reproduz exatamente o CSV do app a partir do backup JSON; validado por teste de paridade no smoke test.
 
-### Fase 7 — Sincronização direta entre aparelhos (P2P, sem servidor)
+### Fase 7 — Sincronização pelo Google Drive
 
-Objetivo: parear celular e PC uma vez e mesclar alterações nos dois sentidos pela mesma conexão WebRTC DataChannel, sem backend, STUN/TURN ou nuvem (`iceServers: []`).
+Objetivo: usar a conta Google para manter cópias dos dados do PC e do celular na pasta privada **Vida+**, sem P2P, Sheets ou AppSheet.
 
-- [x] Troca recíproca de snapshots em blocos, simultaneamente nos dois aparelhos, com confirmação de aplicação antes de encerrar a sessão.
-- [x] Mesclagem por ID em contas, categorias, lançamentos, eventos, tarefas, metas, regras e histórico do assessor; maior carimbo de edição prevalece em conflitos.
-- [x] Propagação de exclusões por tombstones e backup local confirmado antes de salvar qualquer mesclagem recebida.
-- [x] Interface com uma sessão: um aparelho mostra o QR de conexão, o outro lê e mostra o QR de resposta, e o primeiro lê a resposta; depois ambos sincronizam sem desconectar para inverter o sentido.
-- [x] Versão de protocolo identificada; aparelhos em versões incompatíveis recebem instrução para atualizar.
-- [ ] Validar ponta a ponta no iPhone e no PC, na mesma rede Wi-Fi, incluindo conflito de edição, exclusão, backup e retomada após fechar a conexão.
-- [ ] Fora da LAN (por exemplo, celular no 4G): exigiria STUN/TURN ou relay externo, fora do princípio atual de não usar servidor.
+- [x] Remover os controles, scripts e dependências de pareamento P2P.
+- [x] Preparar OAuth no navegador com escopo `drive.file`; o token não é persistido no app.
+- [x] Criar automaticamente a pasta Vida+ e guardar um snapshot JSON por aparelho.
+- [x] Mesclar por ID, preservar backup local antes da aplicação e propagar exclusões por tombstones.
+- [x] Criar testes simulados de dois aparelhos, conflito, exclusão e backup local.
+- [ ] Configurar o OAuth Client ID do Google Cloud e publicar o Client ID em `www/js/drive-config.js` (identificador público; sem client secret).
+- [ ] Validar login Google e sincronização real entre iPhone e PC, incluindo revogação/expiração de autorização e conflitos.
 
-Limitações: ambos os aparelhos precisam estar na mesma rede que permita comunicação entre clientes, com o app aberto e atualizado. O iOS pode suspender a PWA em segundo plano. Na primeira mesclagem, registros antigos sem carimbo não permitem identificar a edição cronologicamente mais recente; conflitos são resolvidos por desempate determinístico. A leitura do QR exige HTTPS e permissão da câmera; copiar/colar continua disponível.
+Limitações: sincronização manual, exige internet e autorização Google em cada aparelho. O Client ID do app precisa de configuração única no Google Cloud Console; não há backend próprio. Cada aparelho grava seu arquivo, para reduzir sobrescritas concorrentes.
 
 ## Limitações conhecidas da PWA (iOS)
 
@@ -145,5 +145,5 @@ Limitações: ambos os aparelhos precisam estar na mesma rede que permita comuni
 2. Fase 3 (atualização confiável) e Fase 4 (backup/migração) — implementadas; o usuário confirmou a instalação, o uso offline e a persistência no iPhone. Documentar o fluxo PC continua como ponto de atenção.
 3. Fase 5 (preview por PR + rollback) — consolida a edição segura no PC.
 4. Fase 6 — melhorias conforme necessidade (domínio próprio é o único item restante; resto concluído).
-5. Fase 7 — P2P bidirecional com merge por registro e propagação de exclusões; validação manual em iPhone e PC ainda pendente.
+5. Fase 7 — substituição do P2P por Google Drive; falta configurar Client ID e fazer validação real entre os aparelhos.
 

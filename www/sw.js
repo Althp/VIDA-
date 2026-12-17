@@ -1,4 +1,4 @@
-const CACHE = 'vidaplus-1.4.0';
+const CACHE = 'vidaplus-1.5.0';
 const ASSETS = [
   './',
   './index.html',
@@ -10,8 +10,7 @@ const ASSETS = [
   './js/tasks.js',
   './js/home.js',
   './js/assistant.js',
-  './js/vendor/qrcode.js',
-  './js/vendor/jsQR.js',
+  './js/drive-config.js',
   './js/sync.js',
   './js/main.js',
   './icons/icon-192.png',

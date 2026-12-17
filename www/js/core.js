@@ -4,7 +4,7 @@
    Vida+ — núcleo: utilitários, armazenamento, cálculos, UI base
    ============================================================ */
 
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.5.0';
 const STORAGE_KEY = 'vidaplus.v2';
 const DB_VERSION = 2;
 const AUTOBACKUP_KEY = 'vidaplus.autobackup';
@@ -1139,10 +1139,10 @@ function openSettingsSheet() {
         <button class="action-btn" type="button" data-data="import"><span class="quick-ic green">${icon('upload')}</span>Importar</button>
         <button class="action-btn" type="button" data-data="example"><span class="quick-ic amber">${icon('sparkles')}</span>Exemplo</button>
         <button class="action-btn" type="button" data-data="reset"><span class="quick-ic red">${icon('trash')}</span>Apagar tudo</button>
-        <button class="action-btn" type="button" data-data="sync" style="grid-column:1/-1"><span class="quick-ic blue">${icon('wifi')}</span>Transferir dados (P2P)</button>
+        <button class="action-btn" type="button" data-data="sync" style="grid-column:1/-1"><span class="quick-ic blue">${icon('wifi')}</span>Sincronizar no Google Drive</button>
       </div>
       ${getRawAutoBackup() ? `<button class="btn ghost small block" type="button" id="set-auto-restore" style="margin-top:8px">${icon('undo')}Restaurar backup automático</button>` : ''}
-      <p class="hint" id="set-backup-hint">Os dados ficam salvos apenas neste aparelho. Faça exportações periódicas para não perder nada.${db.meta.lastBackupAt ? ` Último backup: ${esc(humanDate(db.meta.lastBackupAt))}.` : ' Nenhum backup exportado ainda.'}</p>
+      <p class="hint" id="set-backup-hint">Os dados ficam neste aparelho e podem ser sincronizados manualmente com sua pasta privada Vida+ no Google Drive.${db.meta.lastBackupAt ? ` Último backup exportado: ${esc(humanDate(db.meta.lastBackupAt))}.` : ''}</p>
     </div>
     <p class="hint" style="text-align:center">Vida+ · versão ${esc(APP_VERSION)} · <button class="link-btn" type="button" id="set-update">Procurar atualização</button></p>`, {
     onMount(sheet) {
@@ -1201,8 +1201,8 @@ function openSettingsSheet() {
         if (act === 'export') openExportSheet();
         else if (act === 'import') openImportSheet();
         else if (act === 'sync') {
-          if (typeof openSyncSheet === 'function') openSyncSheet();
-          else toast('Transferência direta indisponível neste navegador');
+          if (typeof openDriveSyncSheet === 'function') openDriveSyncSheet();
+          else toast('Sincronização com o Google Drive indisponível');
         }
         else if (act === 'example') {
           confirmSheet({
