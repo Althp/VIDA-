@@ -732,7 +732,10 @@ input[type="date"].input::-webkit-date-and-time-value { text-align: left; }
 
 @media (min-width: 700px) {
   .view { padding-left: 24px; padding-right: 24px; }
-  .fab { right: calc((100vw - 760px) / 2 + 18px); }
+  .fab { right: max(16px, calc((100vw - 760px) / 2 + 18px)); }
+}
+@media (min-width: 900px) {
+  .fab { right: 18px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001s !important; transition-duration: 0.001s !important; }
