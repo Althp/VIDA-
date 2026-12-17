@@ -1,6 +1,6 @@
 # Vida+ — Finanças, Agenda, Tarefas e Assessor Pessoal
 
-Site (PWA): **https://althp.github.io/VIDA-/** — repo: `Althp/VIDA-` (privado).
+Site (PWA): **https://althp.github.io/VIDA-/** — repo: `Althp/VIDA-` (público).
 
 App completo em HTML/CSS/JS (mobile-first, em português) empacotado para iOS com Capacitor. Os dados ficam salvos apenas no aparelho (`localStorage`), com backup/exportação em JSON.
 
@@ -23,7 +23,7 @@ App completo em HTML/CSS/JS (mobile-first, em português) empacotado para iOS co
   - `conta fixa de 1200 de aluguel todo dia 5`
   - `quanto gastei este mês?`, `quanto gastei no mercado?`, `qual meu saldo?`, `o que tenho amanhã?`, `quanto falta para a meta viagem?`, `resumo do mês`, `minhas metas`, `minhas tarefas`, `quais minhas contas fixas?`
   - Toda ação de criação pode ser desfeita pelo botão **Desfazer** na própria mensagem.
-- **Ajustes**: nome, tema (claro/escuro/automático), notificações, vibração (haptics), categorias personalizadas, dados de exemplo, exportar/importar backup, **transferir dados (P2P)** e apagar tudo.
+- **Ajustes**: nome, tema (claro/escuro/automático), notificações, vibração (haptics), categorias personalizadas, dados de exemplo, exportar/importar backup, **transferir dados (P2P)** com pareamento por QR ou código copiado e apagar tudo.
 
 ## Estrutura
 
@@ -90,14 +90,14 @@ O workflow `.github/workflows/pages.yml` roda os testes e publica a pasta `www/`
 4. No iPhone, abra a URL no **Safari** → **Compartilhar → Adicionar à Tela de Início** para instalar como PWA.
 
 Observações:
-- **Repo privado**: GitHub Pages em repositório privado exige plano **GitHub Pro** (ou superior). O site publicado fica acessível publicamente pela URL mesmo com o repo privado (controle de acesso só no GitHub Enterprise). Como o app é só estático e os dados ficam no aparelho, não há dados pessoais expostos.
+- **Repositório público**: o código e o histórico ficam visíveis para qualquer pessoa. O GitHub Pages publica o site em uma URL pública; os dados cadastrados continuam armazenados localmente no aparelho e não são enviados ao repositório. Não coloque informações pessoais ou segredos no código, issues ou commits.
 - O arquivo `www/_headers` é específico do Cloudflare Pages e é ignorado pelo GitHub Pages (sem efeito colateral).
 - Previews por branch/PR e rollback com 1 clique: só no Cloudflare Pages (alternativa documentada no `ROADMAP.md`); no GitHub Pages o rollback é `git revert` + push.
 - Todos os caminhos são relativos, então o app funciona na subpasta `/VIDA-/` (manifest, ícones, `sw.js` e scripts).
 
 ### Atualização, backup e rollback
 
-- **Nova versão**: `npm run bump -- minor` (ou `patch`, `major` ou `1.2.0`) atualiza `package.json`, `package-lock.json`, `APP_VERSION` em `www/js/core.js` e `CACHE` em `www/sw.js` (`vidaplus-<versão>`). Use `--dry-run` para só simular. O `npm test` falha se ficarem diferentes.
+- **Nova versão**: `npm run bump -- minor` (ou `patch`, `major` ou `1.3.0`) atualiza `package.json`, `package-lock.json`, `APP_VERSION` em `www/js/core.js` e `CACHE` em `www/sw.js` (`vidaplus-<versão>`). Use `--dry-run` para só simular. O `npm test` falha se ficarem diferentes.
 - Quando o celular detectar o novo service worker, aparece o toast **Nova versão disponível** com o botão **Recarregar** (os dados não são afetados). Em **Ajustes → Procurar atualização** dá para forçar a checagem; a versão atual aparece no rodapé de Ajustes.
 - **Backup automático**: antes de qualquer migração de schema ou importação, o app guarda o JSON anterior em `vidaplus.autobackup`, restaurável em **Ajustes → Restaurar backup automático**.
 - **Lembrete de backup**: a Home mostra um aviso se você nunca exportou ou se passou de 7 dias desde o último backup; Ajustes mostra a data do último backup.
@@ -109,12 +109,12 @@ Observações:
 
 Os dados podem ir de um navegador para outro diretamente pela rede local (WebRTC DataChannel, sem STUN/TURN, sem nuvem e sem backend). Nenhum dado ou código de pareamento passa por servidor externo.
 
-1. No aparelho **que envia**: **Ajustes → Transferir dados (P2P) → Enviar daqui → Gerar código de envio** e copie o código.
-2. No aparelho **que recebe**: **Ajustes → Transferir dados (P2P) → Receber aqui**, cole o código, toque em **Gerar código de resposta** e copie a resposta.
-3. No aparelho que envia: cole a resposta e toque em **Conectar e enviar**.
-4. No aparelho que recebe: confira o resumo e toque em **Aceitar e importar**. Os dados atuais do destinatário são guardados em `vidaplus.autobackup` antes de serem substituídos.
+1. No aparelho **que envia**: **Ajustes → Transferir dados (P2P) → Enviar daqui → Gerar código de envio**. Mostre o QR ou copie o código.
+2. No aparelho **que recebe**: abra **Receber aqui** e leia o QR pela câmera ou cole o código. Toque em **Gerar código de resposta**.
+3. Mostre o QR de resposta para o aparelho que envia, ou copie o código. No aparelho que envia, leia o QR ou cole o texto e toque em **Conectar e enviar**.
+4. No aparelho que recebe, confira o resumo e toque em **Aceitar e importar**. Os dados atuais do destinatário são guardados em `vidaplus.autobackup` antes de serem substituídos.
 
-Limitações: os dois aparelhos precisam estar na **mesma rede Wi-Fi** e com o app aberto; no iOS a PWA suspende em segundo plano; não há merge por item (quem envia substitui os dados do destinatário — envie do aparelho mais atualizado); fora da LAN (ex.: celular no 4G) use Exportar/Importar por arquivo. QR code para pareamento e merge por item estão como opcionais na Fase 7 do `ROADMAP.md`.
+A câmera exige permissão do navegador e conexão HTTPS. Se a leitura não funcionar, use os botões de copiar e cole o código. O uso do QR não envia dados para um servidor.
 
 ## Gerar ícones e splash
 
@@ -128,16 +128,8 @@ Cria os PNGs em `www/icons` e `assets` (usa `System.Drawing` do Windows).
 
 O projeto não depende de Xcode local: o build acontece em um runner macOS.
 
-1. Envie o projeto para o repositório (se ainda não fez):
-   ```powershell
-   git init
-   git add .
-   git commit -m "Vida+ app"
-   git branch -M main
-   git remote add origin https://github.com/SEU_USUARIO/SEU_REPO.git
-   git push -u origin main
-   ```
-2. Abra **Actions** → **Build iOS IPA** → **Run workflow** (o workflow é manual, para não consumir minutos macOS do repo privado a cada push).
+1. No repositório existente, crie uma branch para a alteração, faça o commit e envie essa branch ao GitHub. Não envie diretamente para `main`: ela exige Pull Request e CI verde.
+2. Depois do merge do Pull Request, abra **Actions** → **Build iOS IPA** → **Run workflow** (o workflow é manual, para não consumir minutos macOS a cada push).
 3. Quando terminar, baixe o artefato **VidaPlus-unsigned-ipa** e extraia `VidaPlus-unsigned.ipa`.
 
 O que o workflow faz: `npm install` → `npm test` → `npx cap add ios` → `npx capacitor-assets generate --ios` → `npx cap sync ios` → `xcodebuild` em Release sem assinatura → empacota `Payload/App.app` em `VidaPlus-unsigned.ipa`.

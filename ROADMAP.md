@@ -1,19 +1,19 @@
-﻿# Roadmap — Vida+ como app web (PWA) com edição segura pelo PC
+# Roadmap — Vida+ como app web (PWA) com edição segura pelo PC
 
-Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a partir do repositório `Althp/VIDA-` (privado), usando **GitHub Pages** para deploy (com Cloudflare Pages como alternativa documentada), mantendo os dados 100% locais no aparelho e permitindo alterações feitas no PC de forma segura — sem derrubar o app no celular, sem perder dados e com possibilidade de voltar atrás.
+Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a partir do repositório `Althp/VIDA-` (público), usando **GitHub Pages** para deploy (com Cloudflare Pages como alternativa documentada), mantendo os dados 100% locais no aparelho e permitindo alterações feitas no PC de forma segura — sem derrubar o app no celular, sem perder dados e com possibilidade de voltar atrás.
 
-## Estado atual (versão 1.2.0)
+## Base do rascunho local (proposta 1.3.0; ainda não publicada)
 
-- App estático em `www/` (HTML, CSS e 8 scripts clássicos), sem backend e sem build obrigatório.
+- App estático em `www/` (HTML, CSS e 8 scripts do app e 2 bibliotecas locais), sem backend e sem build obrigatório.
 - Dados no `localStorage` do aparelho (chave `vidaplus.v2`, schema `version: 2`), com backup automático pré-migração em `vidaplus.autobackup`.
-- PWA: `manifest.webmanifest` com caminhos relativos, ícones e `sw.js` (network-first, cache `vidaplus-1.2.0`).
+- PWA: `manifest.webmanifest` com caminhos relativos, ícones e `sw.js` (network-first, cache `vidaplus-1.3.0`).
 - Transferência P2P entre aparelhos na mesma Wi-Fi (WebRTC DataChannel, sem servidor) em **Ajustes → Transferir dados (P2P)**, com confirmação e backup automático no destinatário.
 - Qualidade: `npm test` roda `tools/smoke-test.mjs` (38 testes) e `tools/ui-test.mjs` (12 testes com jsdom; inclui consistência de versão).
 - Preview local sem dependências: `npm run preview` (`tools/serve.mjs`, porta 3000).
 - CI/Deploy: `.github/workflows/ci.yml` roda `npm ci` + `npm test` em Pull Requests; `.github/workflows/pages.yml` testa e publica `www/` no GitHub Pages a cada push na `main` (URL: `https://althp.github.io/VIDA-/`).
-- Repositório: `https://github.com/Althp/VIDA-` (privado; Pages em repo privado exige GitHub Pro).
+- Repositório: `https://github.com/Althp/VIDA-` (público; o código é visível, os dados pessoais do app permanecem no armazenamento local do aparelho).
 - Headers de segurança/cache para Cloudflare Pages em `www/_headers` (ignorado pelo GitHub Pages; útil se migrar para Cloudflare).
-- iOS: workflow `.github/workflows/ios.yml` agora só roda manualmente (`workflow_dispatch`), para não gastar minutos macOS a cada push em repo privado.
+- iOS: workflow `.github/workflows/ios.yml` agora só roda manualmente (`workflow_dispatch`), para não gastar minutos macOS a cada push.
 
 ## Princípios
 
@@ -21,13 +21,13 @@ Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a pa
 2. **Sem teste verde, sem deploy.** O CI roda `npm test` em todo PR.
 3. **Dados primeiro.** Toda alteração de código deve preservar os dados já salvos no celular (schema versionado + backup antes de migrar).
 4. **Publicação é reversível.** Rollback = reverter commit na `main` ou usar "Manage deployments → Rollback" no Cloudflare Pages.
-5. **Local por padrão.** Nenhum dado vai para servidor externo; a transferência P2P (opcional, iniciada pelo usuário) manda direto para o outro aparelho na mesma rede; o repositório (privado) não guarda segredos nem dados pessoais.
+5. **Local por padrão.** Nenhum dado vai para servidor externo; a transferência P2P (opcional, iniciada pelo usuário) manda direto para o outro aparelho na mesma rede; o repositório público não deve conter segredos nem dados pessoais.
 
 ## Fases
 
-### Fase 1 — Repositório privado e CI de qualidade
+### Fase 1 — Repositório público e CI de qualidade
 
-- [x] Criar repositório privado no GitHub (`Althp/VIDA-`) e subir a `main` com `package-lock.json` (feito — commit inicial `fef11a8`).
+- [x] Criar repositório público no GitHub (`Althp/VIDA-`) e subir a `main` com `package-lock.json` (feito — commit inicial `fef11a8`).
 - [x] Workflow `.github/workflows/ci.yml`: em `pull_request` roda `npm ci` + `npm test` (Node 20).
 - [x] `npm run preview` no `package.json` (servidor local sem dependências em `tools/serve.mjs`).
 - [x] Proteger a branch `main`: exigir PR e check de CI verde; bloquear push direto (Settings → Branches → Add rule).
@@ -46,24 +46,24 @@ Critério de aceite: PR de teste falha se algum teste quebrar; merge só com CI 
 Critério de aceite: site acessível em HTTPS, instalável, funcionando offline após a primeira visita, com deploy automático a cada push na `main`.
 
 Observações:
-- **Repo privado + GitHub Pages exige GitHub Pro** (ou plano superior). O site publicado fica acessível publicamente pela URL mesmo com o repo privado; como são só arquivos estáticos e os dados ficam no aparelho, não há dados pessoais expostos.
+- **Repositório público**: qualquer pessoa pode ver o código e o histórico. GitHub Pages está disponível para repositórios públicos no plano gratuito. Os dados cadastrados ficam localmente no aparelho, mas não publique dados pessoais em commits, issues ou no código.
 - O GitHub Pages **não** aplica `www/_headers` e não tem preview por branch/PR nem rollback com 1 clique (rollback = `git revert` + push).
-- Alternativa sem GitHub Pro: **Cloudflare Pages** conectado ao mesmo repo (grátis em repo privado): Workers & Pages → Create → Pages → Connect to Git → framework None, build vazio, output `www`. Gera URL `https://<projeto>.pages.dev`, preview por branch/PR, rollback pela lista de deployments e aplica `www/_headers`. Se migrar para lá, trocar de URL = origem nova (exportar/importar dados).
+- Alternativa de hospedagem: **Cloudflare Pages** conectado ao mesmo repositório: Workers & Pages → Create → Pages → Connect to Git → framework None, build vazio, output `www`. Gera URL `https://<projeto>.pages.dev`, preview por branch/PR, rollback pela lista de deployments e aplica `www/_headers`. Se migrar para lá, trocar de URL = origem nova (exportar/importar dados).
 - `https://althp.github.io/VIDA-/`, `https://<projeto>.pages.dev` e domínio próprio são origens diferentes: os dados do `localStorage` não são compartilhados (exportar/importar antes de trocar de URL).
 
 ### Fase 3 — Atualizações confiáveis da PWA
 
 Problema: PWA instalada no celular pode continuar rodando o JS antigo em cache.
 
-- [x] Versão do app visível em Ajustes (`APP_VERSION = '1.1.0'` em `www/js/core.js`), sincronizada com `package.json` e com o cache do `sw.js` — validado por teste automático.
-- [x] Nome do cache do `sw.js` vinculado à versão (`vidaplus-1.1.0`).
+- [x] Versão do app visível em Ajustes (`APP_VERSION = '1.3.0'` em `www/js/core.js`), sincronizada com `package.json` e com o cache do `sw.js` — validado por teste automático.
+- [x] Nome do cache do `sw.js` vinculado à versão (`vidaplus-1.3.0`).
 - [x] Aviso de atualização: ao detectar novo service worker (`updatefound` / `controllerchange`), mostrar toast "Nova versão disponível" com botão **Recarregar** (evita reload no meio de um lançamento).
 - [x] Checagem de update ao voltar para o app (`visibilitychange`) e botão manual **Procurar atualização** em Ajustes (mostra "Você está na versão mais recente" ou avisa que atualização automática só existe no navegador/PWA).
 - [x] Teste real: `1.1.1` publicada; o celular exibiu **Nova versão disponível → Recarregar** e atualizou.
 
 Critério de aceite: após novo deploy, a PWA no iPhone oferece atualização e os dados permanecem intactos.
 
-Fluxo ao lançar uma versão: `npm run bump -- minor` (ou `patch`/`major`/`X.Y.Z`) atualiza `package.json`, `package-lock.json`, `APP_VERSION` em `www/js/core.js` e `CACHE` em `www/sw.js` (ex.: `vidaplus-1.2.0`). O teste de consistência falha se esquecer algum.
+Fluxo ao lançar uma versão: `npm run bump -- minor` (ou `patch`/`major`/`X.Y.Z`) atualiza `package.json`, `package-lock.json`, `APP_VERSION` em `www/js/core.js` e `CACHE` em `www/sw.js` (ex.: `vidaplus-1.3.0`). O teste de consistência falha se esquecer algum.
 
 ### Fase 4 — Proteção de dados e edição pelo PC
 
@@ -127,11 +127,11 @@ Objetivo: levar os dados de um navegador para outro (celular ↔ PC) sem backend
 - [x] Confirmação no destinatário: **Aceitar e importar** ou **Recusar**; o estado atual do destinatário vai para `vidaplus.autobackup` antes de substituir; JSON inválido é recusado sem alterar dados.
 - [x] Entrada em **Ajustes → Transferir dados (P2P)**, com modos **Enviar daqui** e **Receber aqui**, status de progresso e aviso amigável quando o navegador não suporta WebRTC.
 - [x] Testes: paridade/fumaça com `RTCPeerConnection` simulado (dois contextos `vm`, envio + importação + backup automático) e de interface (sheet e troca de modo).
-- [ ] QR code para pareamento (opcional; exige biblioteca local no `www/`).
+- [x] QR code para pareamento: geração local dos códigos de envio/resposta e leitura pela câmera; bibliotecas ficam no repositório e no cache offline. Teste manual desta nova função ainda pendente.
 - [ ] Merge por item / sincronização contínua (hoje é snapshot: quem envia substitui os dados do destinatário; use Enviar do aparelho mais atualizado).
 - [ ] Fora da LAN (celular no 4G): exigiria STUN/TURN (servidores externos) — fora do princípio "sem servidor externo"; usar Exportar/Importar por arquivo.
 
-Limitações: os dois aparelhos precisam estar na **mesma rede Wi-Fi**, com o app aberto; no iOS a PWA é suspensa em segundo plano (sem sync em background); o pareamento é manual (dois códigos copiados/colados). Nenhum dado vai para servidor externo: o tráfego é direto entre os navegadores.
+Limitações: os dois aparelhos precisam estar na **mesma rede Wi-Fi**, com o app aberto; no iOS a PWA é suspensa em segundo plano (sem sync em background); o pareamento pode usar QR (câmera autorizada) ou copiar/colar como alternativa. Nenhum dado vai para servidor externo: o tráfego é direto entre os navegadores.
 
 ## Limitações conhecidas da PWA (iOS)
 
@@ -142,8 +142,8 @@ Limitações: os dois aparelhos precisam estar na **mesma rede Wi-Fi**, com o ap
 
 ## Ordem recomendada de execução
 
-1. Fase 1 (repo privado + CI) e Fase 2 (GitHub Pages) — colocam o app no ar como PWA.
-2. Fase 3 (atualização confiável) e Fase 4 (backup/migração) — já implementadas no código 1.1.0; falta validar no celular e documentar o fluxo PC.
+1. Fase 1 (repo público + CI) e Fase 2 (GitHub Pages) — colocam o app no ar como PWA.
+2. Fase 3 (atualização confiável) e Fase 4 (backup/migração) — implementadas; o usuário confirmou a instalação, o uso offline e a persistência no iPhone. Documentar o fluxo PC continua como ponto de atenção.
 3. Fase 5 (preview por PR + rollback) — consolida a edição segura no PC.
 4. Fase 6 — melhorias conforme necessidade (domínio próprio é o único item restante; resto concluído).
-5. Fase 7 — transferência P2P LAN implementada (1.2.0); próximos opcionais: QR code, merge por item e sync contínuo.
+5. Fase 7 — transferência P2P LAN implementada (1.3.0); QR de pareamento preparado no rascunho 1.3.0; próximos opcionais: merge por item e sync contínuo.
