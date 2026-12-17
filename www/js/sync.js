@@ -630,7 +630,13 @@ function openSyncSheet() {
       const clearDynamic = () => {
         for (const id of ['sync-offer-box', 'sync-answer-box', 'sync-recv-answer-box', 'sync-incoming']) {
           const el = byId(id);
-          if (el) { el.hidden = true; el.innerHTML = ''; }
+          if (el) el.hidden = true;
+        }
+        const incoming = byId('sync-incoming');
+        if (incoming) incoming.innerHTML = '';
+        for (const id of ['sync-offer-qr', 'sync-answer-qr']) {
+          const qr = byId(id);
+          if (qr) { qr.hidden = true; qr.innerHTML = ''; }
         }
         for (const id of ['sync-offer-code', 'sync-answer-code', 'sync-recv-answer']) {
           const el = byId(id);
