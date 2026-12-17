@@ -111,7 +111,7 @@ Observações:
 
 Depois de configurar o Client ID OAuth do app, abra **Ajustes → Sincronizar no Google Drive** e toque em **Entrar no Google e sincronizar** nos aparelhos. Use a mesma conta Google em todos. Na primeira conexão, o Vida+ cria a pasta **Vida+** no Drive; cada aparelho mantém seu próprio arquivo JSON nessa pasta. Ao sincronizar, os arquivos são mesclados por registro, conflitos usam carimbos de edição, exclusões são propagadas e um backup local é salvo antes da aplicação.
 
-A sincronização é iniciada manualmente e precisa de internet. O login usa o escopo `drive.file`, que limita o acesso aos arquivos criados pelo Vida+; o token de acesso fica apenas em memória e não é salvo no armazenamento do app. Os dados continuam também no aparelho. A API do Drive mantém histórico de revisões do arquivo.
+A sincronização é iniciada manualmente e precisa de internet. O botão **Sincronizar agora** mostra a data e hora da última sincronização concluída com sucesso neste aparelho; o horário é local e não indica sincronização ao vivo. O login usa o escopo `drive.file`, que limita o acesso aos arquivos criados pelo Vida+; o token de acesso fica apenas em memória e não é salvo no armazenamento do app. Os dados continuam também no aparelho. A API do Drive mantém histórico de revisões do arquivo.
 
 ### Configuração única do Google
 
