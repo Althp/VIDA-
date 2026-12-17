@@ -4,7 +4,7 @@
    Vida+ — núcleo: utilitários, armazenamento, cálculos, UI base
    ============================================================ */
 
-const APP_VERSION = '1.5.4';
+const APP_VERSION = '1.5.5';
 const STORAGE_KEY = 'vidaplus.v2';
 const DB_VERSION = 2;
 const AUTOBACKUP_KEY = 'vidaplus.autobackup';
