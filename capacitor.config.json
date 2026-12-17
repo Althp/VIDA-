@@ -1,0 +1,10 @@
+{
+  "appId": "com.vidaplus.app",
+  "appName": "Vida+",
+  "webDir": "www",
+  "backgroundColor": "#f2f2f7",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#f2f2f7"
+  }
+}

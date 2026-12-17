@@ -1,0 +1,205 @@
+'use strict';
+
+/* ============================================================
+   Inicialização, navegação, FAB, lembretes e service worker
+   ============================================================ */
+
+const state = {
+  tab: 'home',
+  finTab: 'resumo',
+  finMonth: currentMonth(),
+  agMonth: currentMonth(),
+  agDay: todayISO(),
+  taskFilter: 'open',
+  txnFilter: 'all',
+  txnSearch: '',
+};
+
+function renderCurrent() {
+  if (typeof document === 'undefined') return;
+  if (state.tab === 'home') renderHome();
+  else if (state.tab === 'finance') renderFinance();
+  else if (state.tab === 'agenda') renderAgenda();
+  else if (state.tab === 'tasks') renderTasks();
+  else if (state.tab === 'assistant') renderAssistant();
+}
+
+function refresh() {
+  if (typeof document === 'undefined') return;
+  renderCurrent();
+}
+
+function switchTab(tab) {
+  if (!['home', 'finance', 'agenda', 'tasks', 'assistant'].includes(tab)) tab = 'home';
+  state.tab = tab;
+  haptic('light');
+  if (typeof document === 'undefined') return;
+  document.body.dataset.tab = tab;
+  $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  $$('.view').forEach((v) => v.classList.toggle('active', v.dataset.view === tab));
+  renderCurrent();
+  if (tab !== 'assistant' && typeof window !== 'undefined') window.scrollTo(0, 0);
+}
+
+function openAddSheet() {
+  haptic('light');
+  const actions = [
+    ['expense', 'Despesa', 'red', 'arrow-up-right'],
+    ['income', 'Receita', 'green', 'arrow-down-left'],
+    ['transfer', 'Transferência', 'blue', 'repeat'],
+    ['event', 'Evento', 'blue', 'calendar-plus'],
+    ['task', 'Tarefa', 'amber', 'check-square'],
+    ['goal', 'Meta', 'green', 'target'],
+    ['rule', 'Conta fixa', 'amber', 'repeat'],
+  ];
+  openSheet(`${sheetHead('O que você quer adicionar?')}
+    <div class="action-grid">
+      ${actions.map(([k, label, color, ic]) => `<button class="action-btn" type="button" data-add="${k}"><span class="quick-ic ${color}">${icon(ic)}</span><span>${label}</span></button>`).join('')}
+    </div>`, {
+    onMount(sh) {
+      sh.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-add]');
+        if (!b) return;
+        const k = b.dataset.add;
+        closeSheet(true);
+        if (k === 'expense') openTransactionSheet({ type: 'expense' });
+        else if (k === 'income') openTransactionSheet({ type: 'income' });
+        else if (k === 'transfer') openTransactionSheet({ type: 'transfer' });
+        else if (k === 'event') openEventSheet({ date: state.agDay || todayISO() });
+        else if (k === 'task') openTaskSheet();
+        else if (k === 'goal') openGoalSheet();
+        else if (k === 'rule') openRuleSheet();
+      });
+    },
+  });
+}
+
+function checkReminders() {
+  const now = Date.now();
+  let changed = false;
+  for (const ev of db.events) {
+    if (ev.notified || !ev.reminder || ev.reminder === 'none') continue;
+    const at = eventReminderDate(ev);
+    const start = eventStartDate(ev);
+    if (!at || !start) continue;
+    if (at.getTime() <= now && start.getTime() + 3600000 > now) {
+      ev.notified = true;
+      changed = true;
+      toast(`Lembrete: ${ev.title}${ev.start ? ' às ' + ev.start : ''}`, {
+        duration: 6000,
+        action: {
+          label: 'Ver',
+          fn() {
+            state.agMonth = monthKey(ev.date);
+            state.agDay = ev.date;
+            switchTab('agenda');
+          },
+        },
+      });
+    }
+  }
+  if (changed) saveDB();
+}
+
+function bindImportFile() {
+  const inp = document.getElementById('import-file');
+  if (!inp) return;
+  inp.addEventListener('change', () => {
+    const f = inp.files && inp.files[0];
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || '');
+      inp.value = '';
+      importDBText(text);
+    };
+    reader.readAsText(f);
+  });
+}
+
+let swReg = null;
+let updateNotified = false;
+
+function promptNewVersion(force) {
+  if (updateNotified && !force) return;
+  updateNotified = true;
+  toast('Nova versão disponível', {
+    duration: 8000,
+    action: { label: 'Recarregar', fn() { window.location.reload(); } },
+  });
+}
+
+function registerServiceWorker() {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+  if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadController) promptNewVersion(false);
+  });
+  const start = () => {
+    navigator.serviceWorker.register('sw.js').then((reg) => {
+      swReg = reg;
+      if (reg.waiting) promptNewVersion(false);
+      reg.addEventListener('updatefound', () => {
+        const nw = reg.installing;
+        if (!nw) return;
+        nw.addEventListener('statechange', () => {
+          if (nw.state === 'installed' && navigator.serviceWorker.controller) promptNewVersion(false);
+        });
+      });
+    }).catch(() => {});
+  };
+  if (document.readyState === 'complete') start();
+  else window.addEventListener('load', start, { once: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || !swReg) return;
+    swReg.update().catch(() => {});
+  });
+}
+
+function checkForUpdates(manual) {
+  const hasSW = typeof navigator !== 'undefined' && 'serviceWorker' in navigator && (location.protocol === 'http:' || location.protocol === 'https:');
+  if (!hasSW) {
+    if (manual) toast('Atualização automática disponível somente no navegador/PWA');
+    return;
+  }
+  navigator.serviceWorker.getRegistration().then((reg) => {
+    if (!reg) {
+      if (manual) toast('Você está na versão mais recente');
+      return;
+    }
+    swReg = reg;
+    return reg.update().then(() => {
+      if (reg.waiting || reg.installing) promptNewVersion(true);
+      else if (manual) toast('Você está na versão mais recente');
+    });
+  }).catch(() => {
+    if (manual) toast('Não foi possível verificar atualizações');
+  });
+}
+
+function init() {
+  applyTheme();
+  if (typeof materializeRules === 'function') materializeRules();
+  const tabbar = document.getElementById('tabbar');
+  if (tabbar) {
+    tabbar.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-tab]');
+      if (b) switchTab(b.dataset.tab);
+    });
+  }
+  const fab = document.getElementById('fab');
+  if (fab) fab.addEventListener('click', openAddSheet);
+  bindImportFile();
+  switchTab('home');
+  maybeOnboarding();
+  checkReminders();
+  setInterval(checkReminders, 30000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkReminders(); });
+  registerServiceWorker();
+}
+
+if (typeof document !== 'undefined') {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+}

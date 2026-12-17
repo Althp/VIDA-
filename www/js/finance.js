@@ -1,0 +1,1219 @@
+'use strict';
+
+/* ============================================================
+   Finanças: visão geral, transações, orçamentos, metas,
+   contas, recorrências e formulários
+   ============================================================ */
+
+function materializeRules() {
+  let changed = false;
+  const mk = currentMonth();
+  const today = todayISO();
+  for (const rule of db.rules) {
+    if (!rule.active) continue;
+    const day = Math.min(Math.max(1, Number(rule.day) || 1), daysInMonth(mk));
+    const date = `${mk}-${pad2(day)}`;
+    if (date > today) continue;
+    const exists = db.transactions.some((t) => t.ruleId === rule.id && monthKey(t.date) === mk);
+    if (exists) continue;
+    db.transactions.push({
+      id: uid(),
+      type: rule.type === 'income' ? 'income' : 'expense',
+      amount: Number(rule.amount) || 0,
+      categoryId: rule.categoryId || null,
+      accountId: rule.accountId || (db.accounts[0] && db.accounts[0].id) || '',
+      date,
+      note: rule.description || 'Recorrente',
+      ruleId: rule.id,
+      createdAt: Date.now(),
+    });
+    changed = true;
+  }
+  if (changed) saveDB();
+}
+
+/* ---------- render ---------- */
+
+function renderFinance() {
+  const el = document.getElementById('view-finance');
+  if (!el) return;
+  const tabs = [['resumo', 'Resumo'], ['transacoes', 'Transações'], ['orcamentos', 'Orçamentos'], ['metas', 'Metas']];
+  el.innerHTML = `
+    <div class="page-head">
+      <div>
+        <p class="eyebrow">${icon('wallet')} Finanças</p>
+        <h1>Seu dinheiro</h1>
+      </div>
+      <button class="icon-btn" type="button" data-fin-act="settings" aria-label="Ajustes">${icon('settings')}</button>
+    </div>
+    <div class="seg" id="fin-seg" role="tablist">
+      ${tabs.map(([k, l]) => `<button class="seg-btn ${state.finTab === k ? 'active' : ''}" type="button" data-fintab="${k}">${l}</button>`).join('')}
+    </div>
+    <div id="fin-body"></div>`;
+  el.onclick = onFinanceClick;
+  el.oninput = onFinanceInput;
+  renderFinBody();
+}
+
+function renderFinBody() {
+  const body = document.getElementById('fin-body');
+  if (!body) return;
+  if (state.finTab === 'resumo') body.innerHTML = finResumoHTML();
+  else if (state.finTab === 'transacoes') body.innerHTML = finTransacoesHTML();
+  else if (state.finTab === 'orcamentos') body.innerHTML = finOrcamentosHTML();
+  else body.innerHTML = finMetasHTML();
+}
+
+function onFinanceClick(e) {
+  const tabBtn = e.target.closest('[data-fintab]');
+  if (tabBtn) { state.finTab = tabBtn.dataset.fintab; renderFinance(); return; }
+
+  const filterBtn = e.target.closest('[data-txn-filter]');
+  if (filterBtn) {
+    state.txnFilter = filterBtn.dataset.txnFilter;
+    $$('#txn-filters .chip').forEach((c) => c.classList.toggle('active', c === filterBtn));
+    const list = document.getElementById('txn-list');
+    if (list) list.innerHTML = txnListHTML();
+    return;
+  }
+
+  const txBtn = e.target.closest('[data-tx-id]');
+  if (txBtn) { openTransactionSheet({ id: txBtn.dataset.txId }); return; }
+
+  const catBtn = e.target.closest('[data-budget-cat]');
+  if (catBtn) { openBudgetSheet(catBtn.dataset.budgetCat); return; }
+
+  const depBtn = e.target.closest('[data-goal-deposit]');
+  if (depBtn) { openDepositSheet(depBtn.dataset.goalDeposit); return; }
+
+  const goalBtn = e.target.closest('[data-goal-edit]');
+  if (goalBtn) { openGoalSheet(goalBtn.dataset.goalEdit); return; }
+
+  const accBtn = e.target.closest('[data-acc-edit]');
+  if (accBtn) { openAccountSheet(accBtn.dataset.accEdit); return; }
+
+  const actBtn = e.target.closest('[data-fin-act]');
+  if (!actBtn) return;
+  const act = actBtn.dataset.finAct;
+  if (act === 'settings') openSettingsSheet();
+  else if (act === 'month-prev') { state.finMonth = monthAdd(state.finMonth, -1); renderFinance(); }
+  else if (act === 'month-next') { state.finMonth = monthAdd(state.finMonth, 1); renderFinance(); }
+  else if (act === 'month-today') { state.finMonth = currentMonth(); renderFinance(); }
+  else if (act === 'accounts') openAccountsSheet();
+  else if (act === 'rules') openRulesSheet();
+  else if (act === 'new-tx') openTransactionSheet({ type: actBtn.dataset.type || 'expense', date: state.finMonth === currentMonth() ? todayISO() : `${state.finMonth}-01` });
+  else if (act === 'new-goal') openGoalSheet();
+  else if (act === 'see-tx') { state.finTab = 'transacoes'; renderFinance(); }
+  else if (act === 'add-account') openAccountSheet();
+  else if (act === 'export-csv') exportTransactionsCSV();
+}
+
+function onFinanceInput(e) {
+  if (e.target && e.target.id === 'txn-search') {
+    state.txnSearch = e.target.value;
+    const list = document.getElementById('txn-list');
+    if (list) list.innerHTML = txnListHTML();
+  }
+}
+
+function finMonthNavHTML() {
+  const mk = state.finMonth;
+  const isCur = mk === currentMonth();
+  return `<div class="month-nav">
+    <button class="mn-btn" type="button" data-fin-act="month-prev" aria-label="Mês anterior">${icon('chevron-left')}</button>
+    <div class="label">${esc(monthLabel(mk))}${isCur ? '' : `<button class="month-today" type="button" data-fin-act="month-today">Hoje</button>`}</div>
+    <button class="mn-btn" type="button" data-fin-act="month-next" aria-label="Próximo mês">${icon('chevron-right')}</button>
+  </div>`;
+}
+
+function donutSVG(rows, total) {
+  const size = 136;
+  const r = 52;
+  const sw = 18;
+  const cx = 68;
+  const cy = 68;
+  const C = 2 * Math.PI * r;
+  const top = topCategories(rows, 5);
+  let acc = 0;
+  const segs = top.map((row) => {
+    const frac = total > 0 ? row.total / total : 0;
+    const len = Math.max(frac * C - 2, 0.5);
+    const seg = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${row.cat.color || '#8e8e93'}" stroke-width="${sw}" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}" stroke-dashoffset="${(-acc * C).toFixed(2)}"/>`;
+    acc += frac;
+    return seg;
+  }).join('');
+  return `<svg class="donut-svg" viewBox="0 0 ${size} ${size}" aria-hidden="true">
+    <g transform="rotate(-90 ${cx} ${cy})">
+      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--fill)" stroke-width="${sw}"/>
+      ${segs}
+    </g>
+    <text x="${cx}" y="${cy - 2}" text-anchor="middle" font-size="9" font-weight="700" fill="var(--muted)" letter-spacing="0.5">GASTOS</text>
+    <text x="${cx}" y="${cy + 13}" text-anchor="middle" font-size="12" font-weight="800" fill="var(--text)">${esc(fmtMoneyCompact(total))}</text>
+  </svg>`;
+}
+
+function topCategories(rows, max = 5) {
+  const top = rows.slice(0, max).map((r) => ({ ...r }));
+  const rest = rows.slice(max);
+  if (rest.length) {
+    const sum = rest.reduce((s, r) => s + r.total, 0);
+    top.push({ cat: { name: 'Outras categorias', color: '#8e8e93' }, total: sum, pct: 0 });
+  }
+  return top;
+}
+
+function barsSVG(months) {
+  const W = 320;
+  const H = 150;
+  const padL = 8;
+  const padR = 8;
+  const padT = 12;
+  const padB = 24;
+  const max = Math.max(1, ...months.map((m) => Math.max(m.income, m.expense)));
+  const groupW = (W - padL - padR) / months.length;
+  const barW = Math.min(14, groupW / 3);
+  const chartH = H - padT - padB;
+  let bars = '';
+  months.forEach((m, i) => {
+    const xc = padL + groupW * i + groupW / 2;
+    if (m.income > 0) {
+      const hi = Math.max(2, (m.income / max) * chartH);
+      bars += `<rect x="${(xc - barW - 1.5).toFixed(1)}" y="${(padT + chartH - hi).toFixed(1)}" width="${barW.toFixed(1)}" height="${hi.toFixed(1)}" rx="${Math.min(4, barW / 2).toFixed(1)}" fill="var(--green)"/>`;
+    }
+    if (m.expense > 0) {
+      const he = Math.max(2, (m.expense / max) * chartH);
+      bars += `<rect x="${(xc + 1.5).toFixed(1)}" y="${(padT + chartH - he).toFixed(1)}" width="${barW.toFixed(1)}" height="${he.toFixed(1)}" rx="${Math.min(4, barW / 2).toFixed(1)}" fill="var(--red)" opacity="0.85"/>`;
+    }
+    const label = MONTHS_SHORT[Number(m.mk.slice(5, 7)) - 1];
+    bars += `<text x="${xc.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" font-weight="600" fill="var(--muted)">${label}</text>`;
+  });
+  return `<svg class="bars-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Receitas e despesas dos últimos 6 meses">${bars}</svg>`;
+}
+
+function finResumoHTML() {
+  const mk = state.finMonth;
+  const t = monthTotals(mk);
+  const byCat = expensesByCategory(mk);
+  const recent = txByMonth(mk).slice(0, 5);
+  const rules = db.rules.filter((r) => r.active).sort((a, b) => (Number(a.day) || 1) - (Number(b.day) || 1));
+  const months = lastMonths(6, mk);
+  const hasBars = months.some((m) => m.income > 0 || m.expense > 0);
+
+  const accounts = db.accounts.map((a) => {
+    const bal = accountBalance(a);
+    return `<button class="acc-card" type="button" data-acc-edit="${a.id}">
+      <div class="acc-name"><span class="acc-dot" style="background:${a.color}"></span>${esc(a.name)}</div>
+      <div class="acc-type">${esc(accountTypeLabel(a.type))}</div>
+      <div class="acc-bal ${bal < 0 ? 'neg' : ''}">${esc(fmtMoney(bal))}</div>
+    </button>`;
+  }).join('');
+
+  const legend = byCat.rows.length ? topCategories(byCat.rows, 5).map((r) => `
+    <div class="legend-row">
+      <span class="legend-dot" style="background:${r.cat.color || '#8e8e93'}"></span>
+      <span class="legend-name">${esc(r.cat.name)}</span>
+      <span class="legend-val">${esc(fmtMoneyCompact(r.total))}</span>
+      <span class="legend-pct">${byCat.total > 0 ? Math.round((r.total / byCat.total) * 100) : 0}%</span>
+    </div>`).join('') : '';
+
+  const rulesHTML = rules.length ? rules.slice(0, 3).map((r) => {
+    const cat = catDisplay(r.categoryId, r.type);
+    const next = ruleOccurrence(r, currentMonth()) >= todayISO() ? ruleOccurrence(r, currentMonth()) : ruleOccurrence(r, monthAdd(currentMonth(), 1));
+    return `<button class="list-row-btn" type="button" data-fin-act="rules">
+      <span class="list-row-ic" style="background:${hexToRgba(cat.color, 0.16)};color:${cat.color}">${icon('repeat')}</span>
+      <span class="list-row-main">
+        <span class="list-row-title">${esc(r.description || cat.name)}</span>
+        <span class="list-row-sub">Todo dia ${Math.min(Number(r.day) || 1, 31)} · próxima em ${esc(humanDate(next))}</span>
+      </span>
+      <span class="list-row-side">${r.type === 'income' ? '+' : '−'} ${esc(fmtMoney(r.amount))}</span>
+    </button>`;
+  }).join('') : '';
+
+  return `
+    ${finMonthNavHTML()}
+    <div class="tiles">
+      <div class="tile up">
+        <div class="tile-label">${icon('arrow-down-left')}Receitas</div>
+        <div class="tile-value">${esc(fmtMoney(t.income))}</div>
+      </div>
+      <div class="tile down">
+        <div class="tile-label">${icon('arrow-up-right')}Despesas</div>
+        <div class="tile-value">${esc(fmtMoney(t.expense))}</div>
+      </div>
+    </div>
+    <div class="net-row">
+      <span>Saldo do mês</span>
+      <b class="${t.net >= 0 ? 'pos' : 'neg'}">${t.net >= 0 ? '+' : ''}${esc(fmtMoney(t.net))}</b>
+    </div>
+
+    <div class="section">
+      <div class="section-head">
+        <h3 class="section-title">${icon('card')}Contas</h3>
+        <button class="link-btn" type="button" data-fin-act="accounts">Gerenciar ${icon('chevron-right')}</button>
+      </div>
+      <div class="accounts-scroll no-scrollbar">
+        ${accounts}
+        <button class="acc-card acc-add" type="button" data-fin-act="add-account">${icon('plus')}<span>Nova conta</span></button>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-head">
+        <h3 class="section-title">${icon('chart')}Gastos por categoria</h3>
+      </div>
+      <div class="card">
+        ${byCat.rows.length ? `<div class="donut-wrap">${donutSVG(byCat.rows, byCat.total)}<div class="legend">${legend}</div></div>`
+          : `<div class="empty compact">${icon('chart')}<p>Sem despesas neste mês. Adicione um lançamento para ver o gráfico.</p></div>`}
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-head">
+        <h3 class="section-title">${icon('activity')}Receitas x despesas</h3>
+        <span class="sub">últimos 6 meses</span>
+      </div>
+      <div class="card">
+        ${hasBars ? barsSVG(months) : `<div class="empty compact">${icon('activity')}<p>Os comparativos aparecem quando houver lançamentos.</p></div>`}
+        <div class="chart-legend"><span><i style="background:var(--green)"></i>Receitas</span><span><i style="background:var(--red)"></i>Despesas</span></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-head">
+        <h3 class="section-title">${icon('repeat')}Contas fixas</h3>
+        <button class="link-btn" type="button" data-fin-act="rules">Gerenciar ${icon('chevron-right')}</button>
+      </div>
+      <div class="card">
+        ${rules.length ? rulesHTML : `<div class="empty compact">${icon('repeat')}<p>Nenhuma recorrência ativa. Cadastre contas fixas para serem lançadas automaticamente.</p></div>`}
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-head">
+        <h3 class="section-title">${icon('list')}Últimos lançamentos</h3>
+        ${recent.length ? `<button class="link-btn" type="button" data-fin-act="see-tx">Ver todas ${icon('chevron-right')}</button>` : ''}
+      </div>
+      ${recent.length ? `<div class="txn-list-card">${recent.map(txnRowHTML).join('')}</div>`
+        : `<div class="card"><div class="empty compact">${icon('wallet')}<p>Nenhum lançamento neste mês.</p><button class="btn primary small" type="button" data-fin-act="new-tx" data-type="expense">${icon('plus')}Adicionar lançamento</button></div></div>`}
+    </div>`;
+}
+
+function txnRowHTML(t) {
+  if (t.type === 'transfer') {
+    return `<button class="txn-row" type="button" data-tx-id="${t.id}">
+      <span class="txn-ic" style="background:var(--blue-soft);color:var(--blue)">${icon('repeat')}</span>
+      <span class="txn-main">
+        <span class="txn-title">${esc(t.note || 'Transferência')}</span>
+        <span class="txn-sub">${esc(accountLabel(t.accountId))} → ${esc(accountLabel(t.toAccountId))}</span>
+      </span>
+      <span class="txn-amt transfer">${esc(fmtMoney(t.amount))}</span>
+    </button>`;
+  }
+  const cat = catDisplay(t.categoryId, t.type);
+  const income = t.type === 'income';
+  const title = stripInstallmentSuffix(t.note, t) || cat.name;
+  const inst = t.installment && t.installment.total > 1 ? ` · Parcela ${t.installment.index}/${t.installment.total}` : '';
+  return `<button class="txn-row" type="button" data-tx-id="${t.id}">
+    <span class="txn-ic" style="background:${hexToRgba(cat.color, 0.16)};color:${cat.color}">${icon(cat.icon || 'layers')}</span>
+    <span class="txn-main">
+      <span class="txn-title">${esc(title)}</span>
+      <span class="txn-sub">${esc(cat.name)} · ${esc(accountLabel(t.accountId))}${esc(inst)}</span>
+    </span>
+    <span class="txn-amt ${income ? 'in' : 'out'}">${income ? '+' : '−'} ${esc(fmtMoney(t.amount))}</span>
+  </button>`;
+}
+
+function txnHaystack(t) {
+  const cat = t.categoryId ? catDisplay(t.categoryId, t.type) : null;
+  const parts = [t.note || '', cat ? cat.name : '', fmtMoney(t.amount)];
+  if (t.type === 'transfer') parts.push('transferencia', accountLabel(t.accountId), accountLabel(t.toAccountId));
+  else parts.push(accountLabel(t.accountId), t.type === 'income' ? 'receita' : 'despesa');
+  return normalizeText(parts.join(' '));
+}
+
+function groupByDate(list) {
+  const groups = [];
+  const map = new Map();
+  for (const t of list) {
+    let g = map.get(t.date);
+    if (!g) { g = { date: t.date, items: [] }; map.set(t.date, g); groups.push(g); }
+    g.items.push(t);
+  }
+  return groups;
+}
+
+function txnListHTML() {
+  const mk = state.finMonth;
+  let list = txByMonth(mk);
+  const f = state.txnFilter || 'all';
+  if (f !== 'all') list = list.filter((t) => t.type === f);
+  const q = normalizeText(state.txnSearch || '');
+  if (q) list = list.filter((t) => txnHaystack(t).includes(q));
+
+  if (!list.length) {
+    return `<div class="card"><div class="empty compact">${icon('search')}<p>${q ? 'Nenhum lançamento encontrado.' : 'Nenhum lançamento neste mês.'}</p><button class="btn primary small" type="button" data-fin-act="new-tx" data-type="expense">${icon('plus')}Novo lançamento</button></div></div>`;
+  }
+  let exp = 0;
+  let inc = 0;
+  for (const t of list) {
+    if (t.type === 'expense') exp += t.amount;
+    else if (t.type === 'income') inc += t.amount;
+  }
+  const summary = `<div class="txn-summary">${list.length} ${list.length === 1 ? 'lançamento' : 'lançamentos'} · ${esc(fmtMoney(exp))} em despesas${inc ? ' · ' + esc(fmtMoney(inc)) + ' em receitas' : ''}</div>`;
+  const groups = groupByDate(list);
+  const html = groups.map((g) => {
+    let ge = 0;
+    let gi = 0;
+    for (const t of g.items) {
+      if (t.type === 'expense') ge += t.amount;
+      else if (t.type === 'income') gi += t.amount;
+    }
+    const parts = [];
+    if (ge) parts.push('− ' + fmtMoney(ge));
+    if (gi) parts.push('+ ' + fmtMoney(gi));
+    return `<div class="txn-day">
+      <div class="txn-day-head"><b>${esc(humanDate(g.date))}</b><span>${esc(parts.join(' · '))}</span></div>
+      <div class="txn-list-card">${g.items.map(txnRowHTML).join('')}</div>
+    </div>`;
+  }).join('');
+  return summary + html;
+}
+
+function finTransacoesHTML() {
+  const filters = [['all', 'Todas'], ['expense', 'Despesas'], ['income', 'Receitas'], ['transfer', 'Transferências']];
+  return `${finMonthNavHTML()}
+    <div class="search-box">${icon('search')}<input id="txn-search" type="search" placeholder="Buscar lançamento..." value="${esc(state.txnSearch || '')}" autocomplete="off" autocorrect="off" autocapitalize="off"></div>
+    <div class="chips no-scrollbar" id="txn-filters">
+      ${filters.map(([k, l]) => `<button class="chip ${state.txnFilter === k ? 'active' : ''}" type="button" data-txn-filter="${k}">${l}</button>`).join('')}
+    </div>
+    <div class="txn-tools"><button class="link-btn" type="button" data-fin-act="export-csv">${icon('download')}Exportar CSV</button></div>
+    <div id="txn-list">${txnListHTML()}</div>`;
+}
+
+function finOrcamentosHTML() {
+  const mk = state.finMonth;
+  const sum = budgetSummary(mk);
+  const rows = budgetStatus(mk);
+  const cls = sum.pct > 100 ? 'over' : sum.pct >= 80 ? 'warn' : 'ok';
+
+  const rowsHtml = rows.map((r) => {
+    const cat = r.cat;
+    const ic = `<span class="budget-ic" style="background:${hexToRgba(cat.color, 0.16)};color:${cat.color}">${icon(cat.icon)}</span>`;
+    if (r.budget > 0) {
+      const pcls = r.status === 'over' ? 'over' : r.status === 'warn' ? 'warn' : 'ok';
+      return `<button class="budget-row" type="button" data-budget-cat="${cat.id}">
+        <div class="budget-top">${ic}<div class="budget-name">${esc(cat.name)}<small>${esc(fmtMoney(r.spent))} de ${esc(fmtMoney(r.budget))}</small></div><span class="budget-val ${r.status === 'over' ? 'over' : ''}">${r.pct}%</span></div>
+        <div class="progress"><span class="${pcls}" style="width:${Math.min(100, r.pct)}%"></span></div>
+      </button>`;
+    }
+    return `<button class="budget-row" type="button" data-budget-cat="${cat.id}">
+      <div class="budget-top">${ic}<div class="budget-name">${esc(cat.name)}<small>${r.spent > 0 ? 'Gasto: ' + esc(fmtMoney(r.spent)) + ' · ' : ''}Sem orçamento definido</small></div><span class="budget-val" style="color:var(--accent)">Definir</span></div>
+    </button>`;
+  }).join('');
+
+  return `${finMonthNavHTML()}
+    <div class="card">
+      <div class="budget-total-top"><b>${esc(fmtMoney(sum.spent))}</b><span>de ${esc(fmtMoney(sum.budget))} orçados</span></div>
+      <div class="progress"><span class="${cls}" style="width:${Math.min(100, sum.pct)}%"></span></div>
+      <div class="budget-total-info">
+        <span>${sum.budget > 0 ? (sum.remaining >= 0 ? 'Restam <b>' + esc(fmtMoney(sum.remaining)) + '</b>' : '<b class="over">Excedeu ' + esc(fmtMoney(-sum.remaining)) + '</b>') : 'Nenhum orçamento definido ainda'}</span>
+        <span><b>${sum.rows.length}</b> ${sum.rows.length === 1 ? 'categoria' : 'categorias'} com limite</span>
+      </div>
+    </div>
+    <div class="section">
+      <div class="section-head"><h3 class="section-title">${icon('target')}Limites por categoria</h3></div>
+      <div class="card">${rowsHtml}</div>
+      <p class="hint">Toque em uma categoria para definir ou alterar o limite mensal. O limite vale para todos os meses.</p>
+    </div>`;
+}
+
+function goalCardHTML(g) {
+  const pct = g.target > 0 ? Math.min(100, Math.round((g.saved / g.target) * 100)) : 0;
+  const remaining = Math.max(0, g.target - g.saved);
+  let deadlineInfo = '';
+  if (g.deadline) {
+    const d = dayDiff(g.deadline, todayISO());
+    deadlineInfo = `<div class="goal-amounts"><span>Prazo: ${esc(humanDate(g.deadline))}</span><span>${d >= 0 ? d + ' dias restantes' : 'prazo vencido'}</span></div>`;
+  }
+  return `<div class="goal-card">
+    <div class="goal-head">
+      <span class="goal-ic" style="background:${hexToRgba(g.color, 0.16)};color:${g.color}">${icon('target')}</span>
+      <span class="goal-title">${esc(g.name)}</span>
+      <span class="goal-pct">${pct}%</span>
+    </div>
+    <div class="progress"><span class="${pct >= 100 ? 'ok' : ''}" style="width:${pct}%"></span></div>
+    <div class="goal-amounts"><span><b>${esc(fmtMoney(g.saved))}</b> de ${esc(fmtMoney(g.target))}</span><span>${remaining > 0 ? 'Faltam ' + esc(fmtMoney(remaining)) : 'Meta concluída'}</span></div>
+    ${deadlineInfo}
+    <div class="goal-actions">
+      <button class="btn small primary" type="button" data-goal-deposit="${g.id}">${icon('plus')}Guardar</button>
+      <button class="btn small ghost" type="button" data-goal-edit="${g.id}">${icon('edit')}Editar</button>
+    </div>
+  </div>`;
+}
+
+function finMetasHTML() {
+  const goals = db.goals;
+  if (!goals.length) {
+    return `<div class="card"><div class="empty">${icon('target')}<p>Nenhuma meta ainda. Crie objetivos de economia e acompanhe o progresso.</p><button class="btn primary" type="button" data-fin-act="new-goal">${icon('plus')}Nova meta</button></div></div>`;
+  }
+  const totalSaved = goals.reduce((s, g) => s + (Number(g.saved) || 0), 0);
+  const totalTarget = goals.reduce((s, g) => s + (Number(g.target) || 0), 0);
+  const pct = totalTarget > 0 ? Math.min(100, Math.round((totalSaved / totalTarget) * 100)) : 0;
+  return `<div class="card">
+      <div class="budget-total-top"><b>${esc(fmtMoney(totalSaved))}</b><span>de ${esc(fmtMoney(totalTarget))} em metas</span></div>
+      <div class="progress"><span style="width:${pct}%"></span></div>
+      <div class="budget-total-info"><span>${goals.length} ${goals.length === 1 ? 'meta ativa' : 'metas ativas'}</span><span><b>${pct}%</b> concluído</span></div>
+    </div>
+    <div class="section">
+      <div class="section-head"><h3 class="section-title">${icon('flag')}Suas metas</h3></div>
+      ${goals.map(goalCardHTML).join('')}
+      <button class="btn ghost block" type="button" data-fin-act="new-goal" style="margin-top:12px">${icon('plus')}Nova meta</button>
+    </div>`;
+}
+
+/* ---------- formulário de lançamento ---------- */
+
+function accountOptionsHTML(selectedId) {
+  return db.accounts.map((a) => `<option value="${esc(a.id)}" ${a.id === selectedId ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
+}
+
+function catOptionsHTML(type, activeId) {
+  return db.categories.filter((c) => c.type === type).map((c) => `<button class="cat-opt ${c.id === activeId ? 'active' : ''}" type="button" data-cat-id="${c.id}">
+      <span class="cat-ic" style="background:${hexToRgba(c.color, 0.16)};color:${c.color}">${icon(c.icon)}</span>
+      <span class="cat-name">${esc(c.name)}</span>
+    </button>`).join('');
+}
+
+function installmentGroup(t) {
+  if (!t || !t.installment || !t.installment.group) return t ? [t] : [];
+  const list = db.transactions.filter((x) => x.installment && x.installment.group === t.installment.group);
+  if (!list.length) return [t];
+  return list.sort((a, b) => (a.installment.index || 0) - (b.installment.index || 0));
+}
+
+function stripInstallmentSuffix(note, t) {
+  let s = String(note || '');
+  if (t && t.installment) s = s.replace(/\s*\(\d+\/\d+\)\s*$/, '');
+  return s.trim();
+}
+
+function openTransactionSheet(opts = {}) {
+  const existing = opts.id ? db.transactions.find((t) => t.id === opts.id) : null;
+  const form = {
+    type: existing ? existing.type : (opts.type || 'expense'),
+    categoryId: null,
+    accountId: existing ? existing.accountId : (db.accounts[0] ? db.accounts[0].id : ''),
+    toAccountId: existing ? (existing.toAccountId || (db.accounts[1] ? db.accounts[1].id : '')) : (db.accounts[1] ? db.accounts[1].id : (db.accounts[0] ? db.accounts[0].id : '')),
+    date: existing ? existing.date : (opts.date && isValidDateISO(opts.date) ? opts.date : todayISO()),
+  };
+  if (form.type !== 'transfer') {
+    const cur = existing && existing.categoryId ? getCategory(existing.categoryId) : null;
+    const fb = fallbackCategory(form.type);
+    form.categoryId = cur && cur.type === form.type ? cur.id : (fb ? fb.id : null);
+  }
+
+  const instInfo = existing && existing.installment ? existing.installment : null;
+
+  const sheet = openSheet(`
+    ${sheetHead(existing ? (instInfo ? `Editar parcela ${instInfo.index}/${instInfo.total}` : 'Editar lançamento') : 'Novo lançamento')}
+    ${instInfo ? `<p class="hint" id="tx-inst-hint" style="margin:-4px 2px 10px">Alterações e exclusão valem para todas as ${instInfo.total} parcelas da compra.</p>` : ''}
+    <div class="type-seg" id="tx-type">
+      <button class="type-btn ${form.type === 'expense' ? 'active' : ''}" type="button" data-type="expense">Despesa</button>
+      <button class="type-btn ${form.type === 'income' ? 'active' : ''}" type="button" data-type="income">Receita</button>
+      <button class="type-btn ${form.type === 'transfer' ? 'active' : ''}" type="button" data-type="transfer">Transferir</button>
+    </div>
+    <div class="amount-field ${form.type}" id="tx-amount-wrap">
+      <span class="cur">R$</span>
+      <input id="tx-amount" inputmode="decimal" placeholder="0,00" autocomplete="off" value="${existing ? esc(amountToInput(existing.amount)) : ''}">
+    </div>
+    <div class="form-row" id="tx-cat-row">
+      <span class="field-label">Categoria</span>
+      <div class="cat-grid" id="tx-exp">${catOptionsHTML('expense', form.type === 'expense' ? form.categoryId : null)}</div>
+      <div class="cat-grid" id="tx-inc" style="display:none">${catOptionsHTML('income', form.type === 'income' ? form.categoryId : null)}</div>
+    </div>
+    <div class="form-row">
+      <label class="field-label" for="tx-acc" id="tx-acc-label">${form.type === 'transfer' ? 'De' : 'Conta'}</label>
+      <div class="select-wrap"><select class="input" id="tx-acc">${accountOptionsHTML(form.accountId)}</select></div>
+    </div>
+    <div class="form-row" id="tx-to-row" style="${form.type === 'transfer' ? '' : 'display:none'}">
+      <label class="field-label" for="tx-toacc">Para</label>
+      <div class="select-wrap"><select class="input" id="tx-toacc">${accountOptionsHTML(form.toAccountId)}</select></div>
+    </div>
+    <div class="form-row">
+      <label class="field-label" for="tx-date">Data</label>
+      <input class="input" id="tx-date" type="date" value="${esc(form.date)}">
+    </div>
+    <div class="form-row" id="tx-inst-row" style="${existing || form.type === 'transfer' ? 'display:none' : ''}">
+      <label class="field-label" for="tx-inst">Parcelas</label>
+      <div class="select-wrap"><select class="input" id="tx-inst">
+        ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 18, 24].map((n) => `<option value="${n}">${n === 1 ? 'À vista' : n + 'x'}</option>`).join('')}
+      </select></div>
+    </div>
+    <div class="form-row">
+      <label class="field-label" for="tx-note">Descrição</label>
+      <input class="input" id="tx-note" placeholder="Opcional" maxlength="60" value="${existing ? esc(stripInstallmentSuffix(existing.note, existing) || '') : ''}" autocomplete="off">
+    </div>
+    <div class="form-actions">
+      ${existing ? `<button class="btn danger" type="button" id="tx-del" aria-label="Excluir">${icon('trash')}</button>` : ''}
+      <button class="btn ghost" type="button" data-close="1">Cancelar</button>
+      <button class="btn primary" type="button" id="tx-save">Salvar</button>
+    </div>`, {
+    onMount(sh) {
+      const setType = (type) => {
+        form.type = type;
+        $$('#tx-type .type-btn', sh).forEach((b) => b.classList.toggle('active', b.dataset.type === type));
+        const wrap = sh.querySelector('#tx-amount-wrap');
+        wrap.classList.remove('expense', 'income', 'transfer');
+        wrap.classList.add(type);
+        const isTransfer = type === 'transfer';
+        sh.querySelector('#tx-cat-row').style.display = isTransfer ? 'none' : '';
+        sh.querySelector('#tx-to-row').style.display = isTransfer ? '' : 'none';
+        sh.querySelector('#tx-acc-label').textContent = isTransfer ? 'De' : 'Conta';
+        sh.querySelector('#tx-exp').style.display = type === 'expense' ? '' : 'none';
+        sh.querySelector('#tx-inc').style.display = type === 'income' ? '' : 'none';
+        const instRow = sh.querySelector('#tx-inst-row');
+        if (instRow) instRow.style.display = (!existing && !isTransfer) ? '' : 'none';
+        if (!isTransfer) {
+          const c = form.categoryId ? getCategory(form.categoryId) : null;
+          if (!c || c.type !== type) {
+            const fb = fallbackCategory(type);
+            form.categoryId = fb ? fb.id : null;
+          }
+          const grid = sh.querySelector(type === 'expense' ? '#tx-exp' : '#tx-inc');
+          $$('.cat-opt', grid).forEach((o) => o.classList.toggle('active', o.dataset.catId === form.categoryId));
+        }
+      };
+      sh.querySelector('#tx-type').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-type]');
+        if (b) setType(b.dataset.type);
+      });
+      sh.querySelector('#tx-cat-row').addEventListener('click', (e) => {
+        const b = e.target.closest('.cat-opt');
+        if (!b) return;
+        form.categoryId = b.dataset.catId;
+        const grid = b.closest('.cat-grid');
+        $$('.cat-opt', grid).forEach((o) => o.classList.toggle('active', o === b));
+      });
+      sh.querySelector('#tx-save').addEventListener('click', () => {
+        const amount = parseMoney(sh.querySelector('#tx-amount').value);
+        if (amount <= 0) { toast('Informe um valor maior que zero'); sh.querySelector('#tx-amount').focus(); return; }
+        const dateVal = sh.querySelector('#tx-date').value;
+        const date = isValidDateISO(dateVal) ? dateVal : todayISO();
+        const note = sh.querySelector('#tx-note').value.trim();
+        const accountId = sh.querySelector('#tx-acc').value;
+        if (!accountId || !getAccount(accountId)) { toast('Escolha uma conta'); return; }
+        let data;
+        if (form.type === 'transfer') {
+          const toAccountId = sh.querySelector('#tx-toacc').value;
+          if (!toAccountId || !getAccount(toAccountId)) { toast('Escolha a conta de destino'); return; }
+          if (toAccountId === accountId) { toast('Escolha contas diferentes'); return; }
+          data = { type: 'transfer', amount, categoryId: null, accountId, toAccountId, date, note: note || 'Transferência' };
+        } else {
+          if (!form.categoryId || !getCategory(form.categoryId)) {
+            const fb = fallbackCategory(form.type);
+            form.categoryId = fb ? fb.id : null;
+          }
+          data = { type: form.type, amount, categoryId: form.categoryId, accountId, toAccountId: null, date, note };
+        }
+        if (existing) {
+          if (instInfo && data.type === 'transfer') { toast('Escolha despesa ou receita'); return; }
+          const group = instInfo ? installmentGroup(existing) : null;
+          if (group && group.length > 1) {
+            const idx = instInfo.index || 1;
+            const baseDay = Number(date.slice(8, 10));
+            for (const tx of group) {
+              const i = tx.installment ? tx.installment.index : 1;
+              tx.type = data.type;
+              tx.amount = data.amount;
+              tx.categoryId = data.categoryId;
+              tx.accountId = data.accountId;
+              tx.toAccountId = null;
+              tx.date = i === idx ? date : clampDay(monthAdd(monthKey(date), i - idx), baseDay);
+              tx.note = data.note;
+            }
+            saveDB();
+            closeSheet();
+            refresh();
+            toast(`Parcelas atualizadas (${group.length}x)`);
+          } else if (instInfo) {
+            Object.assign(existing, data);
+            saveDB();
+            closeSheet();
+            refresh();
+            toast('Parcela atualizada');
+          } else {
+            Object.assign(existing, data);
+            saveDB();
+            closeSheet();
+            refresh();
+            toast('Lançamento atualizado');
+          }
+        } else {
+          const nEl = sh.querySelector('#tx-inst');
+          const parts = (form.type !== 'transfer' && nEl) ? Math.min(24, Math.max(1, parseInt(nEl.value, 10) || 1)) : 1;
+          const created = [];
+          if (parts > 1) {
+            const group = uid();
+            const baseDay = Number(date.slice(8, 10));
+            for (let i = 0; i < parts; i++) {
+              const d = i === 0 ? date : clampDay(monthAdd(monthKey(date), i), baseDay);
+              const tx = { id: uid(), ...data, date: d, note, installment: { group, index: i + 1, total: parts }, createdAt: Date.now() };
+              db.transactions.push(tx);
+              created.push(tx.id);
+            }
+          } else {
+            const tx = { id: uid(), ...data, createdAt: Date.now() };
+            db.transactions.push(tx);
+            created.push(tx.id);
+          }
+          saveDB();
+          closeSheet();
+          refresh();
+          toast(parts > 1 ? `Compra salva em ${parts}x de ${fmtMoney(amount)}` : 'Lançamento salvo', {
+            action: {
+              label: 'Desfazer',
+              fn() {
+                db.transactions = db.transactions.filter((t) => !created.includes(t.id));
+                saveDB();
+                refresh();
+              },
+            },
+          });
+        }
+      });
+      const del = sh.querySelector('#tx-del');
+      if (del) {
+        del.addEventListener('click', () => {
+          const group = existing.installment ? installmentGroup(existing) : [existing];
+          const total = group.length;
+          const label = stripInstallmentSuffix(existing.note, existing) || catDisplay(existing.categoryId, existing.type).name;
+          confirmSheet({
+            title: total > 1 ? 'Excluir compra parcelada' : 'Excluir lançamento',
+            message: total > 1
+              ? `Excluir as ${total} parcelas de "${label}" (${fmtMoney(existing.amount)} cada, total ${fmtMoney(existing.amount * total)})?`
+              : `Excluir "${label}" de ${fmtMoney(existing.amount)}?`,
+            confirmLabel: total > 1 ? `Excluir ${total} parcelas` : 'Excluir',
+            danger: true,
+            onConfirm() {
+              const ids = group.map((t) => t.id);
+              const snapshot = group.map((t) => ({ ...t }));
+              db.transactions = db.transactions.filter((t) => !ids.includes(t.id));
+              saveDB();
+              closeSheet(true);
+              refresh();
+              toast(total > 1 ? 'Compra parcelada excluída' : 'Lançamento excluído', {
+                action: {
+                  label: 'Desfazer',
+                  fn() {
+                    db.transactions.push(...snapshot);
+                    saveDB();
+                    refresh();
+                  },
+                },
+              });
+            },
+          });
+        });
+      }
+    },
+  });
+  return sheet;
+}
+
+function csvCell(value) {
+  return `"${String(value == null ? '' : value).replace(/"/g, '""')}"`;
+}
+
+function transactionsCSV() {
+  const typeLabel = { expense: 'Despesa', income: 'Receita', transfer: 'Transferência' };
+  const rows = [['Data', 'Tipo', 'Categoria', 'Descrição', 'Conta', 'Valor (R$)', 'Parcela']];
+  const list = db.transactions.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)) || (a.createdAt || 0) - (b.createdAt || 0));
+  for (const t of list) {
+    const cat = t.categoryId ? catDisplay(t.categoryId, t.type).name : (t.type === 'transfer' ? 'Transferência' : 'Outros');
+    const contas = t.type === 'transfer' ? `${accountLabel(t.accountId)} -> ${accountLabel(t.toAccountId)}` : accountLabel(t.accountId);
+    const valor = (t.type === 'income' ? '' : '-') + amountToInput(t.amount);
+    const parcela = t.installment ? `${t.installment.index}/${t.installment.total}` : '';
+    rows.push([t.date, typeLabel[t.type] || t.type, cat, t.type === 'transfer' ? (t.note || '') : stripInstallmentSuffix(t.note, t), contas, valor, parcela]);
+  }
+  return '\ufeff' + rows.map((r) => r.map(csvCell).join(';')).join('\r\n');
+}
+
+function exportTransactionsCSV() {
+  const csv = transactionsCSV();
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `vidaplus-lancamentos-${todayISO()}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('CSV exportado');
+}
+
+/* ---------- orçamento por categoria ---------- */
+
+function openBudgetSheet(catId) {
+  const cat = getCategory(catId);
+  if (!cat) return;
+  openSheet(`
+    ${sheetHead('Orçamento')}
+    <div class="profile-row">
+      <div class="row-ic" style="width:44px;height:44px;border-radius:14px;background:${hexToRgba(cat.color, 0.16)};color:${cat.color}">${icon(cat.icon)}</div>
+      <div>
+        <div style="font-weight:700;font-size:16px">${esc(cat.name)}</div>
+        <div class="sub">Limite mensal de gastos</div>
+      </div>
+    </div>
+    <div class="amount-field">
+      <span class="cur">R$</span>
+      <input id="bd-amount" inputmode="decimal" placeholder="0,00" autocomplete="off" value="${cat.budget ? esc(amountToInput(cat.budget)) : ''}">
+    </div>
+    <div class="form-actions">
+      ${cat.budget ? `<button class="btn danger" type="button" id="bd-clear">Remover</button>` : ''}
+      <button class="btn ghost" type="button" data-close="1">Cancelar</button>
+      <button class="btn primary" type="button" id="bd-save">Salvar</button>
+    </div>
+    <p class="hint">Deixe em branco ou zero para ficar sem limite. O valor vale para todos os meses.</p>`, {
+    onMount(sh) {
+      const input = sh.querySelector('#bd-amount');
+      sh.querySelector('#bd-save').addEventListener('click', () => {
+        cat.budget = Math.max(0, parseMoney(input.value));
+        saveDB();
+        closeSheet();
+        refresh();
+        toast(cat.budget > 0 ? `Orçamento de ${cat.name} salvo` : 'Orçamento removido');
+      });
+      const clear = sh.querySelector('#bd-clear');
+      if (clear) {
+        clear.addEventListener('click', () => {
+          cat.budget = 0;
+          saveDB();
+          closeSheet();
+          refresh();
+          toast('Orçamento removido');
+        });
+      }
+    },
+  });
+}
+
+/* ---------- contas ---------- */
+
+function openAccountsSheet() {
+  openSheet(`
+    ${sheetHead('Contas')}
+    <div class="list-card">
+      ${db.accounts.map((a) => `<button class="row-btn" type="button" data-acc-edit="${a.id}">
+        <span class="row-ic" style="background:${hexToRgba(a.color, 0.16)};color:${a.color}">${icon('card')}</span>
+        <span class="row-main">
+          <span class="row-title">${esc(a.name)}</span>
+          <span class="row-sub">${esc(accountTypeLabel(a.type))} · ${esc(fmtMoney(accountBalance(a)))}</span>
+        </span>
+        ${icon('chevron-right', 'chev')}
+      </button>`).join('')}
+    </div>
+    <button class="btn ghost block" type="button" data-acc-edit="__new">${icon('plus')}Nova conta</button>
+    <p class="hint">O saldo de cada conta é o saldo inicial mais receitas, menos despesas e transferências.</p>`, {
+    onMount(sh) {
+      sh.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-acc-edit]');
+        if (!b) return;
+        const id = b.getAttribute('data-acc-edit');
+        if (id === '__new') openAccountSheet();
+        else openAccountSheet(id);
+      });
+    },
+  });
+}
+
+function openAccountSheet(id) {
+  const existing = id ? getAccount(id) : null;
+  const form = {
+    type: existing ? existing.type : 'checking',
+    color: existing ? existing.color : '#007aff',
+  };
+  const TYPES = [['checking', 'Conta corrente'], ['savings', 'Poupança'], ['cash', 'Dinheiro'], ['credit', 'Cartão de crédito'], ['invest', 'Investimentos']];
+  const COLORS = ['#007aff', '#34c759', '#5856d6', '#ff9500', '#ff2d55', '#30b0c7', '#8e8e93', '#6366f1'];
+  openSheet(`
+    ${sheetHead(existing ? 'Editar conta' : 'Nova conta')}
+    <div class="form-row">
+      <label class="field-label" for="acc-name">Nome</label>
+      <input class="input" id="acc-name" placeholder="Ex.: Nubank, Carteira" maxlength="30" value="${existing ? esc(existing.name) : ''}" autocomplete="off">
+    </div>
+    <div class="form-row">
+      <label class="field-label" for="acc-type">Tipo</label>
+      <div class="select-wrap"><select class="input" id="acc-type">
+        ${TYPES.map(([v, l]) => `<option value="${v}" ${form.type === v ? 'selected' : ''}>${l}</option>`).join('')}
+      </select></div>
+    </div>
+    <div class="form-row">
+      <label class="field-label" for="acc-initial">Saldo inicial (opcional)</label>
+      <div class="amount-field" style="margin-bottom:0">
+        <span class="cur">R$</span>
+        <input id="acc-initial" inputmode="decimal" placeholder="0,00" value="${existing && existing.initial ? esc(amountToInput(existing.initial)) : ''}" autocomplete="off" style="font-size:24px">
+      </div>
+    </div>
+    <div class="form-row">
+      <span class="field-label">Cor</span>
+      <div class="color-row" id="acc-colors">
+        ${COLORS.map((c) => `<button class="color-dot ${form.color === c ? 'active' : ''}" type="button" data-color="${c}" style="background:${c}" aria-label="Cor"></button>`).join('')}
+      </div>
+    </div>
+    <div class="form-actions">
+      ${existing ? `<button class="btn danger" type="button" id="acc-del" aria-label="Excluir">${icon('trash')}</button>` : ''}
+      <button class="btn ghost" type="button" data-close="1">Cancelar</button>
+      <button class="btn primary" type="button" id="acc-save">Salvar</button>
+    </div>`, {
+    onMount(sh) {
+      sh.querySelector('#acc-colors').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-color]');
+        if (!b) return;
+        form.color = b.dataset.color;
+        $$('#acc-colors .color-dot', sh).forEach((x) => x.classList.toggle('active', x === b));
+      });
+      sh.querySelector('#acc-save').addEventListener('click', () => {
+        const name = sh.querySelector('#acc-name').value.trim();
+        if (!name) { toast('Digite um nome para a conta'); return; }
+        const data = {
+          name,
+          type: sh.querySelector('#acc-type').value,
+          initial: parseMoney(sh.querySelector('#acc-initial').value),
+          color: form.color,
+        };
+        if (existing) {
+          Object.assign(existing, data);
+          saveDB();
+          closeSheet(true);
+          refresh();
+          toast('Conta atualizada');
+        } else {
+          db.accounts.push({ id: uid(), ...data });
+          saveDB();
+          closeSheet(true);
+          refresh();
+          toast('Conta criada');
+        }
+      });
+      const del = sh.querySelector('#acc-del');
+      if (del) {
+        del.addEventListener('click', () => {
+          if (db.accounts.length <= 1) { toast('Mantenha pelo menos uma conta'); return; }
+          const used = db.transactions.some((t) => t.accountId === existing.id || t.toAccountId === existing.id)
+            || db.rules.some((r) => r.accountId === existing.id);
+          if (used) { toast('Conta com lançamentos — não é possível excluir'); return; }
+          confirmSheet({
+            title: 'Excluir conta',
+            message: `Excluir "${existing.name}"?`,
+            confirmLabel: 'Excluir',
+            danger: true,
+            onConfirm() {
+              db.accounts = db.accounts.filter((a) => a.id !== existing.id);
+              saveDB();
+              closeSheet(true);
+              refresh();
+              toast('Conta excluída');
+            },
+          });
+        });
+      }
+    },
+  });
+}
+
+/* ---------- recorrências ---------- */
+
+function openRulesSheet() {
+  const rules = db.rules.slice().sort((a, b) => (Number(a.day) || 1) - (Number(b.day) || 1));
+  openSheet(`
+    ${sheetHead('Contas fixas e recorrentes')}
+    <p class="sheet-lead">Lançamentos recorrentes são criados automaticamente todo mês no dia escolhido.</p>
+    ${rules.length ? `<div class="list-card">
+      ${rules.map((r) => {
+        const cat = catDisplay(r.categoryId, r.type);
+        return `<div class="row-btn">
+          <span class="row-ic" style="background:${hexToRgba(cat.color, 0.16)};color:${cat.color}">${icon('repeat')}</span>
+          <button class="row-main" type="button" data-rule-edit="${r.id}" style="text-align:left">
+            <span class="row-title">${esc(r.description || cat.name)}</span>
+            <span class="row-sub">${r.type === 'income' ? '+' : '−'} ${esc(fmtMoney(r.amount))} · todo dia ${Math.min(Number(r.day) || 1, 31)}${r.active ? '' : ' · pausada'}</span>
+          </button>
+          <label class="switch"><input type="checkbox" data-rule-toggle="${r.id}" ${r.active ? 'checked' : ''} aria-label="Ativar recorrência"><span></span></label>
+        </div>`;
+      }).join('')}
+    </div>` : `<div class="empty compact">${icon('repeat')}<p>Nenhuma recorrência. Cadastre contas fixas como aluguel, internet ou assinaturas.</p></div>`}
+    <button class="btn ghost block" type="button" id="rule-new">${icon('plus')}Nova recorrência</button>`, {
+    onMount(sh) {
+      sh.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-rule-edit]');
+        if (b) { openRuleSheet(b.dataset.ruleEdit); return; }
+        if (e.target.closest('#rule-new')) openRuleSheet();
+      });
+      sh.addEventListener('change', (e) => {
+        const c = e.target.closest('[data-rule-toggle]');
+        if (!c) return;
+        const r = db.rules.find((x) => x.id === c.getAttribute('data-rule-toggle'));
+        if (!r) return;
+        r.active = c.checked;
+        saveDB();
+        materializeRules();
+        toast(r.active ? 'Recorrência ativada' : 'Recorrência pausada');
+        refresh();
+        openRulesSheet();
+      });
+    },
+  });
+}
+
+function openRuleSheet(id) {
+  const existing = id ? db.rules.find((r) => r.id === id) : null;
+  const form = {
+    type: existing ? (existing.type === 'income' ? 'income' : 'expense') : 'expense',
+    categoryId: existing ? existing.categoryId : null,
+    accountId: existing ? existing.accountId : (db.accounts[0] ? db.accounts[0].id : ''),
+  };
+  if (form.type === 'expense' || form.type === 'income') {
+    const cur = form.categoryId ? getCategory(form.categoryId) : null;
+    const fb = fallbackCategory(form.type);
+    form.categoryId = cur && cur.type === form.type ? cur.id : (fb ? fb.id : null);
+  }
+  const catOptions = (type, activeId) => db.categories.filter((c) => c.type === type)
+    .map((c) => `<option value="${esc(c.id)}" ${c.id === activeId ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+
+  openSheet(`
+    ${sheetHead(existing ? 'Editar recorrência' : 'Nova recorrência')}
+    <div class="type-seg" id="rule-type">
+      <button class="type-btn ${form.type === 'expense' ? 'active' : ''}" type="button" data-type="expense">Despesa</button>
+      <button class="type-btn ${form.type === 'income' ? 'active' : ''}" type="button" data-type="income">Receita</button>
+    </div>
+    <div class="amount-field ${form.type}" id="rule-amount-wrap">
+      <span class="cur">R$</span>
+      <input id="rule-amount" inputmode="decimal" placeholder="0,00" autocomplete="off" value="${existing ? esc(amountToInput(existing.amount)) : ''}">
+    </div>
+    <div class="form-row">
+      <label class="field-label" for="rule-desc">Descrição</label>
+      <input class="input" id="rule-desc" placeholder="Ex.: Aluguel, Streaming, Salário" maxlength="50" value="${existing ? esc(existing.description || '') : ''}" autocomplete="off">
+    </div>
+    <div class="form-row">
+      <label class="field-label" for="rule-cat">Categoria</label>
+      <div class="select-wrap"><select class="input" id="rule-cat">${catOptions(form.type, form.categoryId)}</select></div>
+    </div>
+    <div class="form-row two">
+      <div>
+        <label class="field-label" for="rule-acc">Conta</label>
+        <div class="select-wrap"><select class="input" id="rule-acc">${accountOptionsHTML(form.accountId)}</select></div>
+      </div>
+      <div>
+        <label class="field-label" for="rule-day">Dia do mês</label>
+        <input class="input" id="rule-day" type="number" inputmode="numeric" min="1" max="31" value="${existing ? Math.min(31, Math.max(1, Number(existing.day) || 1)) : 1}">
+      </div>
+    </div>
+    <div class="setting-row" style="margin-bottom:4px">
+      <span class="row-l">${icon('repeat')}<span>Ativa<small>Lança automaticamente todo mês</small></span></span>
+      <label class="switch"><input type="checkbox" id="rule-active" ${!existing || existing.active ? 'checked' : ''} aria-label="Ativa"><span></span></label>
+    </div>
+    <div class="form-actions">
+      ${existing ? `<button class="btn danger" type="button" id="rule-del" aria-label="Excluir">${icon('trash')}</button>` : ''}
+      <button class="btn ghost" type="button" data-close="1">Cancelar</button>
+      <button class="btn primary" type="button" id="rule-save">Salvar</button>
+    </div>
+    <p class="hint">Se o dia escolhido não existir no mês (ex.: 31 em fevereiro), será usado o último dia do mês.</p>`, {
+    onMount(sh) {
+      const catSel = sh.querySelector('#rule-cat');
+      const setType = (type) => {
+        form.type = type;
+        $$('#rule-type .type-btn', sh).forEach((b) => b.classList.toggle('active', b.dataset.type === type));
+        const wrap = sh.querySelector('#rule-amount-wrap');
+        wrap.classList.remove('expense', 'income');
+        wrap.classList.add(type);
+        const fb = fallbackCategory(type);
+        catSel.innerHTML = catOptions(type, fb ? fb.id : null);
+      };
+      sh.querySelector('#rule-type').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-type]');
+        if (b) setType(b.dataset.type);
+      });
+      sh.querySelector('#rule-save').addEventListener('click', () => {
+        const amount = parseMoney(sh.querySelector('#rule-amount').value);
+        if (amount <= 0) { toast('Informe um valor maior que zero'); return; }
+        const categoryId = catSel.value;
+        const cat = getCategory(categoryId);
+        const accountId = sh.querySelector('#rule-acc').value;
+        if (!accountId || !getAccount(accountId)) { toast('Escolha uma conta'); return; }
+        const dayRaw = parseInt(sh.querySelector('#rule-day').value, 10);
+        const day = Math.min(31, Math.max(1, isFinite(dayRaw) ? dayRaw : 1));
+        const data = {
+          description: sh.querySelector('#rule-desc').value.trim() || (cat ? cat.name : 'Recorrente'),
+          amount, type: form.type, categoryId, accountId, day,
+          active: sh.querySelector('#rule-active').checked,
+        };
+        if (existing) {
+          Object.assign(existing, data);
+        } else {
+          db.rules.push({ id: uid(), ...data });
+        }
+        saveDB();
+        materializeRules();
+        closeSheet(true);
+        refresh();
+        toast(existing ? 'Recorrência atualizada' : 'Recorrência criada');
+      });
+      const del = sh.querySelector('#rule-del');
+      if (del) {
+        del.addEventListener('click', () => {
+          confirmSheet({
+            title: 'Excluir recorrência',
+            message: 'A recorrência será excluída. Os lançamentos já criados por ela serão mantidos.',
+            confirmLabel: 'Excluir',
+            danger: true,
+            onConfirm() {
+              db.rules = db.rules.filter((r) => r.id !== existing.id);
+              saveDB();
+              closeSheet(true);
+              refresh();
+              toast('Recorrência excluída');
+            },
+          });
+        });
+      }
+    },
+  });
+}
+
+/* ---------- metas ---------- */
+
+function openGoalSheet(id) {
+  const existing = id ? db.goals.find((g) => g.id === id) : null;
+  const form = { color: existing ? existing.color : '#6366f1' };
+  const COLORS = ['#6366f1', '#34c759', '#007aff', '#ff9500', '#af52de', '#ff2d55'];
+  openSheet(`
+    ${sheetHead(existing ? 'Editar meta' : 'Nova meta')}
+    <div class="form-row">
+      <label class="field-label" for="goal-name">Nome da meta</label>
+      <input class="input" id="goal-name" placeholder="Ex.: Reserva de emergência" maxlength="40" value="${existing ? esc(existing.name) : ''}" autocomplete="off">
+    </div>
+    <div class="form-row">
+      <label class="field-label" for="goal-target">Valor da meta</label>
+      <div class="select-wrap" style="display:flex;gap:8px;align-items:center">
+        <div class="amount-field" style="margin-bottom:0;flex:1">
+          <span class="cur">R$</span>
+          <input id="goal-target" inputmode="decimal" placeholder="0,00" value="${existing ? esc(amountToInput(existing.target)) : ''}" autocomplete="off" style="font-size:24px">
+        </div>
+      </div>
+    </div>
+    <div class="form-row">
+      <label class="field-label" for="goal-saved">Já guardado (opcional)</label>
+      <div class="amount-field" style="margin-bottom:0">
+        <span class="cur">R$</span>
+        <input id="goal-saved" inputmode="decimal" placeholder="0,00" value="${existing && existing.saved ? esc(amountToInput(existing.saved)) : ''}" autocomplete="off" style="font-size:24px">
+      </div>
+    </div>
+    <div class="form-row">
+      <label class="field-label" for="goal-deadline">Prazo (opcional)</label>
+      <input class="input" id="goal-deadline" type="date" value="${existing && existing.deadline ? esc(existing.deadline) : ''}">
+    </div>
+    <div class="form-row">
+      <span class="field-label">Cor</span>
+      <div class="color-row" id="goal-colors">
+        ${COLORS.map((c) => `<button class="color-dot ${form.color === c ? 'active' : ''}" type="button" data-color="${c}" style="background:${c}" aria-label="Cor"></button>`).join('')}
+      </div>
+    </div>
+    <div class="form-actions">
+      ${existing ? `<button class="btn danger" type="button" id="goal-del" aria-label="Excluir">${icon('trash')}</button>` : ''}
+      <button class="btn ghost" type="button" data-close="1">Cancelar</button>
+      <button class="btn primary" type="button" id="goal-save">Salvar</button>
+    </div>`, {
+    onMount(sh) {
+      sh.querySelector('#goal-colors').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-color]');
+        if (!b) return;
+        form.color = b.dataset.color;
+        $$('#goal-colors .color-dot', sh).forEach((x) => x.classList.toggle('active', x === b));
+      });
+      sh.querySelector('#goal-save').addEventListener('click', () => {
+        const name = sh.querySelector('#goal-name').value.trim();
+        if (!name) { toast('Digite um nome para a meta'); return; }
+        const target = parseMoney(sh.querySelector('#goal-target').value);
+        if (target <= 0) { toast('Informe o valor da meta'); return; }
+        const saved = Math.max(0, parseMoney(sh.querySelector('#goal-saved').value));
+        const deadlineRaw = sh.querySelector('#goal-deadline').value;
+        const data = {
+          name, target, saved,
+          deadline: isValidDateISO(deadlineRaw) ? deadlineRaw : '',
+          color: form.color,
+        };
+        if (existing) {
+          Object.assign(existing, data);
+          saveDB();
+          closeSheet(true);
+          refresh();
+          toast('Meta atualizada');
+        } else {
+          db.goals.push({ id: uid(), ...data });
+          saveDB();
+          closeSheet(true);
+          refresh();
+          toast('Meta criada');
+        }
+      });
+      const del = sh.querySelector('#goal-del');
+      if (del) {
+        del.addEventListener('click', () => {
+          confirmSheet({
+            title: 'Excluir meta',
+            message: `Excluir a meta "${existing.name}"?`,
+            confirmLabel: 'Excluir',
+            danger: true,
+            onConfirm() {
+              db.goals = db.goals.filter((g) => g.id !== existing.id);
+              saveDB();
+              closeSheet(true);
+              refresh();
+              toast('Meta excluída');
+            },
+          });
+        });
+      }
+    },
+  });
+}
+
+function openDepositSheet(goalId) {
+  const g = db.goals.find((x) => x.id === goalId);
+  if (!g) return;
+  const pct = g.target > 0 ? Math.min(100, Math.round((g.saved / g.target) * 100)) : 0;
+  openSheet(`
+    ${sheetHead('Guardar valor')}
+    <div class="profile-row">
+      <div class="row-ic" style="width:44px;height:44px;border-radius:14px;background:${hexToRgba(g.color, 0.16)};color:${g.color}">${icon('target')}</div>
+      <div>
+        <div style="font-weight:700;font-size:16px">${esc(g.name)}</div>
+        <div class="sub">${esc(fmtMoney(g.saved))} de ${esc(fmtMoney(g.target))} · ${pct}%</div>
+      </div>
+    </div>
+    <div class="amount-field">
+      <span class="cur">R$</span>
+      <input id="dep-amount" inputmode="decimal" placeholder="0,00" autocomplete="off">
+    </div>
+    <div class="form-actions">
+      <button class="btn ghost" type="button" id="dep-remove">Resgatar</button>
+      <button class="btn primary" type="button" id="dep-add">${icon('plus')}Guardar</button>
+    </div>
+    <p class="hint">Guardar e resgatar apenas atualizam o valor da meta; não movem dinheiro entre contas.</p>`, {
+    onMount(sh) {
+      const input = sh.querySelector('#dep-amount');
+      const apply = (sign) => {
+        const cents = parseMoney(input.value);
+        if (cents <= 0) { toast('Informe um valor maior que zero'); return; }
+        if (sign < 0 && g.saved <= 0) { toast('Essa meta ainda não tem valor guardado'); return; }
+        g.saved = Math.max(0, g.saved + sign * cents);
+        saveDB();
+        closeSheet(true);
+        refresh();
+        toast(sign > 0 ? 'Valor guardado na meta' : 'Valor resgatado da meta');
+      };
+      sh.querySelector('#dep-add').addEventListener('click', () => apply(1));
+      sh.querySelector('#dep-remove').addEventListener('click', () => apply(-1));
+    },
+  });
+}

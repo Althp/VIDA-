@@ -1,0 +1,326 @@
+﻿import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { JSDOM } from 'jsdom';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const www = path.join(root, 'www');
+const files = ['core.js', 'finance.js', 'agenda.js', 'tasks.js', 'home.js', 'assistant.js', 'main.js'];
+
+const dom = new JSDOM(fs.readFileSync(path.join(www, 'index.html'), 'utf8'), {
+  url: 'http://localhost/',
+  runScripts: 'dangerously',
+  pretendToBeVisual: true,
+});
+const { window } = dom;
+const doc = window.document;
+
+window.scrollTo = () => {};
+window.matchMedia = window.matchMedia || (() => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }));
+if (window.HTMLElement && !window.HTMLElement.prototype.scrollIntoView) window.HTMLElement.prototype.scrollIntoView = () => {};
+const downloads = [];
+window.HTMLAnchorElement.prototype.click = function () { downloads.push({ name: this.download, href: this.href }); };
+window.URL.createObjectURL = () => 'blob:test';
+window.URL.revokeObjectURL = () => {};
+
+for (const f of files) {
+  const s = doc.createElement('script');
+  s.textContent = fs.readFileSync(path.join(www, 'js', f), 'utf8');
+  doc.body.appendChild(s);
+}
+
+await new Promise((resolve) => {
+  if (doc.readyState === 'complete') resolve();
+  else window.addEventListener('load', resolve, { once: true });
+});
+
+const $ = (sel, el = doc) => el.querySelector(sel);
+const $$ = (sel, el = doc) => Array.from(el.querySelectorAll(sel));
+const run = (code) => window.eval(code);
+const assert = (cond, msg) => { if (!cond) throw new Error(msg || 'assertion failed'); };
+const submit = (form) => form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+
+const results = [];
+async function check(name, fn) {
+  try {
+    const detail = await fn();
+    results.push({ name, ok: true, detail: detail || '' });
+  } catch (e) {
+    const msg = e && e.message ? e.message : String(e);
+    results.push({ name, ok: false, detail: msg });
+  }
+}
+
+await check('primeiro acesso mostra boas-vindas', async () => {
+  const start = $('#ob-start');
+  assert(start, 'sem tela de boas-vindas');
+  $('#ob-name').value = 'Ana';
+  start.click();
+  assert(run('db.settings.onboarded') === true, 'onboarded falso');
+  const home = $('#view-home');
+  assert(home.classList.contains('active'), 'home inativa');
+  assert(/Ana/.test(home.textContent), 'saudação sem nome: ' + home.textContent.slice(0, 80));
+  return 'ok';
+});
+
+await check('navegação pelas abas', async () => {
+  const done = [];
+  for (const tab of ['finance', 'agenda', 'tasks', 'assistant', 'home']) {
+    const btn = $(`.tab[data-tab="${tab}"]`);
+    assert(btn, 'aba ausente: ' + tab);
+    btn.click();
+    assert(doc.body.dataset.tab === tab, 'body tab: ' + doc.body.dataset.tab);
+    const view = $(`#view-${tab}`);
+    assert(view.classList.contains('active'), 'view inativa: ' + tab);
+    assert(view.innerHTML.length > 200, 'view vazia: ' + tab);
+    done.push(tab);
+  }
+  return done.join(' > ');
+});
+
+await check('lançamento parcelado pelo formulário', async () => {
+  const before = run('db.transactions.length');
+  $('#fab').click();
+  const addBtn = $('[data-add="expense"]');
+  assert(addBtn, 'menu do FAB sem despesa');
+  addBtn.click();
+  const inst = $('#tx-inst');
+  assert(inst, 'campo de parcelas ausente');
+  assert($('#tx-inst-row').style.display !== 'none', 'parcelas escondido');
+  $('#tx-amount').value = '90,00';
+  $('#tx-note').value = 'Curso';
+  const catBtn = $('#tx-exp [data-cat-id="cat-edu"]');
+  assert(catBtn, 'categoria educação ausente');
+  catBtn.click();
+  inst.value = '3';
+  $('#tx-save').click();
+  const added = run(`db.transactions.slice(${before})`);
+  assert(added.length === 3, 'parcelas criadas: ' + added.length);
+  assert(added.every((t) => t.amount === 9000 && t.installment && t.installment.total === 3), 'dados: ' + JSON.stringify(added[0]));
+  assert(added.every((t) => t.categoryId === 'cat-edu'), 'cat: ' + added[0].categoryId);
+  assert(added.every((t) => t.note === 'Curso'), 'notas: ' + JSON.stringify(added.map((t) => t.note)));
+  assert(added[0].installment.index === 1 && added[2].installment.index === 3 && added[0].installment.group === added[2].installment.group, 'grupo/índices');
+  assert(added[1].date > added[0].date && added[2].date > added[1].date, 'datas fora de ordem');
+  const toast = $$('.toast').pop();
+  assert(toast && /Compra salva em 3x de .*90,00/.test(toast.textContent), 'toast: ' + (toast && toast.textContent));
+  $$('.toast-btn').pop().click();
+  assert(run('db.transactions.length') === before, 'desfazer falhou');
+  return added.map((t) => t.date).join(', ');
+});
+
+await check('despesa simples, lista de transações e CSV', async () => {
+  $('#fab').click();
+  $('[data-add="expense"]').click();
+  $('#tx-amount').value = '25,50';
+  $('#tx-note').value = 'Almoço';
+  $('#tx-save').click();
+  assert(run("db.transactions.filter(t=>t.note==='Almoço').length") === 1, 'tx não criada');
+  $('.tab[data-tab="finance"]').click();
+  $('[data-fintab="transacoes"]').click();
+  const list = $('#txn-list');
+  assert(list && /Almoço/.test(list.textContent) && /25,50/.test(list.textContent), 'lista: ' + (list && list.textContent.slice(0, 120)));
+  assert(/1 lançamento/.test($('.txn-summary').textContent), 'resumo');
+  const csvBtn = $('[data-fin-act="export-csv"]');
+  assert(csvBtn, 'botão CSV ausente');
+  csvBtn.click();
+  assert(downloads.length === 1 && /^vidaplus-lancamentos-\d{4}-\d{2}-\d{2}\.csv$/.test(downloads[0].name), 'download: ' + JSON.stringify(downloads));
+  return downloads[0].name;
+});
+
+await check('editar e excluir lançamento', async () => {
+  const row = $('#txn-list .txn-row');
+  assert(row, 'sem linha');
+  row.click();
+  assert($('#tx-amount').value === '25,50', 'valor no form: ' + $('#tx-amount').value);
+  assert($('#tx-inst-row').style.display === 'none', 'parcelas deveria sumir na edição');
+  $('#tx-amount').value = '30,00';
+  $('#tx-save').click();
+  assert(run("db.transactions.find(t=>t.note==='Almoço').amount") === 3000, 'edição falhou');
+  const row2 = $('#txn-list .txn-row');
+  assert(row2 && /30,00/.test(row2.textContent), 'lista não atualizou');
+  row2.click();
+  $('#tx-del').click();
+  const confirm = $('[data-confirm]');
+  assert(confirm, 'sem confirmação');
+  confirm.click();
+  assert(run("db.transactions.filter(t=>t.note==='Almoço').length") === 0, 'exclusão falhou');
+  return 'ok';
+});
+
+await check('parcelas: lista, edição em grupo, exclusão e restauração', async () => {
+  $('#fab').click();
+  $('[data-add="expense"]').click();
+  $('#tx-amount').value = '300,50';
+  $('#tx-exp [data-cat-id="cat-other"]').click();
+  $('#tx-inst').value = '2';
+  $('#tx-save').click();
+  const group = run('db.transactions.filter(t=>t.installment && t.installment.total===2 && t.amount===30050)');
+  assert(group.length === 2, 'grupo: ' + group.length);
+  assert(group.every((t) => t.note === ''), 'nota deveria ficar vazia: ' + JSON.stringify(group.map((t) => t.note)));
+  assert(group.every((t) => t.categoryId === 'cat-other' && t.type === 'expense'), 'cat/tipo: ' + JSON.stringify(group[0]));
+  const gid = group[0].installment.group;
+  $('.tab[data-tab="finance"]').click();
+  $('[data-fintab="transacoes"]').click();
+  let row = $(`#txn-list .txn-row[data-tx-id="${group[0].id}"]`);
+  assert(row, 'parcela 1 não listada no mês atual');
+  let title = row.querySelector('.txn-title').textContent;
+  let sub = row.querySelector('.txn-sub').textContent;
+  assert(title === 'Outros', 'titulo parcela 1: ' + title);
+  assert(/Parcela 1\/2/.test(sub) && !/\(1\/2\)/.test(title) && !/\(1\/2\)/.test(sub), 'sub parcela 1: ' + sub);
+  $('[data-fin-act="month-next"]').click();
+  row = $(`#txn-list .txn-row[data-tx-id="${group[1].id}"]`);
+  assert(row, 'parcela 2 não listada no mês seguinte');
+  title = row.querySelector('.txn-title').textContent;
+  sub = row.querySelector('.txn-sub').textContent;
+  assert(title === 'Outros' && /Parcela 2\/2/.test(sub), 'parcela 2: ' + title + ' | ' + sub);
+  const dayHead = $('#txn-list .txn-day-head b');
+  assert(dayHead && dayHead.textContent === run(`humanDate(${JSON.stringify(group[1].date)})`), 'data: ' + (dayHead && dayHead.textContent));
+  row.click();
+  assert(/Editar parcela 2\/2/.test($('.sheet-head h2').textContent), 'cabeçalho: ' + $('.sheet-head h2').textContent);
+  assert($('#tx-inst-hint'), 'sem aviso de grupo');
+  assert($('#tx-inst-row').style.display === 'none', 'parcelas deveria sumir na edição');
+  assert($('#tx-note').value === '', 'nota com sufixo no form: ' + $('#tx-note').value);
+  $('#tx-amount').value = '350,00';
+  $('#tx-save').click();
+  const g2 = run(`db.transactions.filter(t=>t.installment && t.installment.group===${JSON.stringify(gid)})`);
+  assert(g2.length === 2 && g2.every((t) => t.amount === 35000 && t.note === ''), 'edições: ' + JSON.stringify(g2.map((t) => [t.amount, t.note, t.date])));
+  const row2 = $(`#txn-list .txn-row[data-tx-id="${group[1].id}"]`);
+  assert(row2 && /350,00/.test(row2.textContent), 'linha não atualizada');
+  row2.click();
+  $('#tx-del').click();
+  assert(/Excluir 2 parcelas/.test($('[data-confirm]').textContent), 'confirm: ' + $('[data-confirm]').textContent);
+  assert(/2 parcelas/.test($('.sheet .confirm-msg').textContent), 'msg: ' + $('.sheet .confirm-msg').textContent);
+  $('[data-confirm]').click();
+  assert(run(`db.transactions.some(t=>t.installment && t.installment.group===${JSON.stringify(gid)})`) === false, 'grupo não excluído');
+  const undoBtn = $$('.toast-btn').pop();
+  assert(undoBtn && /Desfazer/.test(undoBtn.textContent), 'sem desfazer');
+  undoBtn.click();
+  assert(run(`db.transactions.filter(t=>t.installment && t.installment.group===${JSON.stringify(gid)}).length`) === 2, 'não restaurou as 2 parcelas');
+  const row3 = $(`#txn-list .txn-row[data-tx-id="${group[1].id}"]`);
+  assert(row3, 'parcela restaurada não listada');
+  row3.click();
+  $('#tx-del').click();
+  $('[data-confirm]').click();
+  assert(run(`db.transactions.some(t=>t.installment && t.installment.group===${JSON.stringify(gid)})`) === false, 'limpeza falhou');
+  $('[data-fin-act="month-today"]').click();
+  run("(() => { db.transactions.push({ id: 'legacy-inst', type: 'expense', amount: 5000, categoryId: 'cat-shop', accountId: 'acc-bank', toAccountId: null, date: todayISO(), note: 'Tênis (2/3)', installment: { group: 'legacy', index: 2, total: 3 }, createdAt: Date.now() }); saveDB(); renderFinance(); })()");
+  const legacy = $('.txn-row[data-tx-id="legacy-inst"]');
+  assert(legacy, 'legado não listado');
+  assert(legacy.querySelector('.txn-title').textContent === 'Tênis', 'titulo legado: ' + legacy.querySelector('.txn-title').textContent);
+  assert(/Parcela 2\/3/.test(legacy.querySelector('.txn-sub').textContent), 'sub legado: ' + legacy.querySelector('.txn-sub').textContent);
+  assert(!/\(2\/3\)/.test(legacy.textContent), 'sufixo legado visível: ' + legacy.textContent);
+  run("db.transactions = db.transactions.filter(t => t.id !== 'legacy-inst'); saveDB(); renderFinance();");
+  return 'ok';
+});
+
+await check('tarefa rápida e concluir', async () => {
+  $('.tab[data-tab="tasks"]').click();
+  const form = $('#quick-add-form');
+  const input = $('#quick-task-input');
+  assert(form && input, 'form rápido ausente');
+  input.value = 'Estudar para a prova';
+  submit(form);
+  const task = run("db.tasks.find(t=>t.title==='Estudar para a prova')");
+  assert(task && !task.done, 'tarefa não criada');
+  const chk = $(`[data-task-toggle="${task.id}"]`);
+  assert(chk, 'checkbox ausente');
+  chk.click();
+  assert(run(`db.tasks.find(t=>t.id===${JSON.stringify(task.id)}).done`) === true, 'não concluiu');
+  return task.title;
+});
+
+await check('assessor: registrar e desfazer pelo chat', async () => {
+  $('.tab[data-tab="assistant"]').click();
+  const form = $('#chat-form');
+  const input = $('#chat-input');
+  assert(form && input, 'chat ausente');
+  assert($$('.chat-chip').length > 0, 'sem sugestões');
+  input.value = 'gastei 15 no café';
+  submit(form);
+  const tx = run('db.transactions[db.transactions.length - 1]');
+  assert(tx && tx.amount === 1500 && tx.categoryId === 'cat-food', 'tx do chat: ' + JSON.stringify(tx));
+  const bubbles = $$('#view-assistant .msg.bot .msg-bubble');
+  assert(bubbles.length > 0 && /Anotei a despesa/.test(bubbles[bubbles.length - 1].textContent), 'resposta ausente');
+  let undos = $$('#view-assistant .msg-undo');
+  assert(undos.length > 0, 'sem botão de desfazer');
+  undos[undos.length - 1].click();
+  assert(run(`db.transactions.some(t=>t.id===${JSON.stringify(tx.id)})`) === false, 'desfazer não removeu');
+  undos = $$('#view-assistant .msg-undo');
+  const last = undos[undos.length - 1];
+  assert(last.disabled && /Desfeito/.test(last.textContent), 'botão não atualizou: ' + last.textContent);
+  return bubbles[bubbles.length - 1].textContent.slice(0, 70);
+});
+
+await check('agenda: novo evento aparece no calendário', async () => {
+  $('.tab[data-tab="agenda"]').click();
+  const newBtn = $('[data-ag-act="new"], [data-ag-act="new-day"]');
+  assert(newBtn, 'sem botão de novo evento');
+  newBtn.click();
+  assert($('#ev-title'), 'form de evento ausente');
+  const today = run('todayISO()');
+  $('#ev-title').value = 'Dentista';
+  $('#ev-date').value = today;
+  $('#ev-start').value = '09:30';
+  $('#ev-save').click();
+  const ev = run("db.events.find(e=>e.title==='Dentista')");
+  assert(ev && ev.date === today && ev.start === '09:30', 'evento: ' + JSON.stringify(ev));
+  assert(/Dentista/.test($('#view-agenda').textContent), 'evento não aparece na agenda');
+  return ev.date + ' ' + ev.start;
+});
+
+await check('início: atalhos do dashboard', async () => {
+  $('.tab[data-tab="home"]').click();
+  const home = $('#view-home');
+  assert(/Saldo total/i.test(home.textContent), 'sem saldo no início');
+  const quick = $('[data-home-quick="task"]', home);
+  assert(quick, 'sem atalho de tarefa');
+  quick.click();
+  assert($('.sheet'), 'atalho não abriu formulário');
+  const close = $('.sheet [data-close="1"]');
+  if (close) close.click();
+  return 'ok';
+});
+
+await check('ajustes: versão, backup automático e aviso de backup', async () => {
+  run("db.meta.lastBackupAt = ''; saveDB(); switchTab('home');");
+  const nudge = $('.backup-nudge', $('#view-home'));
+  assert(nudge, 'sem aviso de backup na Home');
+  nudge.click();
+  assert($('#exp-json') && /"transactions"/.test($('#exp-json').value), 'sheet de exportação não abriu');
+  const before = downloads.length;
+  $('#exp-download').click();
+  assert(downloads.length === before + 1 && /^vidaplus-backup-\d{4}-\d{2}-\d{2}\.json$/.test(downloads[downloads.length - 1].name), 'download: ' + JSON.stringify(downloads.slice(-1)));
+  assert(run('db.meta.lastBackupAt') === run('todayISO()'), 'lastBackupAt não marcado');
+  assert(!$('.backup-nudge'), 'aviso continuou após exportar');
+  const closeBtn = $('.sheet [data-close="1"]');
+  if (closeBtn) closeBtn.click();
+  run("localStorage.setItem('vidaplus.autobackup', JSON.stringify(db));");
+  run("db.transactions.push({ id: 'temp-x', type: 'expense', amount: 111, categoryId: 'cat-other', accountId: 'acc-bank', toAccountId: null, date: todayISO(), note: 'Temp', createdAt: Date.now() }); saveDB();");
+  $('.tab[data-tab="finance"]').click();
+  $('[data-fin-act="settings"]').click();
+  assert(/versão 1\.1\.0/.test($('.sheet').textContent), 'versão ausente nos ajustes');
+  assert(/Último backup: Hoje/.test($('#set-backup-hint').textContent), 'dica de backup: ' + $('#set-backup-hint').textContent);
+  const autoBtn = $('#set-auto-restore');
+  assert(autoBtn, 'sem botão de backup automático');
+  autoBtn.click();
+  assert($('[data-confirm]'), 'sem confirmação');
+  $('[data-confirm]').click();
+  assert(run("db.transactions.some(t=>t.id==='temp-x')") === false, 'backup automático não restaurou');
+  assert(/Backup automático restaurado/.test($('#toast-root').textContent), 'toast de restauração ausente');
+  $('.tab[data-tab="finance"]').click();
+  $('[data-fin-act="settings"]').click();
+  $('#set-update').click();
+  assert(/somente no navegador\/PWA/.test($('#toast-root').textContent), 'toast de atualização: ' + $('#toast-root').textContent);
+  const c2 = $('.sheet [data-close="1"]');
+  if (c2) c2.click();
+  return 'ok';
+});
+
+
+let fail = 0;
+for (const r of results) {
+  if (!r.ok) fail++;
+  console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}${r.detail ? '  ->  ' + r.detail : ''}`);
+}
+console.log(`\n${results.length - fail}/${results.length} testes de interface passaram`);
+process.exit(fail ? 1 : 0);
