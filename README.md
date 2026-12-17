@@ -75,7 +75,7 @@ npm test
 
 Executa duas suítes:
 
-- `tools/smoke-test.mjs` (38 testes) — carrega todos os módulos em um contexto `vm` com `localStorage` simulado e valida lançamentos, parcelamento, eventos, tarefas, metas, orçamento, contas fixas, perguntas, CSV (app e `export-csv.mjs`), desfazer, consistência de versão (app × `package.json` × `sw.js`), backup automático pré-migração, JSON corrompido, restauração, lembrete de backup e transferência P2P (com WebRTC simulado entre dois contextos).
+- `tools/smoke-test.mjs` (39 testes) — carrega todos os módulos em um contexto `vm` com `localStorage` simulado e valida lançamentos, parcelamento, eventos, tarefas, metas, orçamento, contas fixas, perguntas, CSV (app e `export-csv.mjs`), desfazer, consistência de versão (app × `package.json` × `sw.js`), backup automático pré-migração, JSON corrompido, restauração, lembrete de backup e transferência P2P (com WebRTC simulado entre dois contextos, incluindo mesclagem bilateral, conflito e exclusão).
 - `tools/ui-test.mjs` (12 testes) — monta o `index.html` no jsdom e simula o uso real: onboarding, navegação nas abas, FAB, formulário de lançamento parcelado, transações, CSV, edição/exclusão, tarefa rápida, chat do assessor com desfazer, agenda, atalhos do início, Ajustes (versão, backup automático e procurar atualização) e sheet de transferência P2P.
 
 Individualmente: `npm run test:smoke` e `npm run test:ui`. O GitHub Actions roda `npm test` em Pull Requests (`.github/workflows/ci.yml`) e antes de cada deploy no Pages (`.github/workflows/pages.yml`).

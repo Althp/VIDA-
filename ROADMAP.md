@@ -8,7 +8,7 @@ Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a pa
 - Dados no `localStorage` do aparelho (chave `vidaplus.v2`, schema `version: 2`), com backup automático pré-migração em `vidaplus.autobackup`.
 - PWA: `manifest.webmanifest` com caminhos relativos, ícones e `sw.js` (network-first, cache `vidaplus-1.3.0`).
 - Transferência P2P entre aparelhos na mesma Wi-Fi (WebRTC DataChannel, sem servidor) em **Ajustes → Transferir dados (P2P)**, com confirmação e backup automático no destinatário.
-- Qualidade: `npm test` roda `tools/smoke-test.mjs` (38 testes) e `tools/ui-test.mjs` (12 testes com jsdom; inclui consistência de versão).
+- Qualidade: `npm test` roda `tools/smoke-test.mjs` (39 testes) e `tools/ui-test.mjs` (12 testes com jsdom; inclui consistência de versão).
 - Preview local sem dependências: `npm run preview` (`tools/serve.mjs`, porta 3000).
 - CI/Deploy: `.github/workflows/ci.yml` roda `npm ci` + `npm test` em Pull Requests; `.github/workflows/pages.yml` testa e publica `www/` no GitHub Pages a cada push na `main` (URL: `https://althp.github.io/VIDA-/`).
 - Repositório: `https://github.com/Althp/VIDA-` (público; o código é visível, os dados pessoais do app permanecem no armazenamento local do aparelho).
@@ -63,7 +63,7 @@ Problema: PWA instalada no celular pode continuar rodando o JS antigo em cache.
 
 Critério de aceite: após novo deploy, a PWA no iPhone oferece atualização e os dados permanecem intactos.
 
-Fluxo ao lançar uma versão: `npm run bump -- minor` (ou `patch`/`major`/`X.Y.Z`) atualiza `package.json`, `package-lock.json`, `APP_VERSION` em `www/js/core.js` e `CACHE` em `www/sw.js` (ex.: `vidaplus-1.3.0`). O teste de consistência falha se esquecer algum.
+Fluxo ao lançar uma versão: `npm run bump -- minor` (ou `patch`/`major`/`X.Y.Z`) atualiza `package.json`, `package-lock.json`, `APP_VERSION` em `www/js/core.js` e `CACHE` em `www/sw.js` (ex.: `vidaplus-1.4.0`). O teste de consistência falha se esquecer algum.
 
 ### Fase 4 — Proteção de dados e edição pelo PC
 
