@@ -1,5 +1,7 @@
 # Vida+ — Finanças, Agenda, Tarefas e Assessor Pessoal
 
+Site (PWA): **https://althp.github.io/VIDA-/** — repo: `Althp/VIDA-` (privado).
+
 App completo em HTML/CSS/JS (mobile-first, em português) empacotado para iOS com Capacitor. Os dados ficam salvos apenas no aparelho (`localStorage`), com backup/exportação em JSON.
 
 ## Funcionalidades

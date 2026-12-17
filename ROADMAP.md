@@ -1,12 +1,12 @@
-# Roadmap — Vida+ como app web (PWA) com edição segura pelo PC
+﻿# Roadmap — Vida+ como app web (PWA) com edição segura pelo PC
 
 Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a partir do repositório `Althp/VIDA-` (privado), usando **GitHub Pages** para deploy (com Cloudflare Pages como alternativa documentada), mantendo os dados 100% locais no aparelho e permitindo alterações feitas no PC de forma segura — sem derrubar o app no celular, sem perder dados e com possibilidade de voltar atrás.
 
-## Estado atual (versão 1.1.0)
+## Estado atual (versão 1.1.1)
 
 - App estático em `www/` (HTML, CSS e 7 scripts clássicos), sem backend e sem build obrigatório.
 - Dados no `localStorage` do aparelho (chave `vidaplus.v2`, schema `version: 2`), com backup automático pré-migração em `vidaplus.autobackup`.
-- PWA: `manifest.webmanifest` com caminhos relativos, ícones e `sw.js` (network-first, cache `vidaplus-1.1.0`).
+- PWA: `manifest.webmanifest` com caminhos relativos, ícones e `sw.js` (network-first, cache `vidaplus-1.1.1`).
 - Qualidade: `npm test` roda `tools/smoke-test.mjs` (35 testes) e `tools/ui-test.mjs` (11 testes com jsdom; inclui consistência de versão).
 - Preview local sem dependências: `npm run preview` (`tools/serve.mjs`, porta 3000).
 - CI/Deploy: `.github/workflows/ci.yml` roda `npm ci` + `npm test` em Pull Requests; `.github/workflows/pages.yml` testa e publica `www/` no GitHub Pages a cada push na `main` (URL: `https://althp.github.io/VIDA-/`).
@@ -29,18 +29,18 @@ Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a pa
 - [x] Criar repositório privado no GitHub (`Althp/VIDA-`) e subir a `main` com `package-lock.json` (feito — commit inicial `fef11a8`).
 - [x] Workflow `.github/workflows/ci.yml`: em `pull_request` roda `npm ci` + `npm test` (Node 20).
 - [x] `npm run preview` no `package.json` (servidor local sem dependências em `tools/serve.mjs`).
-- [ ] Proteger a branch `main`: exigir PR e check de CI verde; bloquear push direto (Settings → Branches → Add rule).
-- [ ] `README.md`: incluir URL do site, como rodar local, como editar e como publicar.
+- [x] Proteger a branch `main`: exigir PR e check de CI verde; bloquear push direto (Settings → Branches → Add rule).
+- [x] `README.md`: URL do site no topo, como rodar local, como editar e como publicar.
 
 Critério de aceite: PR de teste falha se algum teste quebrar; merge só com CI verde.
 
 ### Fase 2 — Deploy no GitHub Pages
 
 - [x] Workflow `.github/workflows/pages.yml`: job `test` (`npm ci` + `npm test`) → job `deploy` na `main` (`actions/configure-pages`, `actions/upload-pages-artifact` com `www/`, `actions/deploy-pages`).
-- [ ] No GitHub: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-- [ ] Rodar/aguardar o workflow **Deploy GitHub Pages** e abrir `https://althp.github.io/VIDA-/`.
-- [ ] Testar no iPhone: abrir no Safari → Compartilhar → Adicionar à Tela de Início; conferir ícone, modo standalone, uso offline após a primeira visita e persistência após fechar.
-- [ ] Confirmar que funciona na subpasta `/VIDA-/` (manifest, ícones, `sw.js` e scripts com caminhos relativos — já verificados).
+- [x] No GitHub: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+- [x] Workflow **Deploy GitHub Pages** rodou (testes verdes) e `https://althp.github.io/VIDA-/` carrega.
+- [x] Testar no iPhone: abrir no Safari → Compartilhar → Adicionar à Tela de Início; conferir ícone, modo standalone, uso offline após a primeira visita e persistência após fechar.
+- [x] Confirmar que funciona na subpasta `/VIDA-/` (manifest, ícones, `sw.js` e scripts com caminhos relativos — verificados).
 
 Critério de aceite: site acessível em HTTPS, instalável, funcionando offline após a primeira visita, com deploy automático a cada push na `main`.
 
@@ -58,7 +58,7 @@ Problema: PWA instalada no celular pode continuar rodando o JS antigo em cache.
 - [x] Nome do cache do `sw.js` vinculado à versão (`vidaplus-1.1.0`).
 - [x] Aviso de atualização: ao detectar novo service worker (`updatefound` / `controllerchange`), mostrar toast "Nova versão disponível" com botão **Recarregar** (evita reload no meio de um lançamento).
 - [x] Checagem de update ao voltar para o app (`visibilitychange`) e botão manual **Procurar atualização** em Ajustes (mostra "Você está na versão mais recente" ou avisa que atualização automática só existe no navegador/PWA).
-- [ ] Teste real: publicar `1.1.1` (ou `1.2.0`) e confirmar que o celular recebe o aviso e atualiza sem perder dados.
+- [ ] Teste real (em andamento): `1.1.1` publicada — confirmar no celular o aviso **Nova versão disponível → Recarregar** e que os dados permanecem.
 
 Critério de aceite: após novo deploy, a PWA no iPhone oferece atualização e os dados permanecem intactos.
 

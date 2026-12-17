@@ -298,7 +298,7 @@ await check('ajustes: versão, backup automático e aviso de backup', async () =
   run("db.transactions.push({ id: 'temp-x', type: 'expense', amount: 111, categoryId: 'cat-other', accountId: 'acc-bank', toAccountId: null, date: todayISO(), note: 'Temp', createdAt: Date.now() }); saveDB();");
   $('.tab[data-tab="finance"]').click();
   $('[data-fin-act="settings"]').click();
-  assert(/versão 1\.1\.0/.test($('.sheet').textContent), 'versão ausente nos ajustes');
+  assert(new RegExp('versão ' + run('APP_VERSION').replace(/\./g, '\\.')).test($('.sheet').textContent), 'versão ausente nos ajustes');
   assert(/Último backup: Hoje/.test($('#set-backup-hint').textContent), 'dica de backup: ' + $('#set-backup-hint').textContent);
   const autoBtn = $('#set-auto-restore');
   assert(autoBtn, 'sem botão de backup automático');
