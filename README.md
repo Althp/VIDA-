@@ -26,12 +26,12 @@ App completo em HTML/CSS/JS (mobile-first, em português) empacotado para iOS co
 ## Estrutura
 
 ```
-www/                 app web (arquivos carregados pelo Capacitor e pelo Cloudflare Pages)
+www/                 app web (arquivos carregados pelo Capacitor e pelo GitHub Pages)
   index.html
   styles.css
   manifest.webmanifest
   sw.js              service worker (cache offline no navegador, cache vinculado à versão)
-  _headers           cabeçalhos de segurança/cache para Cloudflare Pages
+  _headers           cabeçalhos de segurança/cache para Cloudflare Pages (opcional)
   js/core.js         utilitários, armazenamento, cálculos, UI base, notificações, backup automático
   js/finance.js      telas e formulários de finanças
   js/agenda.js       calendário e eventos
@@ -45,10 +45,11 @@ tools/make-assets.ps1  gera ícones e splash
 tools/serve.mjs        servidor local de preview sem dependências
 tools/smoke-test.mjs   testes automatizados do núcleo, assessor, backup e versão
 tools/ui-test.mjs      testes de interface com jsdom
-.github/workflows/ci.yml   roda npm test em pushes e Pull Requests
+.github/workflows/ci.yml   roda npm test em Pull Requests
+.github/workflows/pages.yml  testa e publica www/ no GitHub Pages a cada push na main
 .github/workflows/ios.yml  build do IPA sem assinatura (manual)
 capacitor.config.json
-ROADMAP.md           fases de publicação (Cloudflare Pages), atualização e proteção de dados
+ROADMAP.md           fases de publicação (GitHub Pages), atualização e proteção de dados
 ```
 
 ## Rodar no computador (preview no navegador)
@@ -72,23 +73,22 @@ Executa duas suítes:
 - `tools/smoke-test.mjs` (35 testes) — carrega todos os módulos em um contexto `vm` com `localStorage` simulado e valida lançamentos, parcelamento, eventos, tarefas, metas, orçamento, contas fixas, perguntas, CSV, desfazer, consistência de versão (app × `package.json` × `sw.js`), backup automático pré-migração, JSON corrompido, restauração e lembrete de backup.
 - `tools/ui-test.mjs` (11 testes) — monta o `index.html` no jsdom e simula o uso real: onboarding, navegação nas abas, FAB, formulário de lançamento parcelado, transações, CSV, edição/exclusão, tarefa rápida, chat do assessor com desfazer, agenda, atalhos do início e Ajustes (versão, backup automático e procurar atualização).
 
-Individualmente: `npm run test:smoke` e `npm run test:ui`. O GitHub Actions roda `npm test` em todo push na `main` e em Pull Requests (`.github/workflows/ci.yml`).
+Individualmente: `npm run test:smoke` e `npm run test:ui`. O GitHub Actions roda `npm test` em Pull Requests (`.github/workflows/ci.yml`) e antes de cada deploy no Pages (`.github/workflows/pages.yml`).
 
-## Publicar no Cloudflare Pages (repositório privado)
+## Publicar no GitHub Pages
 
-O repositório pode ser **privado**: o Cloudflare Pages publica o site sem expor o código, e é grátis.
+O workflow `.github/workflows/pages.yml` roda os testes e publica a pasta `www/` no GitHub Pages a cada push na `main`.
 
-1. Crie um repositório **privado** no GitHub (ex.: `vida-plus`) e envie a branch `main` com `package-lock.json`.
-2. Acesse https://dash.cloudflare.com → **Workers & Pages → Create → Pages → Connect to Git**.
-3. Autorize o GitHub e selecione o repositório.
-4. Configurações do projeto:
-   - Project name: `vida-plus` (a URL fica `https://vida-plus.pages.dev`)
-   - Production branch: `main`
-   - Framework preset: **None**
-   - Build command: *(deixe vazio)*
-   - Build output directory: `www`
-5. Clique em **Save and Deploy**. Cada push na `main` publica a produção; cada branch/PR aberto ganha uma URL de preview `https://<hash>.vida-plus.pages.dev`.
-6. No iPhone, abra a URL no **Safari** → **Compartilhar → Adicionar à Tela de Início** para instalar como PWA.
+1. No GitHub, abra **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+2. Faça push/merge na `main` (ou rode **Actions → Deploy GitHub Pages → Run workflow**).
+3. A URL fica `https://SEU_USUARIO.github.io/VIDA-/` (para `Althp/VIDA-`: `https://althp.github.io/VIDA-/`).
+4. No iPhone, abra a URL no **Safari** → **Compartilhar → Adicionar à Tela de Início** para instalar como PWA.
+
+Observações:
+- **Repo privado**: GitHub Pages em repositório privado exige plano **GitHub Pro** (ou superior). O site publicado fica acessível publicamente pela URL mesmo com o repo privado (controle de acesso só no GitHub Enterprise). Como o app é só estático e os dados ficam no aparelho, não há dados pessoais expostos.
+- O arquivo `www/_headers` é específico do Cloudflare Pages e é ignorado pelo GitHub Pages (sem efeito colateral).
+- Previews por branch/PR e rollback com 1 clique: só no Cloudflare Pages (alternativa documentada no `ROADMAP.md`); no GitHub Pages o rollback é `git revert` + push.
+- Todos os caminhos são relativos, então o app funciona na subpasta `/VIDA-/` (manifest, ícones, `sw.js` e scripts).
 
 ### Atualização, backup e rollback
 
@@ -96,8 +96,8 @@ O repositório pode ser **privado**: o Cloudflare Pages publica o site sem expor
 - Quando o celular detectar o novo service worker, aparece o toast **Nova versão disponível** com o botão **Recarregar** (os dados não são afetados). Em **Ajustes → Procurar atualização** dá para forçar a checagem; a versão atual aparece no rodapé de Ajustes.
 - **Backup automático**: antes de qualquer migração de schema ou importação, o app guarda o JSON anterior em `vidaplus.autobackup`, restaurável em **Ajustes → Restaurar backup automático**.
 - **Lembrete de backup**: a Home mostra um aviso se você nunca exportou ou se passou de 7 dias desde o último backup; Ajustes mostra a data do último backup.
-- **Rollback**: Cloudflare Pages → projeto → **Deployments** → escolha um deploy anterior → **Rollback** (ou `git revert` na `main`).
-- Fluxo **PC ↔ celular**: exporte no celular → importe em `http://localhost:3000` (`npm run preview`) → edite no PC → exporte → importe no celular. Origens diferentes (`localhost`, `*.pages.dev`) têm dados separados.
+- **Rollback**: `git revert <commit>` + push na `main` (o Pages republica automaticamente o commit anterior).
+- Fluxo **PC ↔ celular**: exporte no celular → importe em `http://localhost:3000` (`npm run preview`) → edite no PC → exporte → importe no celular. Origens diferentes (`localhost`, `SEU_USUARIO.github.io`) têm dados separados.
 
 ## Gerar ícones e splash
 

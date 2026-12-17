@@ -1,6 +1,6 @@
 # Roadmap — Vida+ como app web (PWA) com edição segura pelo PC
 
-Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a partir de um **repositório GitHub privado**, usando **Cloudflare Pages** para deploy e previews, mantendo os dados 100% locais no aparelho e permitindo alterações feitas no PC de forma segura — sem derrubar o app no celular, sem perder dados e com possibilidade de voltar atrás.
+Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a partir do repositório `Althp/VIDA-` (privado), usando **GitHub Pages** para deploy (com Cloudflare Pages como alternativa documentada), mantendo os dados 100% locais no aparelho e permitindo alterações feitas no PC de forma segura — sem derrubar o app no celular, sem perder dados e com possibilidade de voltar atrás.
 
 ## Estado atual (versão 1.1.0)
 
@@ -9,8 +9,9 @@ Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a pa
 - PWA: `manifest.webmanifest` com caminhos relativos, ícones e `sw.js` (network-first, cache `vidaplus-1.1.0`).
 - Qualidade: `npm test` roda `tools/smoke-test.mjs` (35 testes) e `tools/ui-test.mjs` (11 testes com jsdom; inclui consistência de versão).
 - Preview local sem dependências: `npm run preview` (`tools/serve.mjs`, porta 3000).
-- CI: `.github/workflows/ci.yml` roda `npm ci` + `npm test` em push na `main` e em Pull Requests.
-- Headers de segurança/cache para Cloudflare Pages em `www/_headers`.
+- CI/Deploy: `.github/workflows/ci.yml` roda `npm ci` + `npm test` em Pull Requests; `.github/workflows/pages.yml` testa e publica `www/` no GitHub Pages a cada push na `main` (URL: `https://althp.github.io/VIDA-/`).
+- Repositório: `https://github.com/Althp/VIDA-` (privado; Pages em repo privado exige GitHub Pro).
+- Headers de segurança/cache para Cloudflare Pages em `www/_headers` (ignorado pelo GitHub Pages; útil se migrar para Cloudflare).
 - iOS: workflow `.github/workflows/ios.yml` agora só roda manualmente (`workflow_dispatch`), para não gastar minutos macOS a cada push em repo privado.
 
 ## Princípios
@@ -25,30 +26,29 @@ Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a pa
 
 ### Fase 1 — Repositório privado e CI de qualidade
 
-- [ ] Criar repositório **privado** no GitHub (ex.: `vida-plus`) e subir a `main` com `package-lock.json`.
-- [x] Workflow `.github/workflows/ci.yml`: em `push`/`pull_request` roda `npm ci` + `npm test` (Node 20).
+- [x] Criar repositório privado no GitHub (`Althp/VIDA-`) e subir a `main` com `package-lock.json` (feito — commit inicial `fef11a8`).
+- [x] Workflow `.github/workflows/ci.yml`: em `pull_request` roda `npm ci` + `npm test` (Node 20).
 - [x] `npm run preview` no `package.json` (servidor local sem dependências em `tools/serve.mjs`).
 - [ ] Proteger a branch `main`: exigir PR e check de CI verde; bloquear push direto (Settings → Branches → Add rule).
 - [ ] `README.md`: incluir URL do site, como rodar local, como editar e como publicar.
 
 Critério de aceite: PR de teste falha se algum teste quebrar; merge só com CI verde.
 
-### Fase 2 — Deploy no Cloudflare Pages (repo privado)
+### Fase 2 — Deploy no GitHub Pages
 
-- [ ] Criar conta em https://dash.cloudflare.com (plano Free).
-- [ ] Em **Workers & Pages → Create → Pages → Connect to Git**, autorizar o GitHub e selecionar o repositório privado `vida-plus`.
-- [ ] Configurar o build: nome do projeto `vida-plus`; produção = branch `main`; **framework preset = None**; **build command vazio**; **output directory = `www`**.
-- [ ] Salvar e aguardar o primeiro deploy (gera `https://vida-plus.pages.dev`).
+- [x] Workflow `.github/workflows/pages.yml`: job `test` (`npm ci` + `npm test`) → job `deploy` na `main` (`actions/configure-pages`, `actions/upload-pages-artifact` com `www/`, `actions/deploy-pages`).
+- [ ] No GitHub: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+- [ ] Rodar/aguardar o workflow **Deploy GitHub Pages** e abrir `https://althp.github.io/VIDA-/`.
 - [ ] Testar no iPhone: abrir no Safari → Compartilhar → Adicionar à Tela de Início; conferir ícone, modo standalone, uso offline após a primeira visita e persistência após fechar.
-- [ ] Conferir que `www/_headers` foi aplicado (DevTools → Network → `Cache-Control` e `X-Content-Type-Options`).
+- [ ] Confirmar que funciona na subpasta `/VIDA-/` (manifest, ícones, `sw.js` e scripts com caminhos relativos — já verificados).
 
-Critério de aceite: site acessível em HTTPS, instalável, funcionando offline após a primeira visita, com deploy automático a cada merge na `main`.
+Critério de aceite: site acessível em HTTPS, instalável, funcionando offline após a primeira visita, com deploy automático a cada push na `main`.
 
 Observações:
-- Preview por branch/PR: o Cloudflare Pages gera uma URL `https://<hash>.vida-plus.pages.dev` para cada branch/PR aberto — ótimo para testar no celular antes do merge.
-- Cloudflare Pages é grátis para repositórios privados e não exige GitHub Pro.
-- Privacidade: o código fica em repo privado, mas **qualquer pessoa com a URL do site acessa o app** (são só arquivos estáticos; sem dados do usuário). Se quiser restringir o acesso, ver Cloudflare Access na Fase 6.
-- `https://vida-plus.pages.dev` e o domínio próprio são origens diferentes: os dados do `localStorage` não são compartilhados (exportar/importar antes de trocar de URL).
+- **Repo privado + GitHub Pages exige GitHub Pro** (ou plano superior). O site publicado fica acessível publicamente pela URL mesmo com o repo privado; como são só arquivos estáticos e os dados ficam no aparelho, não há dados pessoais expostos.
+- O GitHub Pages **não** aplica `www/_headers` e não tem preview por branch/PR nem rollback com 1 clique (rollback = `git revert` + push).
+- Alternativa sem GitHub Pro: **Cloudflare Pages** conectado ao mesmo repo (grátis em repo privado): Workers & Pages → Create → Pages → Connect to Git → framework None, build vazio, output `www`. Gera URL `https://<projeto>.pages.dev`, preview por branch/PR, rollback pela lista de deployments e aplica `www/_headers`. Se migrar para lá, trocar de URL = origem nova (exportar/importar dados).
+- `https://althp.github.io/VIDA-/`, `https://<projeto>.pages.dev` e domínio próprio são origens diferentes: os dados do `localStorage` não são compartilhados (exportar/importar antes de trocar de URL).
 
 ### Fase 3 — Atualizações confiáveis da PWA
 
@@ -96,11 +96,9 @@ git push -u origin feat/minha-alteracao
 ```
 
 1. Abrir Pull Request para `main`; o CI precisa passar.
-2. Preview do PR: o Cloudflare Pages gera automaticamente uma URL de preview para o branch/PR — abrir no celular e testar.
-3. Revisar o diff, fazer merge.
-4. Deploy automático da `main` no Cloudflare Pages.
-5. Testar no celular (abrir a PWA, confirmar aviso de nova versão e dados intactos).
-6. Rollback, se necessário: `git revert <commit>` e push, ou no Cloudflare Pages → projeto → Deployments → escolher um deploy anterior → **Rollback**.
+2. Revisar o diff e o check de CI do PR; fazer merge (o `pages.yml` roda os testes e publica a `main`).
+3. Testar no celular (abrir a PWA, confirmar aviso de nova versão e dados intactos).
+4. Rollback, se necessário: `git revert <commit>` e push (o Pages republica o estado anterior). Com Cloudflare Pages também dá para usar Deployments → Rollback.
 
 Regras de ouro:
 
@@ -113,8 +111,8 @@ Critério de aceite: qualquer mudança publicada passou por PR com CI verde, foi
 
 ### Fase 6 — Extras (opcional, depois do fluxo estável)
 
-- [x] Hardening básico: cabeçalhos de segurança/cache via `www/_headers` (nosniff, Referrer-Policy, Permissions-Policy, revalidação de cache, `sw.js` sem cache).
-- [ ] Cloudflare Access (Zero Trust) para restringir quem abre o site (ex.: exigir e-mail/OTP).
+- [x] Hardening básico: `www/_headers` para Cloudflare Pages (nosniff, Referrer-Policy, Permissions-Policy, revalidação de cache, `sw.js` sem cache) — sem efeito no GitHub Pages.
+- [ ] Restringir acesso ao site (se necessário): Cloudflare Pages + Cloudflare Access (Zero Trust, ex.: exigir e-mail/OTP), já que o GitHub Pages não oferece controle de acesso.
 - [ ] Domínio próprio (lembrar: trocar de origem = perda de acesso aos dados antigos; exportar/importar antes).
 - [ ] Automatizar versão (`tools/bump-version.mjs` atualizando `package.json`, `core.js` e `sw.js`).
 - [ ] Exportar CSV também no PC a partir do backup importado.
@@ -124,11 +122,11 @@ Critério de aceite: qualquer mudança publicada passou por PR com CI verde, foi
 - Sem lembretes em segundo plano nem notificações agendadas confiáveis no iOS para PWA (isso funciona no IPA com `@capacitor/local-notifications`; o lembrete web só aparece com o app aberto).
 - "Limpar dados do site" no Safari apaga o `localStorage` do app: por isso backups exportados periodicamente.
 - Haptics nativos (vibração) só no IPA; na PWA vale `navigator.vibrate` quando suportado (iOS não suporta).
-- Cada origem (`localhost`, `*.pages.dev`, domínio próprio) tem armazenamento próprio e isolado.
+- Cada origem (`localhost`, `althp.github.io`, `*.pages.dev`, domínio próprio) tem armazenamento próprio e isolado.
 
 ## Ordem recomendada de execução
 
-1. Fase 1 (repo privado + CI) e Fase 2 (Cloudflare Pages) — colocam o app no ar como PWA.
+1. Fase 1 (repo privado + CI) e Fase 2 (GitHub Pages) — colocam o app no ar como PWA.
 2. Fase 3 (atualização confiável) e Fase 4 (backup/migração) — já implementadas no código 1.1.0; falta validar no celular e documentar o fluxo PC.
 3. Fase 5 (preview por PR + rollback) — consolida a edição segura no PC.
 4. Fase 6 — melhorias conforme necessidade (Cloudflare Access, domínio, automação de versão).
