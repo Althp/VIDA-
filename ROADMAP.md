@@ -58,7 +58,7 @@ Problema: PWA instalada no celular pode continuar rodando o JS antigo em cache.
 - [x] Nome do cache do `sw.js` vinculado à versão (`vidaplus-1.1.0`).
 - [x] Aviso de atualização: ao detectar novo service worker (`updatefound` / `controllerchange`), mostrar toast "Nova versão disponível" com botão **Recarregar** (evita reload no meio de um lançamento).
 - [x] Checagem de update ao voltar para o app (`visibilitychange`) e botão manual **Procurar atualização** em Ajustes (mostra "Você está na versão mais recente" ou avisa que atualização automática só existe no navegador/PWA).
-- [ ] Teste real (em andamento): `1.1.1` publicada — confirmar no celular o aviso **Nova versão disponível → Recarregar** e que os dados permanecem.
+- [x] Teste real: `1.1.1` publicada; o celular exibiu **Nova versão disponível → Recarregar** e atualizou.
 
 Critério de aceite: após novo deploy, a PWA no iPhone oferece atualização e os dados permanecem intactos.
 
@@ -70,12 +70,12 @@ Fluxo ao lançar uma versão: atualizar `version` no `package.json`, `APP_VERSIO
 - [x] Ajustes → **Restaurar backup automático** (quando existir, com confirmação), **Exportar backup** e dica com a data do último backup.
 - [x] Lembrete de backup: `meta.lastBackupAt` marcado ao copiar/baixar o JSON; aviso discreto na Home e dica em Ajustes se nunca exportou ou se passou de 7 dias (`backupStale()`).
 - [x] Schema versionado: testes cobrem migração v1 → v2 (mantém transações, completa padrões) e preservação do JSON corrompido.
-- [ ] Documentar o fluxo **editar dados no PC**:
+- [x] Documentar o fluxo **editar dados no PC** (README → Publicar → Atualização, backup e rollback):
   1. No celular: Ajustes → Exportar (arquivo JSON).
   2. No PC: `npm run preview` e abrir `http://localhost:3000` → Ajustes → Importar o JSON.
   3. Editar os dados no PC (lançamentos, categorias etc.).
   4. Exportar de novo no PC e importar no celular (substitui os dados do celular — fazer por último; o backup automático guarda o estado anterior).
-- [ ] Deixar claro no app/README: dados de `localhost` e de `*.pages.dev` são separados; só trafegam via exportar/importar.
+- [x] README deixa claro: dados de `localhost` e de `althp.github.io` são separados; só trafegam via exportar/importar.
 
 Critério de aceite: atualização de schema preserva dados antigos; backup automático restaurável; fluxo PC ↔ celular documentado e testado.
 
