@@ -116,7 +116,7 @@ O PC e o celular podem mesclar os dados em uma única sessão WebRTC direta pela
 
 O pareamento ainda usa dois QR codes porque a conexão direta precisa trocar uma oferta e uma resposta. Depois dessa etapa, os dados seguem nos dois sentidos pela mesma conexão. Se a câmera não funcionar, copie e cole os códigos manualmente. O WebRTC usa `iceServers: []`: não há servidor de sinalização, STUN/TURN ou backend recebendo os dados.
 
-**Dados antigos:** registros sem carimbo de edição não têm como provar qual cópia foi alterada por último. Se os dois aparelhos tiverem versões diferentes do mesmo registro antes da primeira sincronização, o app aplica um desempate determinístico; confira esses registros na primeira mesclagem. Depois que os carimbos passam a existir, a alteração mais recente vence. Apagar um registro cria uma marca de exclusão sincronizada, evitando que uma cópia antiga o restaure.
+**Dados antigos e relógio:** registros sem carimbo de edição não têm como provar qual cópia foi alterada por último. Se os dois aparelhos tiverem versões diferentes do mesmo registro antes da primeira sincronização, o app aplica um desempate determinístico; confira esses registros na primeira mesclagem. Depois que os carimbos passam a existir, vence o horário de edição mais recente segundo o relógio do aparelho; mantenha data e hora corretas nos dois. Apagar um registro cria uma marca de exclusão sincronizada, evitando que uma cópia antiga o restaure.
 
 A câmera exige permissão do navegador e conexão HTTPS. A conexão P2P depende de os aparelhos conseguirem se alcançar na mesma LAN; algumas redes Wi-Fi isolam os dispositivos. O app precisa permanecer aberto durante a sincronização, e não há sincronização em segundo plano no iOS.
 
