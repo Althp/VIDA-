@@ -272,6 +272,13 @@ await check('início: atalhos do dashboard', async () => {
   $('.tab[data-tab="home"]').click();
   const home = $('#view-home');
   assert(/Saldo total/i.test(home.textContent), 'sem saldo no início');
+  const syncCard = $('[data-home-sync]', home);
+  assert(syncCard && /Sincronizar no Google Drive/.test(syncCard.textContent), 'atalho do Drive não aparece na tela inicial');
+  assert(/Ainda não sincronizado neste aparelho/.test($('#home-sync-last').textContent), 'horário da sincronização não aparece no atalho inicial');
+  syncCard.click();
+  assert($('.sheet-head h2') && /Sincronizar no Google Drive/.test($('.sheet-head h2').textContent), 'atalho inicial não abre sincronização');
+  const syncClose = $('.sheet [data-close="1"]');
+  if (syncClose) syncClose.click();
   const quick = $('[data-home-quick="task"]', home);
   assert(quick, 'sem atalho de tarefa');
   quick.click();
