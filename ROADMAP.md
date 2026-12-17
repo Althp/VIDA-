@@ -2,25 +2,28 @@
 
 Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a partir do repositório `Althp/VIDA-` (público), usando **GitHub Pages** para deploy, mantendo os dados no aparelho e permitindo sincronização opcional com uma pasta privada do Google Drive.
 
-## Estado atual da main (1.4.0)
+## Estado verificado em 17/12/2026
 
+- A versão atual da `main` na base desta revisão é **1.5.4**. Esta atualização documental eleva a versão para **1.5.5**, conforme a regra de versionamento do projeto; não há mudança funcional do app.
 - App estático em `www/` (HTML/CSS/JS), sem servidor próprio e sem build obrigatório.
 - Dados no `localStorage` do aparelho (chave `vidaplus.v2`, schema `version: 2`), com backup automático pré-migração em `vidaplus.autobackup`.
 - PWA: `manifest.webmanifest` com caminhos relativos, ícones e `sw.js` (network-first, cache vinculado à versão).
-- A sincronização P2P foi retirada da proposta; a substituição será sincronização manual via Google Drive.
+- A sincronização P2P foi removida; a sincronização manual pelo Google Drive foi implementada. O Client ID OAuth está configurado em `www/js/drive-config.js`; falta concluir a validação real entre aparelhos.
+- Acesso à sincronização e exibição do último horário concluído neste aparelho estão na tela inicial (PRs #9 e #10).
 - Qualidade: `npm test` roda `tools/smoke-test.mjs` (39 testes) e `tools/ui-test.mjs` (12 testes com jsdom; inclui consistência de versão).
 - Preview local sem dependências: `npm run preview` (`tools/serve.mjs`, porta 3000).
 - CI/Deploy: `.github/workflows/ci.yml` roda `npm ci` + `npm test` em Pull Requests; `.github/workflows/pages.yml` testa e publica `www/` no GitHub Pages a cada push na `main` (URL: `https://althp.github.io/VIDA-/`).
-- Repositório: `https://github.com/Althp/VIDA-` (público; o código é visível, os dados pessoais do app permanecem no armazenamento local do aparelho).
+- Estado do último deploy verificado: no workflow #12, os testes passaram; o primeiro passo de publicação falhou ao localizar o artefato do Pages. A repetição do job de deploy concluiu com sucesso. A publicação não está bloqueada neste momento.
+- Repositório: `https://github.com/Althp/VIDA-` (público; o código e o histórico são visíveis; os dados pessoais permanecem no aparelho, salvo quando o usuário opta por sincronizar com o Drive).
 - Headers de segurança/cache para Cloudflare Pages em `www/_headers` (ignorado pelo GitHub Pages; útil se migrar para Cloudflare).
-- iOS: workflow `.github/workflows/ios.yml` agora só roda manualmente (`workflow_dispatch`), para não gastar minutos macOS a cada push.
+- iOS: workflow `.github/workflows/ios.yml` roda manualmente (`workflow_dispatch`), para não gastar minutos macOS a cada push.
 
 ## Princípios
 
 1. **`main` é produção.** Nada é editado direto na `main`; toda mudança entra por branch + Pull Request.
-2. **Sem teste verde, sem deploy.** O CI roda `npm test` em todo PR.
+2. **Sem teste e deploy verdes, sem publicação concluída.** O CI roda `npm test` em todo PR e o workflow de Pages precisa terminar com sucesso; teste verde isolado não comprova que a nova versão foi publicada.
 3. **Dados primeiro.** Toda alteração de código deve preservar os dados já salvos no celular (schema versionado + backup antes de migrar).
-4. **Publicação é reversível.** Rollback = reverter commit na `main` ou usar "Manage deployments → Rollback" no Cloudflare Pages.
+4. **Publicação é reversível.** Na hospedagem atual (GitHub Pages), rollback = reverter commit na `main` e publicar novamente. Se o projeto migrar para Cloudflare Pages, também poderá usar o rollback do painel de deployments.
 5. **Privacidade por padrão.** O app mantém os dados locais; sincronizar com Google Drive é opcional e iniciado pelo usuário. O repositório público não pode conter dados pessoais ou segredos.
 
 ## Fases
@@ -43,7 +46,9 @@ Critério de aceite: PR de teste falha se algum teste quebrar; merge só com CI 
 - [x] Testar no iPhone: abrir no Safari → Compartilhar → Adicionar à Tela de Início; conferir ícone, modo standalone, uso offline após a primeira visita e persistência após fechar.
 - [x] Confirmar que funciona na subpasta `/VIDA-/` (manifest, ícones, `sw.js` e scripts com caminhos relativos — verificados).
 
-Critério de aceite: site acessível em HTTPS, instalável, funcionando offline após a primeira visita, com deploy automático a cada push na `main`.
+Critério de aceite: site acessível em HTTPS, instalável, funcionando offline após a primeira visita e com o job de deploy concluído com sucesso a cada atualização da `main`.
+
+Registro operacional: o workflow #12 apresentou falha transitória ao buscar o artefato de Pages; a repetição apenas do job de deploy terminou com sucesso. O estado atual está verde, mas futuras falhas precisam ser avaliadas pelo resultado do job `deploy`, não apenas pelo job `test`.
 
 Observações:
 - **Repositório público**: qualquer pessoa pode ver o código e o histórico. GitHub Pages está disponível para repositórios públicos no plano gratuito. Os dados cadastrados ficam localmente no aparelho, mas não publique dados pessoais em commits, issues ou no código.
@@ -127,10 +132,17 @@ Objetivo: usar a conta Google para manter cópias dos dados do PC e do celular n
 - [x] Criar automaticamente a pasta Vida+ e guardar um snapshot JSON por aparelho.
 - [x] Mesclar por ID, preservar backup local antes da aplicação e propagar exclusões por tombstones.
 - [x] Criar testes simulados de dois aparelhos, conflito, exclusão e backup local.
-- [ ] Configurar o OAuth Client ID do Google Cloud e publicar o Client ID em `www/js/drive-config.js` (identificador público; sem client secret).
-- [ ] Validar login Google e sincronização real entre iPhone e PC, incluindo revogação/expiração de autorização e conflitos.
+- [x] Configurar o OAuth Client ID do Google Cloud e publicar o identificador público em `www/js/drive-config.js` (PR #7; sem client secret).
+- [ ] Validar em aparelhos reais o primeiro login e a autorização `drive.file` nos dois dispositivos.
+- [ ] Validar a primeira sincronização: criação da pasta Vida+, gravação de um snapshot por aparelho e combinação de registros que existam somente em cada lado.
+- [ ] Validar alterações nos dois sentidos: criar, editar e excluir registros; confirmar que exclusões são propagadas por tombstones.
+- [ ] Validar conflito: editar o mesmo registro nos dois aparelhos antes de sincronizar; confirmar a regra de desempate e que o registro resultante aparece nos dois lados após nova sincronização.
+- [ ] Validar falha e recuperação: ficar sem internet, receber erro do Drive, expirar ou revogar a autorização; confirmar mensagem clara, ausência de falso sucesso, nova autorização quando necessária e preservação/restauração do backup local.
+- [ ] Confirmar que o horário de última sincronização só avança após upload concluído com sucesso em cada aparelho.
 
-Limitações: sincronização manual, exige internet e autorização Google em cada aparelho. O Client ID do app precisa de configuração única no Google Cloud Console; não há backend próprio. Cada aparelho grava seu arquivo, para reduzir sobrescritas concorrentes.
+Critério de aceite da fase 7: todos os cenários acima passam em iPhone e PC, os dados permanecem íntegros após falhas e o resultado final converge nos dois aparelhos. Registrar data, versões, aparelhos e evidências resumidas antes de marcar a fase como concluída.
+
+Limitações atuais: sincronização manual; exige internet e autorização Google em cada aparelho. Não há backend próprio. Cada aparelho grava seu arquivo para reduzir sobrescritas concorrentes. A validação automatizada simulada não substitui os testes reais descritos acima.
 
 ## Limitações conhecidas da PWA (iOS)
 
@@ -141,9 +153,8 @@ Limitações: sincronização manual, exige internet e autorização Google em c
 
 ## Ordem recomendada de execução
 
-1. Fase 1 (repo público + CI) e Fase 2 (GitHub Pages) — colocam o app no ar como PWA.
-2. Fase 3 (atualização confiável) e Fase 4 (backup/migração) — implementadas; o usuário confirmou a instalação, o uso offline e a persistência no iPhone. Documentar o fluxo PC continua como ponto de atenção.
-3. Fase 5 (preview por PR + rollback) — consolida a edição segura no PC.
-4. Fase 6 — melhorias conforme necessidade (domínio próprio é o único item restante; resto concluído).
-5. Fase 7 — substituição do P2P por Google Drive; falta configurar Client ID e fazer validação real entre os aparelhos.
+1. **Fases 1–6:** concluídas conforme o estado documentado. O domínio próprio permanece opcional e não bloqueia o uso atual.
+2. **Fase 7 — validação real do Drive:** executar os cenários de primeiro acesso, merge, edição, exclusão, conflito, falha de rede/autorização e recuperação de backup definidos acima. A integração e o Client ID já estão no repositório; não repetir esses itens como pendências.
+3. **Registrar evidências e fechar a fase 7:** atualizar os checkboxes somente após os cenários reais passarem no iPhone e no PC.
+4. **A cada release:** abrir PR, confirmar CI verde, confirmar o job `deploy` verde e verificar a versão publicada. Se somente a publicação falhar por indisponibilidade ou erro de artefato, avaliar e repetir o job `deploy`; não registrar a release como publicada antes de ele concluir com sucesso.
 
