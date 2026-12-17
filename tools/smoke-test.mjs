@@ -424,7 +424,7 @@ function makeFakeDrive() {
         files.set(folder.id, folder);
         return response({ id: folder.id, name: folder.name, mimeType: folder.mimeType });
       }
-      if (url.pathname.endsWith('/files') && method === 'POST' && url.searchParams.get('uploadType') === 'multipart') {
+      if (url.pathname.endsWith('/files') && url.pathname.startsWith('/upload/drive/v3/') && method === 'POST' && url.searchParams.get('uploadType') === 'multipart') {
         const boundary = /boundary=([^;]+)/.exec(options.headers['Content-Type'])[1];
         const sections = options.body.split(`--${boundary}`).filter((part) => part.includes('Content-Type'));
         const metadata = JSON.parse(sections[0].split('\r\n\r\n')[1].trim());
@@ -433,7 +433,7 @@ function makeFakeDrive() {
         files.set(file.id, file);
         return response({ id: file.id, name: file.name });
       }
-      if (fileMatch && method === 'PATCH') {
+      if (fileMatch && url.pathname.startsWith('/upload/drive/v3/') && method === 'PATCH') {
         const file = files.get(decodeURIComponent(fileMatch[1]));
         if (!file) return response({ error: { message: 'File not found' } }, 404);
         file.content = options.body;

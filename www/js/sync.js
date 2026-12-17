@@ -75,8 +75,8 @@ function driveRequestToken() {
   }));
 }
 
-async function driveApi(path, token, options = {}) {
-  const response = await fetch(DRIVE_API + path, {
+async function driveRequest(url, token, options = {}) {
+  const response = await fetch(url, {
     ...options,
     headers: { Authorization: `Bearer ${token}`, ...(options.headers || {}) },
   });
@@ -88,9 +88,13 @@ async function driveApi(path, token, options = {}) {
     throw new Error(detail || `Falha no Google Drive (HTTP ${response.status}).`);
   }
   if (response.status === 204) return null;
-  if (path.includes('alt=media')) return response;
+  if (String(url).includes('alt=media')) return response;
   const type = response.headers && response.headers.get ? response.headers.get('content-type') || '' : '';
   return type.includes('application/json') ? response.json() : response;
+}
+
+function driveApi(path, token, options = {}) {
+  return driveRequest(DRIVE_API + path, token, options);
 }
 
 function driveApplyMerged(parsed) {
@@ -169,7 +173,7 @@ async function driveReadSnapshot(fileId, token) {
 
 async function driveWriteSnapshot(file, folderId, token, content) {
   if (file) {
-    return driveApi(`/files/${encodeURIComponent(file.id)}?uploadType=media`, token, {
+    return driveRequest(`${DRIVE_UPLOAD_API}/files/${encodeURIComponent(file.id)}?uploadType=media`, token, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: content,
@@ -182,7 +186,7 @@ async function driveWriteSnapshot(file, folderId, token, content) {
     parents: [folderId],
   });
   const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${content}\r\n--${boundary}--`;
-  return driveApi('/files?uploadType=multipart&fields=id,name', token, {
+  return driveRequest(`${DRIVE_UPLOAD_API}/files?uploadType=multipart&fields=id,name`, token, {
     method: 'POST',
     headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
     body,
