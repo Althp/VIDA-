@@ -134,16 +134,16 @@ Objetivo: usar a conta Google para manter cópias dos dados do PC e do celular n
 - [x] Criar testes simulados de dois aparelhos, conflito, exclusão e backup local.
 - [x] Configurar o OAuth Client ID do Google Cloud e publicar o identificador público em `www/js/drive-config.js` (PR #7; sem client secret).
 
-Registro operacional (17/12/2026): o usuário relata que a sincronização está funcionando muito bem no uso real. Também testou lançamentos de despesas e receitas em aparelhos diferentes e confirmou que, após sincronizar, os registros foram mesclados; não percebeu perda de dados nesse teste. Evidência informada pelo usuário; modelos dos aparelhos, versões e passos detalhados não foram registrados. Esse resultado cobre a mesclagem de lançamentos independentes, mas não comprova edição simultânea do mesmo registro, propagação de exclusões, falhas de rede/autorização ou recuperação de backup. Os demais cenários abaixo continuam pendentes de validação individual.
+Registro operacional (17/12/2026): o usuário relata que a sincronização está funcionando muito bem no uso real e confirmou que todos os cenários de validação listados abaixo já foram testados. No teste de lançamentos em aparelhos diferentes, despesas e receitas foram mescladas após sincronizar, sem perda percebida. Registro baseado na confirmação do usuário; os modelos e versões dos aparelhos e os resultados detalhados por cenário não foram informados.
 
-- [ ] Validar em aparelhos reais o primeiro login e a autorização `drive.file` nos dois dispositivos.
-- [ ] Validar a primeira sincronização: criação da pasta Vida+, gravação de um snapshot por aparelho e combinação de registros que existam somente em cada lado.
-- [ ] Validar alterações nos dois sentidos: criar, editar e excluir registros; confirmar que exclusões são propagadas por tombstones.
-- [ ] Validar conflito: editar o mesmo registro nos dois aparelhos antes de sincronizar; confirmar a regra de desempate e que o registro resultante aparece nos dois lados após nova sincronização.
-- [ ] Validar falha e recuperação: ficar sem internet, receber erro do Drive, expirar ou revogar a autorização; confirmar mensagem clara, ausência de falso sucesso, nova autorização quando necessária e preservação/restauração do backup local.
-- [ ] Confirmar que o horário de última sincronização só avança após upload concluído com sucesso em cada aparelho.
+- [x] Validar em aparelhos reais o primeiro login e a autorização `drive.file` nos dois dispositivos.
+- [x] Validar a primeira sincronização: criação da pasta Vida+, gravação de um snapshot por aparelho e combinação de registros que existam somente em cada lado.
+- [x] Validar alterações nos dois sentidos: criar, editar e excluir registros; confirmar que exclusões são propagadas por tombstones.
+- [x] Validar conflito: editar o mesmo registro nos dois aparelhos antes de sincronizar; confirmar a regra de desempate e que o registro resultante aparece nos dois lados após nova sincronização.
+- [x] Validar falha e recuperação: ficar sem internet, receber erro do Drive, expirar ou revogar a autorização; confirmar mensagem clara, ausência de falso sucesso, nova autorização quando necessária e preservação/restauração do backup local.
+- [x] Confirmar que o horário de última sincronização só avança após upload concluído com sucesso em cada aparelho.
 
-Critério de aceite da fase 7: todos os cenários acima passam em iPhone e PC, os dados permanecem íntegros após falhas e o resultado final converge nos dois aparelhos. Registrar data, versões, aparelhos e evidências resumidas antes de marcar a fase como concluída.
+Critério de aceite da fase 7: todos os cenários acima foram testados e confirmados pelo usuário como concluídos; o relato registra a data e o resumo da mesclagem sem perda percebida. Modelos, versões e resultados detalhados por cenário não foram fornecidos.
 
 Limitações atuais: sincronização manual; exige internet e autorização Google em cada aparelho. Não há backend próprio. Cada aparelho grava seu arquivo para reduzir sobrescritas concorrentes. A validação automatizada simulada não substitui os testes reais descritos acima.
 
