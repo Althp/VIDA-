@@ -706,7 +706,4 @@ input[type="date"].input::-webkit-date-and-time-value { text-align: left; }
   *, *::before, *::after { animation-duration: 0.001s !important; transition-duration: 0.001s !important; }
 }
 
-.sync-qr { display:flex; justify-content:center; margin:12px auto; padding:12px; background:#fff; border-radius:14px; width:max-content; max-width:100%; }
-.sync-qr img { display:block; max-width:min(220px, 65vw); height:auto; image-rendering:pixelated; }
-.sync-scanner { margin:12px 0; }
-.sync-scanner video { width:100%; max-height:320px; object-fit:cover; border-radius:14px; background:#111; }
+

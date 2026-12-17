@@ -299,7 +299,7 @@ await check('ajustes: versão, backup automático e aviso de backup', async () =
   $('.tab[data-tab="finance"]').click();
   $('[data-fin-act="settings"]').click();
   assert(new RegExp('versão ' + run('APP_VERSION').replace(/\./g, '\\.')).test($('.sheet').textContent), 'versão ausente nos ajustes');
-  assert(/Último backup: Hoje/.test($('#set-backup-hint').textContent), 'dica de backup: ' + $('#set-backup-hint').textContent);
+  assert(/Último backup exportado: Hoje/.test($('#set-backup-hint').textContent), 'dica de backup: ' + $('#set-backup-hint').textContent);
   const autoBtn = $('#set-auto-restore');
   assert(autoBtn, 'sem botão de backup automático');
   autoBtn.click();
@@ -317,28 +317,19 @@ await check('ajustes: versão, backup automático e aviso de backup', async () =
 });
 
 
-await check('transferir P2P: sheet, modos e aviso de suporte', async () => {
+await check('Google Drive: sheet informa destino e bloqueia até OAuth estar configurado', async () => {
   $('.tab[data-tab="finance"]').click();
   $('[data-fin-act="settings"]').click();
   const syncBtn = $('[data-data="sync"]');
-  assert(syncBtn, 'botão de transferência ausente');
+  assert(syncBtn && /Google Drive/.test(syncBtn.textContent), 'botão de sincronização no Drive ausente');
   syncBtn.click();
   const head = $('.sheet-head h2');
-  assert(head && /Transferir dados \(P2P\)/.test(head.textContent), 'sheet: ' + (head && head.textContent));
-  assert($('#sync-send-panel') && $('#sync-send-panel').hidden === false, 'painel enviar oculto');
-  const recvTab = $('[data-sync-mode="receive"]');
-  assert(recvTab, 'aba receber ausente');
-  recvTab.click();
-  assert($('#sync-recv-panel').hidden === false && $('#sync-send-panel').hidden === true, 'troca de modo falhou');
-  if ($('#sync-support-hint')) {
-    assert($('#sync-gen-offer').disabled && $('#sync-recv-answer-btn').disabled, 'botões deveriam estar desabilitados sem WebRTC');
-    return 'aviso sem WebRTC exibido';
-  }
-  $('#sync-recv-offer').value = 'abc';
-  $('#sync-recv-answer-btn').click();
-  await new Promise((r) => setTimeout(r, 30));
-  assert(/não reconhecido|inválido/i.test($('#sync-recv-status').textContent), 'erro esperado: ' + $('#sync-recv-status').textContent);
-  return 'ok';
+  assert(head && /Sincronizar no Google Drive/.test(head.textContent), 'sheet: ' + (head && head.textContent));
+  assert(/pasta privada chamada Vida\+/.test($('.sheet-lead').textContent), 'explicação da pasta Vida+ ausente');
+  assert(/Client ID OAuth/.test($('#drive-sync-start').parentElement.textContent), 'aviso da configuração OAuth ausente');
+  assert($('#drive-sync-start').disabled, 'o botão precisa ficar bloqueado sem Client ID');
+  assert(doc.querySelectorAll('[data-sync-mode]').length === 0, 'controles antigos do P2P ainda aparecem');
+  return 'Drive explicado; login exige configuração OAuth';
 });
 
 let fail = 0;

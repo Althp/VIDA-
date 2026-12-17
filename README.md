@@ -2,7 +2,7 @@
 
 Site (PWA): **https://althp.github.io/VIDA-/** — repo: `Althp/VIDA-` (público).
 
-App completo em HTML/CSS/JS (mobile-first, em português) empacotado para iOS com Capacitor. Os dados ficam salvos apenas no aparelho (`localStorage`), com backup/exportação em JSON.
+App completo em HTML/CSS/JS (mobile-first, em português) empacotado para iOS com Capacitor. Os dados ficam no aparelho (`localStorage`) e podem ser sincronizados opcionalmente com uma pasta privada do Google Drive.
 
 ## Funcionalidades
 
@@ -23,7 +23,7 @@ App completo em HTML/CSS/JS (mobile-first, em português) empacotado para iOS co
   - `conta fixa de 1200 de aluguel todo dia 5`
   - `quanto gastei este mês?`, `quanto gastei no mercado?`, `qual meu saldo?`, `o que tenho amanhã?`, `quanto falta para a meta viagem?`, `resumo do mês`, `minhas metas`, `minhas tarefas`, `quais minhas contas fixas?`
   - Toda ação de criação pode ser desfeita pelo botão **Desfazer** na própria mensagem.
-- **Ajustes**: nome, tema (claro/escuro/automático), notificações, vibração (haptics), categorias personalizadas, dados de exemplo, exportar/importar backup, **transferir dados (P2P)** com pareamento por QR ou código copiado e apagar tudo.
+- **Ajustes**: nome, tema (claro/escuro/automático), notificações, vibração (haptics), categorias personalizadas, dados de exemplo, exportar/importar backup, **sincronizar no Google Drive** e apagar tudo.
 
 ## Estrutura
 
@@ -40,7 +40,8 @@ www/                 app web (arquivos carregados pelo Capacitor e pelo GitHub P
   js/tasks.js        tarefas
   js/home.js         tela inicial
   js/assistant.js    processamento de linguagem natural do assessor
-  js/sync.js         transferência direta entre aparelhos (WebRTC P2P, sem servidor)
+  js/sync.js         sincronização manual no Google Drive
+  js/drive-config.js Client ID OAuth público (configuração do app)
   js/main.js         estado global, navegação, FAB, lembretes e atualização da PWA
   icons/             ícones gerados
 assets/              ícones e splash para o Capacitor
@@ -75,8 +76,8 @@ npm test
 
 Executa duas suítes:
 
-- `tools/smoke-test.mjs` (39 testes) — carrega todos os módulos em um contexto `vm` com `localStorage` simulado e valida lançamentos, parcelamento, eventos, tarefas, metas, orçamento, contas fixas, perguntas, CSV (app e `export-csv.mjs`), desfazer, consistência de versão (app × `package.json` × `sw.js`), backup automático pré-migração, JSON corrompido, restauração, lembrete de backup e transferência P2P (com WebRTC simulado entre dois contextos, incluindo mesclagem bilateral, conflito e exclusão).
-- `tools/ui-test.mjs` (12 testes) — monta o `index.html` no jsdom e simula o uso real: onboarding, navegação nas abas, FAB, formulário de lançamento parcelado, transações, CSV, edição/exclusão, tarefa rápida, chat do assessor com desfazer, agenda, atalhos do início, Ajustes (versão, backup automático e procurar atualização) e sheet de transferência P2P.
+- `tools/smoke-test.mjs` (39 testes) — carrega os módulos em `vm` e valida lançamentos, CSV, backups, versão, mesclagem Drive simulada entre dois aparelhos, conflitos e exclusões.
+- `tools/ui-test.mjs` (12 testes) — monta o app no jsdom e simula a navegação, lançamentos, agenda, backup e o painel de sincronização do Drive.
 
 Individualmente: `npm run test:smoke` e `npm run test:ui`. O GitHub Actions roda `npm test` em Pull Requests (`.github/workflows/ci.yml`) e antes de cada deploy no Pages (`.github/workflows/pages.yml`).
 
@@ -97,7 +98,7 @@ Observações:
 
 ### Atualização, backup e rollback
 
-- **Nova versão**: `npm run bump -- minor` (ou `patch`, `major` ou `1.3.0`) atualiza `package.json`, `package-lock.json`, `APP_VERSION` em `www/js/core.js` e `CACHE` em `www/sw.js` (`vidaplus-<versão>`). Use `--dry-run` para só simular. O `npm test` falha se ficarem diferentes.
+- **Nova versão**: `npm run bump -- minor` (ou `patch`, `major` ou `1.5.0`) atualiza `package.json`, `package-lock.json`, `APP_VERSION` em `www/js/core.js` e `CACHE` em `www/sw.js` (`vidaplus-<versão>`). Use `--dry-run` para só simular. O `npm test` falha se ficarem diferentes.
 - Quando o celular detectar o novo service worker, aparece o toast **Nova versão disponível** com o botão **Recarregar** (os dados não são afetados). Em **Ajustes → Procurar atualização** dá para forçar a checagem; a versão atual aparece no rodapé de Ajustes.
 - **Backup automático**: antes de qualquer migração de schema ou importação, o app guarda o JSON anterior em `vidaplus.autobackup`, restaurável em **Ajustes → Restaurar backup automático**.
 - **Lembrete de backup**: a Home mostra um aviso se você nunca exportou ou se passou de 7 dias desde o último backup; Ajustes mostra a data do último backup.
@@ -105,20 +106,17 @@ Observações:
 - **Rollback**: `git revert <commit>` + push na `main` (o Pages republica automaticamente o commit anterior).
 - Fluxo **PC ↔ celular**: exporte no celular → importe em `http://localhost:3000` (`npm run preview`) → edite no PC → exporte → importe no celular. Origens diferentes (`localhost`, `SEU_USUARIO.github.io`) têm dados separados.
 
-## Sincronizar entre aparelhos (P2P, sem servidor)
+## Sincronizar com Google Drive
 
-O PC e o celular podem mesclar os dados em uma única sessão WebRTC direta pela rede local. Cada aparelho envia seu estado e recebe o estado do outro; alterações são mescladas por registro, a versão com carimbo mais recente prevalece e exclusões são propagadas. Antes de aplicar a mesclagem, cada aparelho guarda seu estado atual em `vidaplus.autobackup`.
+Depois de configurar o Client ID OAuth do app, abra **Ajustes → Sincronizar no Google Drive** e toque em **Entrar no Google e sincronizar** nos aparelhos. Use a mesma conta Google em todos. Na primeira conexão, o Vida+ cria a pasta **Vida+** no Drive; cada aparelho mantém seu próprio arquivo JSON nessa pasta. Ao sincronizar, os arquivos são mesclados por registro, conflitos usam carimbos de edição, exclusões são propagadas e um backup local é salvo antes da aplicação.
 
-1. Mantenha o Vida+ aberto nos dois aparelhos, na mesma rede Wi-Fi e atualizado para a mesma versão.
-2. Em um aparelho, abra **Ajustes → Transferir dados (P2P) → Começar neste aparelho → Conectar aparelhos** e mostre o QR de conexão.
-3. No outro aparelho, abra **Escanear conexão**, leia o primeiro QR e toque em **Conectar e mostrar resposta**.
-4. Leia o QR de resposta no primeiro aparelho. A conexão então sincroniza as alterações dos dois lados; não é necessário encerrar para o outro aparelho enviar.
+A sincronização é iniciada manualmente e precisa de internet. O login usa o escopo `drive.file`, que limita o acesso aos arquivos criados pelo Vida+; o token de acesso fica apenas em memória e não é salvo no armazenamento do app. Os dados continuam também no aparelho. A API do Drive mantém histórico de revisões do arquivo.
 
-O pareamento ainda usa dois QR codes porque a conexão direta precisa trocar uma oferta e uma resposta. Depois dessa etapa, os dados seguem nos dois sentidos pela mesma conexão. Se a câmera não funcionar, copie e cole os códigos manualmente. O WebRTC usa `iceServers: []`: não há servidor de sinalização, STUN/TURN ou backend recebendo os dados.
+### Configuração única do Google
 
-**Dados antigos e relógio:** registros sem carimbo de edição não têm como provar qual cópia foi alterada por último. Se os dois aparelhos tiverem versões diferentes do mesmo registro antes da primeira sincronização, o app aplica um desempate determinístico; confira esses registros na primeira mesclagem. Depois que os carimbos passam a existir, vence o horário de edição mais recente segundo o relógio do aparelho; mantenha data e hora corretas nos dois. Apagar um registro cria uma marca de exclusão sincronizada, evitando que uma cópia antiga o restaure.
+O proprietário do app precisa criar um OAuth Client ID do tipo **Web**, ativar a Google Drive API e adicionar `https://althp.github.io` como origem autorizada. Em `www/js/drive-config.js`, preencher `clientId` com o identificador público fornecido pelo Google. Não adicionar client secret ao repositório. Para preview local, autorizar também `http://localhost:3000`. Após configurar, publicar a versão e entrar na conta Google em cada aparelho.
 
-A câmera exige permissão do navegador e conexão HTTPS. A conexão P2P depende de os aparelhos conseguirem se alcançar na mesma LAN; algumas redes Wi-Fi isolam os dispositivos. O app precisa permanecer aberto durante a sincronização, e não há sincronização em segundo plano no iOS.
+Até preencher o Client ID, o botão de sincronização fica desativado. A integração usa Google Identity Services no navegador, sem servidor próprio. Não compartilhe a pasta Vida+ com outras pessoas.
 
 ## Gerar ícones e splash
 

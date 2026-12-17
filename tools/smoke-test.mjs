@@ -385,123 +385,67 @@ check('lembrete de backup (backupStale)', () => {
   return 'ok';
 });
 
-function makeFakeWebRTCNetwork() {
+function makeFakeDrive() {
+  const files = new Map();
   let seq = 0;
-  const offers = new Map();
-  const answers = new Map();
-
-  class FakeEventSource {
-    constructor() { this._listeners = new Map(); }
-    addEventListener(type, fn) {
-      if (!this._listeners.has(type)) this._listeners.set(type, []);
-      this._listeners.get(type).push(fn);
-    }
-    removeEventListener(type, fn) {
-      const list = this._listeners.get(type);
-      if (!list) return;
-      const i = list.indexOf(fn);
-      if (i >= 0) list.splice(i, 1);
-    }
-    _emit(type, ev) {
-      const list = (this._listeners.get(type) || []).slice();
-      for (const fn of list) {
-        try { fn(ev); } catch (e) { console.error('fake webrtc:', e); }
+  const response = (payload, status = 200, raw = false) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: (name) => name.toLowerCase() === 'content-type' ? 'application/json' : '' },
+    json: async () => payload,
+    text: async () => raw ? String(payload) : JSON.stringify(payload),
+  });
+  return {
+    files,
+    fetch: async (input, options = {}) => {
+      const url = new URL(input);
+      const method = options.method || 'GET';
+      if (url.pathname.endsWith('/files') && method === 'GET') {
+        const q = url.searchParams.get('q') || '';
+        const result = Array.from(files.values()).filter((file) => {
+          if (file.trashed) return false;
+          if (q.includes("mimeType = 'application/vnd.google-apps.folder'")) return file.mimeType === 'application/vnd.google-apps.folder' && file.name === 'Vida+';
+          const parent = /'([^']+)' in parents/.exec(q)?.[1];
+          if (parent && !(file.parents || []).includes(parent)) return false;
+          return file.name.startsWith('vida-plus-device-');
+        }).map(({ id, name, mimeType, modifiedTime }) => ({ id, name, mimeType, modifiedTime }));
+        return response({ files: result });
       }
-    }
-  }
-
-  class FakeDataChannel extends FakeEventSource {
-    constructor(label) {
-      super();
-      this.label = label;
-      this.readyState = 'connecting';
-      this.bufferedAmount = 0;
-      this.peer = null;
-    }
-    send(data) {
-      if (this.readyState !== 'open') throw new Error('channel not open');
-      const target = this.peer;
-      setTimeout(() => {
-        if (target && target.readyState === 'open') target._emit('message', { data });
-      }, 0);
-    }
-    close() {
-      if (this.readyState === 'closed') return;
-      this.readyState = 'closed';
-    }
-  }
-
-  class FakeRTCPeerConnection extends FakeEventSource {
-    constructor(config) {
-      super();
-      this.config = config;
-      this.iceGatheringState = 'new';
-      this.connectionState = 'new';
-      this.signalingState = 'stable';
-      this.localDescription = null;
-      this.remoteDescription = null;
-      this._offerId = null;
-      this._senderDc = null;
-    }
-    createDataChannel(label) {
-      this._senderDc = new FakeDataChannel(label);
-      return this._senderDc;
-    }
-    createOffer() {
-      const id = ++seq;
-      this._offerId = id;
-      offers.set(id, this);
-      return Promise.resolve({ type: 'offer', sdp: `v=0\r\no=fake-offer-${id}` });
-    }
-    createAnswer() {
-      const id = ++seq;
-      answers.set(id, { pc: this, offerPc: offers.get(this._offerId) });
-      return Promise.resolve({ type: 'answer', sdp: `v=0\r\no=fake-answer-${id}` });
-    }
-    setLocalDescription(desc) {
-      this.localDescription = { type: desc.type, sdp: desc.sdp };
-      this.iceGatheringState = 'complete';
-      this._emit('icegatheringstatechange', {});
-      return Promise.resolve();
-    }
-    setRemoteDescription(desc) {
-      this.remoteDescription = { type: desc.type, sdp: desc.sdp };
-      if (desc.type === 'offer') {
-        const m = /fake-offer-(\d+)/.exec(desc.sdp);
-        if (!m || !offers.has(Number(m[1]))) return Promise.reject(new Error('bad offer'));
-        this._offerId = Number(m[1]);
-      } else if (desc.type === 'answer') {
-        const m = /fake-answer-(\d+)/.exec(desc.sdp);
-        const rec = m ? answers.get(Number(m[1])) : null;
-        if (!rec) return Promise.reject(new Error('bad answer'));
-        const senderPc = this;
-        const receiverPc = rec.pc;
-        setTimeout(() => {
-          senderPc.connectionState = 'connected';
-          receiverPc.connectionState = 'connected';
-          const sendDc = senderPc._senderDc;
-          const recvDc = new FakeDataChannel(sendDc.label);
-          recvDc.peer = sendDc;
-          sendDc.peer = recvDc;
-          sendDc.readyState = 'open';
-          recvDc.readyState = 'open';
-          receiverPc._emit('datachannel', { channel: recvDc });
-          recvDc._emit('open', {});
-          sendDc._emit('open', {});
-        }, 0);
+      const fileMatch = /\/files\/([^/]+)$/.exec(url.pathname);
+      if (fileMatch && method === 'GET') {
+        const file = files.get(decodeURIComponent(fileMatch[1]));
+        if (!file) return response({ error: { message: 'File not found' } }, 404);
+        if (url.searchParams.has('alt')) return response(file.content, 200, true);
+        return response({ id: file.id, name: file.name, mimeType: file.mimeType });
       }
-      return Promise.resolve();
-    }
-    close() {
-      this.connectionState = 'closed';
-      this.signalingState = 'closed';
-    }
-  }
-
-  return { PC: FakeRTCPeerConnection };
+      if (url.pathname.endsWith('/files') && method === 'POST' && !url.searchParams.has('uploadType')) {
+        const data = JSON.parse(options.body);
+        const folder = { ...data, id: `drive-${++seq}`, modifiedTime: new Date().toISOString() };
+        files.set(folder.id, folder);
+        return response({ id: folder.id, name: folder.name, mimeType: folder.mimeType });
+      }
+      if (url.pathname.endsWith('/files') && method === 'POST' && url.searchParams.get('uploadType') === 'multipart') {
+        const boundary = /boundary=([^;]+)/.exec(options.headers['Content-Type'])[1];
+        const sections = options.body.split(`--${boundary}`).filter((part) => part.includes('Content-Type'));
+        const metadata = JSON.parse(sections[0].split('\r\n\r\n')[1].trim());
+        const content = sections[1].split('\r\n\r\n')[1].replace(/\r\n$/, '');
+        const file = { ...metadata, id: `drive-${++seq}`, content, modifiedTime: new Date().toISOString() };
+        files.set(file.id, file);
+        return response({ id: file.id, name: file.name });
+      }
+      if (fileMatch && method === 'PATCH') {
+        const file = files.get(decodeURIComponent(fileMatch[1]));
+        if (!file) return response({ error: { message: 'File not found' } }, 404);
+        file.content = options.body;
+        file.modifiedTime = new Date().toISOString();
+        return response({ id: file.id, name: file.name });
+      }
+      return response({ error: { message: `Unexpected mock Drive request: ${method} ${url}` } }, 500);
+    },
+  };
 }
 
-function makeSyncContext(FakePC) {
+function makeSyncContext(fetchImpl) {
   const store = {};
   const localStorage = {
     getItem: (k) => (k in store ? store[k] : null),
@@ -510,9 +454,9 @@ function makeSyncContext(FakePC) {
   };
   const sb = {
     console, Math, Date, JSON, Intl, Number, String, Array, Object, Map, Set, RegExp, Error,
-    Promise, parseInt, parseFloat, isFinite, isNaN, btoa, atob,
+    Promise, parseInt, parseFloat, isFinite, isNaN, URL, URLSearchParams,
     setTimeout, clearTimeout, setInterval: () => 0, clearInterval: () => {},
-    localStorage, RTCPeerConnection: FakePC,
+    localStorage, fetch: fetchImpl, VIDA_DRIVE_CONFIG: { clientId: 'test-client-id' },
   };
   const sctx = vm.createContext(sb);
   for (const f of ['core.js', 'finance.js', 'sync.js']) {
@@ -521,88 +465,43 @@ function makeSyncContext(FakePC) {
   return { store, run: (code) => vm.runInContext(code, sctx) };
 }
 
-async function waitFor(fn, timeout = 3000) {
-  const start = Date.now();
-  while (Date.now() - start < timeout) {
-    let ok = false;
-    try { ok = !!fn(); } catch (e) { ok = false; }
-    if (ok) return true;
-    await new Promise((r) => setTimeout(r, 10));
-  }
-  return false;
-}
+checkAsync('Google Drive combina backups de PC e celular e preserva o backup local', async () => {
+  const drive = makeFakeDrive();
+  const phone = makeSyncContext(drive.fetch);
+  const pc = makeSyncContext(drive.fetch);
+  phone.run(`db = defaultDB('Celular'); db.transactions.push({ id: 'tx-phone', amount: 100, type: 'expense', categoryId: 'cat-food', accountId: 'acc-bank', date: '2026-12-10' }); saveDB();`);
+  pc.run(`db = defaultDB('PC'); db.transactions.push({ id: 'tx-pc', amount: 200, type: 'income', categoryId: 'cat-salary', accountId: 'acc-bank', date: '2026-12-10' }); saveDB();`);
 
-checkAsync('P2P mescla alterações dos dois aparelhos na mesma conexão', async () => {
-  const net = makeFakeWebRTCNetwork();
-  const sender = makeSyncContext(net.PC);
-  const receiver = makeSyncContext(net.PC);
-
-  sender.run(`
-    db = defaultDB('Ana');
-    db.settings.onboarded = true;
-    db.transactions.push({ id: 'tx-phone', type: 'expense', amount: 4590, categoryId: 'cat-food', accountId: 'acc-bank', date: '2026-12-10', note: 'Mercado', createdAt: 1 });
-    db.tasks.push({ id: 'tk-phone', title: 'Pagar conta no celular', done: false });
-    saveDB();
-  `);
-  receiver.run(`
-    db = defaultDB('PC');
-    db.settings.onboarded = true;
-    db.transactions.push({ id: 'tx-pc', type: 'income', amount: 10000, categoryId: 'cat-salary', accountId: 'acc-bank', date: '2026-12-01', note: 'Freelance no PC', createdAt: 2 });
-    db.tasks.push({ id: 'tk-pc', title: 'Revisar no PC', done: false });
-    saveDB();
-  `);
-
-  let invalid = false;
-  try { sender.run("syncDecodeCode('VIDA-SYNC1:O:!!!!')"); } catch (e) { invalid = /inválido/i.test(e.message); }
-  assert(invalid, 'codec deveria rejeitar código inválido');
-
-  const offerCode = await sender.run(`(async () => {
-    const r = await syncCreateOffer();
-    return syncEncodeCode('offer', r.sdp);
-  })()`);
-  assert(/^VIDA-SYNC1:O:/.test(offerCode), 'código de oferta: ' + offerCode.slice(0, 30));
-
-  const answerCode = await receiver.run(`(async () => {
-    const r = await syncCreateAnswer(${JSON.stringify(offerCode)});
-    return syncEncodeCode('answer', r.sdp);
-  })()`);
-  assert(/^VIDA-SYNC1:A:/.test(answerCode), 'código de resposta: ' + answerCode.slice(0, 30));
-
-  await sender.run(`syncApplyAnswer(${JSON.stringify(answerCode)})`);
-  assert(await waitFor(() => sender.run('syncSession === null') && receiver.run('syncSession === null'), 3500), 'a sincronização bilateral não terminou');
-
-  for (const context of [sender, receiver]) {
-    assert(context.run("db.transactions.some(x => x.id === 'tx-phone') && db.transactions.some(x => x.id === 'tx-pc')"), 'os dois lançamentos não foram mesclados');
-    assert(context.run("db.tasks.some(x => x.id === 'tk-phone') && db.tasks.some(x => x.id === 'tk-pc')"), 'as duas tarefas não foram mescladas');
-  }
-  const senderBackup = JSON.parse(sender.store['vidaplus.autobackup']);
-  const receiverBackup = JSON.parse(receiver.store['vidaplus.autobackup']);
-  assert(senderBackup.transactions.some((x) => x.id === 'tx-phone'), 'backup local do celular não foi preservado');
-  assert(receiverBackup.transactions.some((x) => x.id === 'tx-pc'), 'backup local do PC não foi preservado');
-  for (const context of [sender, receiver]) {
-    const saved = JSON.parse(context.store['vidaplus.v2']);
-    assert(saved.transactions.length === 2 && saved.tasks.length === 2, 'mesclagem não foi persistida');
-  }
-  return 'PC e celular: 2 lançamentos e 2 tarefas em cada aparelho';
+  await phone.run("driveSyncWithToken('fake-token')");
+  assert(drive.files.size === 2, 'a pasta e o primeiro backup não foram criados');
+  await pc.run("driveSyncWithToken('fake-token')");
+  assert(pc.run("db.transactions.length === 2 && db.transactions.some(x => x.id === 'tx-phone') && db.transactions.some(x => x.id === 'tx-pc')"), 'o PC não mesclou o backup do celular');
+  const pcBackup = JSON.parse(pc.store['vidaplus.autobackup']);
+  assert(pcBackup.transactions.some((x) => x.id === 'tx-pc'), 'backup local anterior do PC não foi preservado');
+  await phone.run("driveSyncWithToken('fake-token')");
+  assert(phone.run("db.transactions.length === 2 && db.transactions.some(x => x.id === 'tx-phone') && db.transactions.some(x => x.id === 'tx-pc')"), 'o celular não recebeu o backup do PC');
+  const backups = Array.from(drive.files.values()).filter((file) => file.name.startsWith('vida-plus-device-'));
+  assert(backups.length === 2, 'deveria existir um arquivo por aparelho');
+  assert(backups.every((file) => JSON.parse(file.content).transactions.length === 2), 'os dois arquivos do Drive não convergiram');
+  return '2 aparelhos, 2 lançamentos em ambos e backup local preservado';
 });
 
-check('P2P: exclusão mais recente remove registro de cópia antiga', () => {
-  const context = makeSyncContext(undefined);
+check('mesclagem em nuvem: exclusão mais recente remove registro de cópia antiga', () => {
+  const context = makeSyncContext(async () => { throw new Error('fetch não deveria ser usado'); });
   context.run(`
     db = defaultDB('Celular');
     db.transactions.push({ id: 'tx-delete', type: 'expense', amount: 500, categoryId: 'cat-food', accountId: 'acc-bank', date: '2026-12-10', createdAt: 1 });
     saveDB();
-    const staleCopy = JSON.parse(JSON.stringify(db));
+    globalThis.staleCopy = JSON.parse(JSON.stringify(db));
     db.transactions = db.transactions.filter((x) => x.id !== 'tx-delete');
     saveDB();
-    globalThis.staleCopy = staleCopy;
   `);
   assert(context.run("syncMergeDatabases(db, staleCopy).transactions.every(x => x.id !== 'tx-delete')"), 'registro apagado reapareceu ao mesclar cópia antiga');
-  return 'tombstone de exclusão prevalece sobre registro antigo';
+  return 'marca de exclusão prevalece sobre o snapshot antigo';
 });
 
-check('P2P: edição mais recente vence no conflito do mesmo registro', () => {
-  const context = makeSyncContext(undefined);
+check('mesclagem em nuvem: edição mais recente vence no conflito do mesmo registro', () => {
+  const context = makeSyncContext(async () => { throw new Error('fetch não deveria ser usado'); });
   const winner = context.run(`(() => {
     const left = defaultDB('A');
     const right = defaultDB('B');
