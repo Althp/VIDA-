@@ -321,7 +321,8 @@ await check('Google Drive: sheet informa destino e bloqueia até OAuth estar con
   $('.tab[data-tab="finance"]').click();
   $('[data-fin-act="settings"]').click();
   const syncBtn = $('[data-data="sync"]');
-  assert(syncBtn && /Google Drive/.test(syncBtn.textContent), 'botão de sincronização no Drive ausente');
+  assert(syncBtn && /Sincronizar agora/.test(syncBtn.textContent), 'botão Sincronizar agora ausente');
+  assert(/Ainda não sincronizado neste aparelho/.test($('#set-sync-last').textContent), 'horário inicial da sincronização ausente');
   syncBtn.click();
   const head = $('.sheet-head h2');
   assert(head && /Sincronizar no Google Drive/.test(head.textContent), 'sheet: ' + (head && head.textContent));
