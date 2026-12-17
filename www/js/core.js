@@ -4,7 +4,7 @@
    Vida+ — núcleo: utilitários, armazenamento, cálculos, UI base
    ============================================================ */
 
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 const STORAGE_KEY = 'vidaplus.v2';
 const DB_VERSION = 2;
 const AUTOBACKUP_KEY = 'vidaplus.autobackup';
@@ -254,12 +254,112 @@ function backupStale() {
   if (!last) return 'never';
   return dayDiff(todayISO(), last) > 7 ? 'old' : '';
 }
+const SYNC_COLLECTIONS = ['accounts', 'categories', 'transactions', 'events', 'tasks', 'goals', 'rules', 'chat'];
+let SYNC_APPLYING_REMOTE = false;
+
+function syncMeta(dbValue) {
+  dbValue.meta = dbValue.meta && typeof dbValue.meta === 'object' ? dbValue.meta : {};
+  const state = dbValue.meta.sync && typeof dbValue.meta.sync === 'object' ? dbValue.meta.sync : {};
+  state.device = state.device || uid();
+  state.clock = Math.max(0, Number(state.clock) || 0);
+  state.settings = state.settings && typeof state.settings === 'object' ? state.settings : { at: 0, device: '' };
+  state.tombstones = state.tombstones && typeof state.tombstones === 'object' ? state.tombstones : {};
+  for (const key of SYNC_COLLECTIONS) {
+    state.tombstones[key] = state.tombstones[key] && typeof state.tombstones[key] === 'object' ? state.tombstones[key] : {};
+  }
+  dbValue.meta.sync = state;
+  return state;
+}
+
+function syncRecordData(record) {
+  const copy = { ...record };
+  delete copy._sync;
+  return JSON.stringify(copy);
+}
+
+function syncStampLocalChanges(next, previous) {
+  const state = syncMeta(next);
+  const tick = () => { state.clock = Math.max(Date.now(), state.clock + 1); return { at: state.clock, device: state.device }; };
+  for (const key of SYNC_COLLECTIONS) {
+    const before = new Map((Array.isArray(previous && previous[key]) ? previous[key] : []).filter((x) => x && x.id != null).map((x) => [String(x.id), x]));
+    const current = new Map((Array.isArray(next[key]) ? next[key] : []).filter((x) => x && x.id != null).map((x) => [String(x.id), x]));
+    for (const [id, item] of current) {
+      const old = before.get(id);
+      if (!old || syncRecordData(old) !== syncRecordData(item)) item._sync = tick();
+      if (item._sync && state.tombstones[key][id]) delete state.tombstones[key][id];
+    }
+    for (const [id] of before) {
+      if (!current.has(id)) state.tombstones[key][id] = tick();
+    }
+  }
+  if (previous && JSON.stringify(previous.settings || {}) !== JSON.stringify(next.settings || {})) state.settings = tick();
+}
+
+function syncCompareStamp(a, b, leftData = '', rightData = '') {
+  const sa = a && typeof a === 'object' ? a : {};
+  const sb = b && typeof b === 'object' ? b : {};
+  const ta = Number(sa.at) || 0;
+  const tb = Number(sb.at) || 0;
+  if (ta !== tb) return ta > tb ? 1 : -1;
+  const da = String(sa.device || '');
+  const db = String(sb.device || '');
+  if (da !== db) return da > db ? 1 : -1;
+  return String(leftData) === String(rightData) ? 0 : String(leftData) > String(rightData) ? 1 : -1;
+}
+
+function syncMergeDatabases(local, remote) {
+  const left = normalizeDB(local);
+  const right = normalizeDB(remote);
+  const leftState = syncMeta(left);
+  const rightState = syncMeta(right);
+  const merged = { ...left, settings: { ...left.settings } };
+  const state = {
+    device: leftState.device,
+    clock: Math.max(leftState.clock, rightState.clock),
+    settings: syncCompareStamp(leftState.settings, rightState.settings, JSON.stringify(left.settings), JSON.stringify(right.settings)) >= 0 ? leftState.settings : rightState.settings,
+    tombstones: {},
+  };
+  merged.settings = syncCompareStamp(leftState.settings, rightState.settings, JSON.stringify(left.settings), JSON.stringify(right.settings)) >= 0
+    ? { ...left.settings } : { ...right.settings };
+  merged.settings.onboarded = true;
+  for (const key of SYNC_COLLECTIONS) {
+    const tombstones = { ...leftState.tombstones[key] };
+    for (const [id, stamp] of Object.entries(rightState.tombstones[key])) {
+      if (!tombstones[id] || syncCompareStamp(stamp, tombstones[id]) > 0) tombstones[id] = stamp;
+    }
+    const records = new Map();
+    for (const item of [...left[key], ...right[key]]) {
+      if (!item || item.id == null) continue;
+      const id = String(item.id);
+      const old = records.get(id);
+      const stamp = item._sync || { at: Number(item.createdAt || item.ts) || 0, device: '' };
+      if (!old || syncCompareStamp(stamp, old.stamp, syncRecordData(item), syncRecordData(old.item)) > 0) records.set(id, { item: { ...item }, stamp });
+    }
+    merged[key] = [];
+    for (const [id, record] of records) {
+      const deleted = tombstones[id];
+      if (!deleted || syncCompareStamp(record.stamp, deleted, syncRecordData(record.item), '') > 0) merged[key].push(record.item);
+    }
+    state.tombstones[key] = tombstones;
+  }
+  merged.meta = { ...left.meta, lastBriefing: left.meta.lastBriefing || right.meta.lastBriefing || '', sync: state };
+  return merged;
+}
+
 function saveDB() {
   try {
-    if (typeof localStorage !== 'undefined') localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+    if (typeof localStorage !== 'undefined') {
+      let previous = null;
+      try { previous = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); } catch (e) { previous = null; }
+      if (!SYNC_APPLYING_REMOTE) syncStampLocalChanges(db, previous);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+      return true;
+    }
   } catch (e) {
     try { toast('Não foi possível salvar os dados'); } catch (e2) { /* ignora */ }
+    return false;
   }
+  return false;
 }
 
 let db = loadDB();
@@ -1193,3 +1293,4 @@ function maybeOnboarding() {
     },
   });
 }
+

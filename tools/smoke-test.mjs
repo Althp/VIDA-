@@ -532,7 +532,7 @@ async function waitFor(fn, timeout = 3000) {
   return false;
 }
 
-checkAsync('transferência P2P envia e importa dados entre navegadores', async () => {
+checkAsync('P2P mescla alterações dos dois aparelhos na mesma conexão', async () => {
   const net = makeFakeWebRTCNetwork();
   const sender = makeSyncContext(net.PC);
   const receiver = makeSyncContext(net.PC);
@@ -540,14 +540,15 @@ checkAsync('transferência P2P envia e importa dados entre navegadores', async (
   sender.run(`
     db = defaultDB('Ana');
     db.settings.onboarded = true;
-    db.transactions.push({ id: 'tx-1', type: 'expense', amount: 4590, categoryId: 'cat-food', accountId: 'acc-bank', date: '2026-12-10', note: 'Mercado', createdAt: 1 });
-    db.tasks.push({ id: 'tk-1', title: 'Pagar conta', done: false });
+    db.transactions.push({ id: 'tx-phone', type: 'expense', amount: 4590, categoryId: 'cat-food', accountId: 'acc-bank', date: '2026-12-10', note: 'Mercado', createdAt: 1 });
+    db.tasks.push({ id: 'tk-phone', title: 'Pagar conta no celular', done: false });
     saveDB();
   `);
   receiver.run(`
     db = defaultDB('PC');
     db.settings.onboarded = true;
-    db.transactions.push({ id: 'old', type: 'income', amount: 100, categoryId: 'cat-salary', accountId: 'acc-bank', date: '2026-12-01', note: 'Antigo', createdAt: 2 });
+    db.transactions.push({ id: 'tx-pc', type: 'income', amount: 10000, categoryId: 'cat-salary', accountId: 'acc-bank', date: '2026-12-01', note: 'Freelance no PC', createdAt: 2 });
+    db.tasks.push({ id: 'tk-pc', title: 'Revisar no PC', done: false });
     saveDB();
   `);
 
@@ -568,39 +569,49 @@ checkAsync('transferência P2P envia e importa dados entre navegadores', async (
   assert(/^VIDA-SYNC1:A:/.test(answerCode), 'código de resposta: ' + answerCode.slice(0, 30));
 
   await sender.run(`syncApplyAnswer(${JSON.stringify(answerCode)})`);
-  assert(await waitFor(() => receiver.run('!!(syncSession && syncSession.meta)')), 'destinatário não recebeu metadados');
-  assert(receiver.run('syncSession.meta.summary.transactions') === 1, 'resumo de lançamentos: ' + receiver.run('JSON.stringify(syncSession.meta.summary)'));
-  assert(receiver.run('syncSession.meta.sender') === 'Ana', 'remetente: ' + receiver.run('syncSession.meta.sender'));
+  assert(await waitFor(() => sender.run('syncSession === null') && receiver.run('syncSession === null'), 3500), 'a sincronização bilateral não terminou');
 
-  assert(receiver.run('syncAcceptTransfer()') === true, 'aceitar falhou');
-  assert(await waitFor(() => receiver.run("db.settings.name === 'Ana' && db.transactions.length === 1 && db.transactions[0].id === 'tx-1'")), 'dados não importados: ' + receiver.run('JSON.stringify(db.transactions)'));
-  assert(receiver.run("db.tasks.length === 1 && db.tasks[0].title === 'Pagar conta'"), 'tarefas não importadas');
-
-  const backup = JSON.parse(receiver.store['vidaplus.autobackup']);
-  assert(backup.transactions.length === 1 && backup.transactions[0].id === 'old' && backup.settings.name === 'PC', 'backup automático do destinatário: ' + JSON.stringify(backup.transactions));
-  const saved = JSON.parse(receiver.store['vidaplus.v2']);
-  assert(saved.transactions.length === 1 && saved.transactions[0].id === 'tx-1', 'não persistiu no localStorage');
-
-  assert(await waitFor(() => sender.run('syncSession === null')), 'remetente não recebeu confirmação');
-  assert(await waitFor(() => receiver.run('syncSession === null'), 2500), 'sessão do destinatário não encerrou');
-  return 'Ana -> PC: 1 lançamento, 1 tarefa';
+  for (const context of [sender, receiver]) {
+    assert(context.run("db.transactions.some(x => x.id === 'tx-phone') && db.transactions.some(x => x.id === 'tx-pc')"), 'os dois lançamentos não foram mesclados');
+    assert(context.run("db.tasks.some(x => x.id === 'tk-phone') && db.tasks.some(x => x.id === 'tk-pc')"), 'as duas tarefas não foram mescladas');
+  }
+  const senderBackup = JSON.parse(sender.store['vidaplus.autobackup']);
+  const receiverBackup = JSON.parse(receiver.store['vidaplus.autobackup']);
+  assert(senderBackup.transactions.some((x) => x.id === 'tx-phone'), 'backup local do celular não foi preservado');
+  assert(receiverBackup.transactions.some((x) => x.id === 'tx-pc'), 'backup local do PC não foi preservado');
+  for (const context of [sender, receiver]) {
+    const saved = JSON.parse(context.store['vidaplus.v2']);
+    assert(saved.transactions.length === 2 && saved.tasks.length === 2, 'mesclagem não foi persistida');
+  }
+  return 'PC e celular: 2 lançamentos e 2 tarefas em cada aparelho';
 });
 
-checkAsync('transferência P2P: recusar mantém os dados do destinatário', async () => {
-  const net = makeFakeWebRTCNetwork();
-  const sender = makeSyncContext(net.PC);
-  const receiver = makeSyncContext(net.PC);
-  sender.run("db = defaultDB('Ana'); db.transactions.push({ id: 'tx-1', type: 'expense', amount: 100, categoryId: 'cat-food', accountId: 'acc-bank', date: '2026-12-10', note: 'X', createdAt: 1 });");
-  receiver.run("db = defaultDB('PC'); db.transactions.push({ id: 'own', type: 'income', amount: 200, categoryId: 'cat-salary', accountId: 'acc-bank', date: '2026-12-01', note: 'Meu', createdAt: 2 }); saveDB();");
-  const offerCode = await sender.run(`(async () => { const r = await syncCreateOffer(); return syncEncodeCode('offer', r.sdp); })()`);
-  const answerCode = await receiver.run(`(async () => { const r = await syncCreateAnswer(${JSON.stringify(offerCode)}); return syncEncodeCode('answer', r.sdp); })()`);
-  await sender.run(`syncApplyAnswer(${JSON.stringify(answerCode)})`);
-  assert(await waitFor(() => receiver.run('!!(syncSession && syncSession.meta)')), 'sem metadados para recusar');
-  assert(receiver.run('syncRejectTransfer()') === true, 'recusar falhou');
-  assert(await waitFor(() => sender.run('syncSession === null')), 'remetente não soube da recusa');
-  assert(receiver.run("db.transactions.length === 1 && db.transactions[0].id === 'own'"), 'dados do destinatário mudaram após recusa');
-  receiver.run('syncDispose()');
-  return 'recusado sem alterar dados';
+check('P2P: exclusão mais recente remove registro de cópia antiga', () => {
+  const context = makeSyncContext(undefined);
+  context.run(`
+    db = defaultDB('Celular');
+    db.transactions.push({ id: 'tx-delete', type: 'expense', amount: 500, categoryId: 'cat-food', accountId: 'acc-bank', date: '2026-12-10', createdAt: 1 });
+    saveDB();
+    const staleCopy = JSON.parse(JSON.stringify(db));
+    db.transactions = db.transactions.filter((x) => x.id !== 'tx-delete');
+    saveDB();
+    globalThis.staleCopy = staleCopy;
+  `);
+  assert(context.run("syncMergeDatabases(db, staleCopy).transactions.every(x => x.id !== 'tx-delete')"), 'registro apagado reapareceu ao mesclar cópia antiga');
+  return 'tombstone de exclusão prevalece sobre registro antigo';
+});
+
+check('P2P: edição mais recente vence no conflito do mesmo registro', () => {
+  const context = makeSyncContext(undefined);
+  const winner = context.run(`(() => {
+    const left = defaultDB('A');
+    const right = defaultDB('B');
+    left.transactions = [{ id: 'same', amount: 100, _sync: { at: 100, device: 'phone' } }];
+    right.transactions = [{ id: 'same', amount: 200, _sync: { at: 200, device: 'pc' } }];
+    return syncMergeDatabases(left, right).transactions[0].amount;
+  })()`);
+  assert(winner === 200, 'a edição mais nova não prevaleceu: ' + winner);
+  return 'timestamp 200 prevalece sobre 100';
 });
 
 await Promise.all(pending);

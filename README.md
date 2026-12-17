@@ -75,7 +75,7 @@ npm test
 
 Executa duas suítes:
 
-- `tools/smoke-test.mjs` (38 testes) — carrega todos os módulos em um contexto `vm` com `localStorage` simulado e valida lançamentos, parcelamento, eventos, tarefas, metas, orçamento, contas fixas, perguntas, CSV (app e `export-csv.mjs`), desfazer, consistência de versão (app × `package.json` × `sw.js`), backup automático pré-migração, JSON corrompido, restauração, lembrete de backup e transferência P2P (com WebRTC simulado entre dois contextos).
+- `tools/smoke-test.mjs` (39 testes) — carrega todos os módulos em um contexto `vm` com `localStorage` simulado e valida lançamentos, parcelamento, eventos, tarefas, metas, orçamento, contas fixas, perguntas, CSV (app e `export-csv.mjs`), desfazer, consistência de versão (app × `package.json` × `sw.js`), backup automático pré-migração, JSON corrompido, restauração, lembrete de backup e transferência P2P (com WebRTC simulado entre dois contextos, incluindo mesclagem bilateral, conflito e exclusão).
 - `tools/ui-test.mjs` (12 testes) — monta o `index.html` no jsdom e simula o uso real: onboarding, navegação nas abas, FAB, formulário de lançamento parcelado, transações, CSV, edição/exclusão, tarefa rápida, chat do assessor com desfazer, agenda, atalhos do início, Ajustes (versão, backup automático e procurar atualização) e sheet de transferência P2P.
 
 Individualmente: `npm run test:smoke` e `npm run test:ui`. O GitHub Actions roda `npm test` em Pull Requests (`.github/workflows/ci.yml`) e antes de cada deploy no Pages (`.github/workflows/pages.yml`).
@@ -105,16 +105,20 @@ Observações:
 - **Rollback**: `git revert <commit>` + push na `main` (o Pages republica automaticamente o commit anterior).
 - Fluxo **PC ↔ celular**: exporte no celular → importe em `http://localhost:3000` (`npm run preview`) → edite no PC → exporte → importe no celular. Origens diferentes (`localhost`, `SEU_USUARIO.github.io`) têm dados separados.
 
-## Transferir entre aparelhos (P2P, sem servidor)
+## Sincronizar entre aparelhos (P2P, sem servidor)
 
-Os dados podem ir de um navegador para outro diretamente pela rede local (WebRTC DataChannel, sem STUN/TURN, sem nuvem e sem backend). Nenhum dado ou código de pareamento passa por servidor externo.
+O PC e o celular podem mesclar os dados em uma única sessão WebRTC direta pela rede local. Cada aparelho envia seu estado e recebe o estado do outro; alterações são mescladas por registro, a versão com carimbo mais recente prevalece e exclusões são propagadas. Antes de aplicar a mesclagem, cada aparelho guarda seu estado atual em `vidaplus.autobackup`.
 
-1. No aparelho **que envia**: **Ajustes → Transferir dados (P2P) → Enviar daqui → Gerar código de envio**. Mostre o QR ou copie o código.
-2. No aparelho **que recebe**: abra **Receber aqui** e leia o QR pela câmera ou cole o código. Toque em **Gerar código de resposta**.
-3. Mostre o QR de resposta para o aparelho que envia, ou copie o código. No aparelho que envia, leia o QR ou cole o texto e toque em **Conectar e enviar**.
-4. No aparelho que recebe, confira o resumo e toque em **Aceitar e importar**. Os dados atuais do destinatário são guardados em `vidaplus.autobackup` antes de serem substituídos.
+1. Mantenha o Vida+ aberto nos dois aparelhos, na mesma rede Wi-Fi e atualizado para a mesma versão.
+2. Em um aparelho, abra **Ajustes → Transferir dados (P2P) → Começar neste aparelho → Conectar aparelhos** e mostre o QR de conexão.
+3. No outro aparelho, abra **Escanear conexão**, leia o primeiro QR e toque em **Conectar e mostrar resposta**.
+4. Leia o QR de resposta no primeiro aparelho. A conexão então sincroniza as alterações dos dois lados; não é necessário encerrar para o outro aparelho enviar.
 
-A câmera exige permissão do navegador e conexão HTTPS. Se a leitura não funcionar, use os botões de copiar e cole o código. O uso do QR não envia dados para um servidor.
+O pareamento ainda usa dois QR codes porque a conexão direta precisa trocar uma oferta e uma resposta. Depois dessa etapa, os dados seguem nos dois sentidos pela mesma conexão. Se a câmera não funcionar, copie e cole os códigos manualmente. O WebRTC usa `iceServers: []`: não há servidor de sinalização, STUN/TURN ou backend recebendo os dados.
+
+**Dados antigos e relógio:** registros sem carimbo de edição não têm como provar qual cópia foi alterada por último. Se os dois aparelhos tiverem versões diferentes do mesmo registro antes da primeira sincronização, o app aplica um desempate determinístico; confira esses registros na primeira mesclagem. Depois que os carimbos passam a existir, vence o horário de edição mais recente segundo o relógio do aparelho; mantenha data e hora corretas nos dois. Apagar um registro cria uma marca de exclusão sincronizada, evitando que uma cópia antiga o restaure.
+
+A câmera exige permissão do navegador e conexão HTTPS. A conexão P2P depende de os aparelhos conseguirem se alcançar na mesma LAN; algumas redes Wi-Fi isolam os dispositivos. O app precisa permanecer aberto durante a sincronização, e não há sincronização em segundo plano no iOS.
 
 ## Gerar ícones e splash
 
@@ -149,3 +153,4 @@ Observações:
 - Com Apple ID gratuito a assinatura expira em **7 dias** e precisa ser reassinada pelo Sideloadly (os dados permanecem no aparelho). Com conta Apple Developer paga (US$ 99/ano) o certificado dura 1 ano.
 - O app funciona offline; os dados ficam somente no dispositivo. Use **Ajustes → Exportar dados** para guardar um backup.
 - No sideload, o ícone e o nome **Vida+** são aplicados pelo Capacitor (`capacitor.config.json`).
+

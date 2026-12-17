@@ -118,13 +118,25 @@ function syncSummaryText(s) {
 
 function syncImportParsed(parsed) {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Array.isArray(parsed.transactions) || !Array.isArray(parsed.categories)) return false;
-  try { localStorage.setItem(AUTOBACKUP_KEY, JSON.stringify(db)); } catch (e) { /* ignora */ }
-  db = normalizeDB(parsed);
-  db.settings.onboarded = true;
-  saveDB();
-  applyTheme();
-  if (typeof refresh === 'function') refresh();
-  return true;
+  const previous = db;
+  try {
+    const backup = JSON.stringify(db);
+    localStorage.setItem(AUTOBACKUP_KEY, backup);
+    if (localStorage.getItem(AUTOBACKUP_KEY) !== backup) throw new Error('backup não foi confirmado');
+    const merged = syncMergeDatabases(db, parsed);
+    SYNC_APPLYING_REMOTE = true;
+    db = merged;
+    db.settings.onboarded = true;
+    if (!saveDB()) throw new Error('não foi possível salvar a mesclagem');
+    applyTheme();
+    if (typeof refresh === 'function') refresh();
+    return true;
+  } catch (e) {
+    db = previous;
+    return false;
+  } finally {
+    SYNC_APPLYING_REMOTE = false;
+  }
 }
 
 /* ---------- sessão WebRTC ---------- */
@@ -170,8 +182,10 @@ function syncNewPeer(role) {
     received: 0,
     expected: 0,
     outChunks: null,
-    accepted: false,
-    rejected: false,
+    exchangeStarted: false,
+    sentComplete: false,
+    receivedComplete: false,
+    remoteApplied: false,
     done: false,
     connectTimer: null,
   };
@@ -185,65 +199,66 @@ function syncNewPeer(role) {
   return s;
 }
 
-function syncWireSenderChannel(s) {
-  const dc = s.dc;
-  dc.addEventListener('open', () => {
-    if (syncSession !== s) return;
-    if (s.connectTimer) { clearTimeout(s.connectTimer); s.connectTimer = null; }
-    try { syncSendMeta(s); } catch (e) {
-      syncSetStatus('send', 'Falha ao iniciar o envio.');
-      syncDispose();
-    }
-  });
-  dc.addEventListener('message', (ev) => {
-    if (syncSession !== s) return;
-    let msg = null;
-    try { msg = JSON.parse(String(ev.data == null ? '' : ev.data)); } catch (e) { return; }
-    if (!msg || typeof msg !== 'object') return;
-    if (msg.t === 'accept' && !s.accepted) {
-      s.accepted = true;
-      syncStartSending(s);
-    } else if (msg.t === 'reject') {
-      s.rejected = true;
-      syncSetStatus('send', 'O outro aparelho recusou a transferência.');
-      toast('Transferência recusada');
-      syncDispose();
-    } else if (msg.t === 'done') {
-      s.done = true;
-      syncSetStatus('send', 'Dados recebidos pelo outro aparelho.');
-      toast('Dados enviados');
-      syncDispose();
-    } else if (msg.t === 'error') {
-      s.done = true;
-      syncSetStatus('send', 'O outro aparelho não conseguiu importar os dados.');
-      toast('O outro aparelho não conseguiu importar');
-      syncDispose();
-    }
-  });
-  dc.addEventListener('close', () => {
-    if (syncSession !== s) return;
-    if (!s.done && !s.rejected && s.accepted) {
-      syncSetStatus('send', 'Conexão encerrada antes da confirmação.');
-      syncDispose();
-    }
-  });
-}
-
 function syncSendMeta(s) {
   const text = exportDBText();
   const chunks = syncChunkText(text);
   const summary = syncSummary(db);
   s.outChunks = chunks;
-  s.expected = chunks.length;
-  s.received = 0;
   s.dc.send(JSON.stringify({
     t: 'meta',
+    v: 2,
     n: chunks.length,
     chars: text.length,
     sender: summary.sender,
     summary: { transactions: summary.transactions, events: summary.events, tasks: summary.tasks, goals: summary.goals, accounts: summary.accounts, categories: summary.categories },
   }));
-  syncSetStatus('send', 'Conectado. Aguardando confirmação do outro aparelho...');
+}
+
+function syncStartExchange(s) {
+  if (syncSession !== s || s.exchangeStarted || !s.dc || s.dc.readyState !== 'open') return;
+  s.exchangeStarted = true;
+  if (s.connectTimer) { clearTimeout(s.connectTimer); s.connectTimer = null; }
+  const which = s.role === 'receiver' ? 'recv' : 'send';
+  syncSetStatus(which, 'Conectado. Sincronizando os dois aparelhos...');
+  try {
+    syncSendMeta(s);
+    syncStartSending(s);
+  } catch (e) {
+    syncFail('Não foi possível iniciar a sincronização.');
+  }
+}
+
+function syncWireChannel(s) {
+  const dc = s.dc;
+  if (!dc) return;
+  dc.addEventListener('open', () => syncStartExchange(s));
+  dc.addEventListener('close', () => {
+    if (syncSession !== s || s.done) return;
+    syncFail('Conexão encerrada antes da sincronização terminar.');
+  });
+  dc.addEventListener('message', (ev) => {
+    if (syncSession !== s) return;
+    const data = String(ev.data == null ? '' : ev.data);
+    if (data.startsWith('C:')) {
+      if (!s.meta || s.receivedComplete) return;
+      s.chunks.push(data.slice(2));
+      s.received++;
+      if (s.received > s.expected) { syncFail('Recebemos dados incompletos ou duplicados.'); return; }
+      if (s.received % 10 === 0) {
+        const which = s.role === 'receiver' ? 'recv' : 'send';
+        syncSetStatus(which, `Sincronizando... ${Math.round((s.received / s.expected) * 100)}%`);
+      }
+      if (s.received === s.expected) syncFinishReceive(s);
+      return;
+    }
+    let msg = null;
+    try { msg = JSON.parse(data); } catch (e) { return; }
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.t === 'meta') syncOnMeta(s, msg);
+    else if (msg.t === 'done') { s.remoteApplied = true; syncMaybeComplete(s); }
+    else if (msg.t === 'error') syncFail('O outro aparelho não conseguiu aplicar a sincronização.');
+  });
+  if (dc.readyState === 'open') syncStartExchange(s);
 }
 
 function syncWaitDrain(dc) {
@@ -269,17 +284,19 @@ function syncWaitDrain(dc) {
 async function syncStartSending(s) {
   try {
     const chunks = s.outChunks || [];
-    syncSetStatus('send', 'Enviando dados...');
+    const which = s.role === 'receiver' ? 'recv' : 'send';
+    syncSetStatus(which, 'Enviando alterações...');
     for (let i = 0; i < chunks.length; i++) {
       if (syncSession !== s || !s.dc || s.dc.readyState !== 'open') throw new Error('Conexão encerrada');
       s.dc.send('C:' + chunks[i]);
-      if (i % 10 === 9) syncSetStatus('send', `Enviando dados... ${Math.round(((i + 1) / chunks.length) * 100)}%`);
+      if (i % 10 === 9) syncSetStatus(which, `Enviando alterações... ${Math.round(((i + 1) / chunks.length) * 100)}%`);
       if (typeof s.dc.bufferedAmount === 'number' && s.dc.bufferedAmount > SYNC_BUFFER_LIMIT) await syncWaitDrain(s.dc);
     }
-    syncSetStatus('send', 'Dados enviados. Aguardando confirmação de importação...');
+    s.sentComplete = true;
+    syncMaybeComplete(s);
   } catch (e) {
     if (syncSession === s) {
-      syncSetStatus('send', 'Falha ao enviar: ' + ((e && e.message) || 'erro'));
+      syncSetStatus(s.role === 'receiver' ? 'recv' : 'send', 'Falha ao enviar: ' + ((e && e.message) || 'erro'));
       syncDispose();
     }
   }
@@ -310,7 +327,7 @@ async function syncCreateOffer() {
   if (!syncSupported()) throw new Error('Este navegador não suporta transferência direta (WebRTC).');
   const s = syncNewPeer('sender');
   s.dc = s.pc.createDataChannel('vidaplus-sync', { ordered: true });
-  syncWireSenderChannel(s);
+  syncWireChannel(s);
   const offer = await s.pc.createOffer();
   await s.pc.setLocalDescription(offer);
   await syncWaitIce(s.pc);
@@ -341,7 +358,7 @@ async function syncCreateAnswer(offerCode) {
   s.pc.addEventListener('datachannel', (ev) => {
     if (syncSession !== s) return;
     s.dc = ev.channel;
-    syncWireReceiverChannel(s);
+    syncWireChannel(s);
   });
   await s.pc.setRemoteDescription({ type: 'offer', sdp });
   const answer = await s.pc.createAnswer();
@@ -351,42 +368,13 @@ async function syncCreateAnswer(offerCode) {
   return { sdp: s.pc.localDescription.sdp, session: s };
 }
 
-function syncWireReceiverChannel(s) {
-  const dc = s.dc;
-  if (!dc) return;
-  const connectedText = 'Conectado. Aguardando dados do outro aparelho...';
-  dc.addEventListener('open', () => {
-    if (syncSession !== s) return;
-    syncSetStatus('recv', connectedText);
-  });
-  dc.addEventListener('close', () => {
-    if (syncSession !== s) return;
-    if (s.done || s.rejected) return;
-    syncSetStatus('recv', 'Conexão encerrada antes de concluir.');
-    syncDispose();
-  });
-  dc.addEventListener('message', (ev) => {
-    if (syncSession !== s) return;
-    const data = String(ev.data == null ? '' : ev.data);
-    if (data.startsWith('C:')) {
-      if (!s.accepted || s.done) return;
-      s.chunks.push(data.slice(2));
-      s.received++;
-      if (s.received > s.expected) return;
-      if (s.received % 10 === 0) syncSetStatus('recv', `Recebendo dados... ${Math.round((s.received / s.expected) * 100)}%`);
-      if (s.received === s.expected) syncFinishReceive(s);
-      return;
-    }
-    let msg = null;
-    try { msg = JSON.parse(data); } catch (e) { return; }
-    if (!msg || typeof msg !== 'object') return;
-    if (msg.t === 'meta') syncOnMeta(s, msg);
-  });
-  if (dc.readyState === 'open') syncSetStatus('recv', connectedText);
-}
-
 function syncOnMeta(s, msg) {
   if (s.meta || s.done) return;
+  if (Number(msg.v) !== 2) {
+    try { s.dc.send(JSON.stringify({ t: 'error' })); } catch (e) { /* ignora */ }
+    syncFail('Atualize o Vida+ nos dois aparelhos para sincronizar.');
+    return;
+  }
   const n = Math.floor(Number(msg.n));
   if (!isFinite(n) || n < 1 || n > 100000) {
     syncSetStatus('recv', 'Dados de pareamento inválidos.');
@@ -406,63 +394,18 @@ function syncOnMeta(s, msg) {
   s.expected = n;
   s.chunks = [];
   s.received = 0;
-  syncSetStatus('recv', 'Dados recebidos do outro aparelho. Confirme abaixo para importar.');
-  syncShowIncoming(s);
+  const which = s.role === 'receiver' ? 'recv' : 'send';
+  syncSetStatus(which, `Recebendo alterações de ${s.meta.sender}...`);
 }
 
-function syncClearIncoming() {
-  if (typeof document === 'undefined') return;
-  const box = document.getElementById('sync-incoming');
-  if (box) { box.hidden = true; box.innerHTML = ''; }
-}
-
-function syncShowIncoming(s) {
-  if (typeof document === 'undefined') return;
-  const box = document.getElementById('sync-incoming');
-  if (!box || !s.meta) return;
-  const m = s.meta;
-  box.innerHTML = `
-    <div class="insight-item" style="align-items:flex-start;margin-top:12px">
-      <div class="quick-ic blue" style="width:32px;height:32px;border-radius:10px">${icon('wifi')}</div>
-      <div><b>${esc(m.sender)}</b> quer enviar dados para este aparelho:<br>${esc(syncSummaryText(m.summary))}.<br><span class="hint">Seus dados atuais serão guardados no backup automático antes de serem substituídos.</span></div>
-    </div>
-    <div class="form-actions" style="margin-top:10px">
-      <button class="btn ghost" type="button" id="sync-reject">Recusar</button>
-      <button class="btn primary" type="button" id="sync-accept">Aceitar e importar</button>
-    </div>`;
-  box.hidden = false;
-  const accept = box.querySelector('#sync-accept');
-  const reject = box.querySelector('#sync-reject');
-  if (accept) accept.addEventListener('click', () => {
-    if (!syncAcceptTransfer()) syncSetStatus('recv', 'Não foi possível aceitar a transferência.');
-  });
-  if (reject) reject.addEventListener('click', () => { syncRejectTransfer(); });
-}
-
-function syncAcceptTransfer() {
-  const s = syncSession;
-  if (!s || s.role !== 'receiver' || !s.meta || s.accepted || s.done || !s.dc) return false;
-  try {
-    s.dc.send(JSON.stringify({ t: 'accept' }));
-  } catch (e) {
-    return false;
-  }
-  s.accepted = true;
-  syncClearIncoming();
-  syncSetStatus('recv', 'Recebendo dados...');
-  return true;
-}
-
-function syncRejectTransfer() {
-  const s = syncSession;
-  if (!s || s.role !== 'receiver' || !s.meta || s.done) return false;
-  s.rejected = true;
-  try { if (s.dc) s.dc.send(JSON.stringify({ t: 'reject' })); } catch (e) { /* ignora */ }
-  syncClearIncoming();
-  syncSetStatus('recv', 'Transferência recusada.');
-  toast('Transferência recusada');
-  setTimeout(() => { if (syncSession === s) syncDispose(); }, 300);
-  return true;
+function syncMaybeComplete(s) {
+  if (syncSession !== s || s.done || !s.sentComplete || !s.receivedComplete || !s.remoteApplied) return;
+  s.done = true;
+  const which = s.role === 'receiver' ? 'recv' : 'send';
+  syncSetStatus(which, 'Sincronização concluída nos dois aparelhos.');
+  toast('PC e celular sincronizados');
+  const target = s;
+  setTimeout(() => { if (syncSession === target) syncDispose(); }, 600);
 }
 
 function syncFinishReceive(s) {
@@ -472,27 +415,18 @@ function syncFinishReceive(s) {
   try { parsed = JSON.parse(text); } catch (e) { parsed = null; }
   const okShape = parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Array.isArray(parsed.transactions) && Array.isArray(parsed.categories);
   if (!okShape) {
-    s.done = true;
     try { s.dc.send(JSON.stringify({ t: 'error' })); } catch (e) { /* ignora */ }
-    syncSetStatus('recv', 'Os dados recebidos não são um backup válido do Vida+.');
-    toast('Dados inválidos — nada alterado');
-    syncDispose();
+    syncFail('O outro aparelho enviou dados inválidos. Nada foi alterado.');
     return;
   }
-  const summary = syncSummary(parsed);
   if (!syncImportParsed(parsed)) {
-    s.done = true;
     try { s.dc.send(JSON.stringify({ t: 'error' })); } catch (e) { /* ignora */ }
-    syncSetStatus('recv', 'Não foi possível importar os dados.');
-    syncDispose();
+    syncFail('Não foi possível mesclar os dados. O backup anterior foi preservado.');
     return;
   }
-  s.done = true;
+  s.receivedComplete = true;
   try { s.dc.send(JSON.stringify({ t: 'done' })); } catch (e) { /* ignora */ }
-  syncSetStatus('recv', `Dados importados: ${syncSummaryText(summary)}.`);
-  toast('Dados recebidos do outro aparelho');
-  const target = s;
-  setTimeout(() => { if (syncSession === target) syncDispose(); }, 400);
+  syncMaybeComplete(s);
 }
 
 /* ---------- interface (Ajustes → Transferir dados) ---------- */
@@ -507,36 +441,36 @@ function openSyncSheet() {
   const supported = syncSupported();
   openSheet(`
     ${sheetHead('Transferir dados (P2P)')}
-    <p class="sheet-lead">Envie seus dados direto para o outro navegador, sem servidor externo e sem passar pela internet. Os dois aparelhos precisam estar na mesma rede Wi-Fi e com o Vida+ aberto.</p>
+    <p class="sheet-lead">Conecte o PC e o celular uma vez. Depois de pareados, os dados são mesclados nos dois sentidos na mesma conexão, sem servidor externo. Mantenha o Vida+ aberto nos dois aparelhos e use a mesma rede Wi-Fi.</p>
     ${supported ? '' : '<p class="hint" id="sync-support-hint" style="color:var(--red)">Este navegador não suporta transferência direta (WebRTC). Use Exportar/Importar por arquivo.</p>'}
     <div class="seg" id="sync-mode">
-      <button class="seg-btn active" type="button" data-sync-mode="send">Enviar daqui</button>
-      <button class="seg-btn" type="button" data-sync-mode="receive">Receber aqui</button>
+      <button class="seg-btn active" type="button" data-sync-mode="send">Começar neste aparelho</button>
+      <button class="seg-btn" type="button" data-sync-mode="receive">Escanear conexão</button>
     </div>
     <div id="sync-send-panel">
-      <p class="hint">Gere o QR ou copie o código. No aparelho que recebe, leia o QR pela câmera ou cole o texto. Depois, leia o QR de resposta ou copie o código de volta.</p>
-      <button class="btn primary block" type="button" id="sync-gen-offer" style="margin-top:10px" ${supported ? '' : 'disabled'}>${icon('wifi')}Gerar código de envio</button>
+      <p class="hint">Inicie aqui e leia o QR de resposta no outro aparelho. O pareamento usa dois QR codes; depois, ambos trocam alterações na mesma conexão.</p>
+      <button class="btn primary block" type="button" id="sync-gen-offer" style="margin-top:10px" ${supported ? '' : 'disabled'}>${icon('wifi')}Conectar aparelhos</button>
       <div id="sync-offer-box" hidden>
-        <label class="field-label" for="sync-offer-code">Código de envio</label>
+        <label class="field-label" for="sync-offer-code">QR de conexão</label>
         <textarea class="code-box" id="sync-offer-code" readonly></textarea>
         <div class="sync-qr" id="sync-offer-qr" hidden></div>
-        <button class="btn ghost small block" type="button" id="sync-copy-offer">${icon('copy')}Copiar código de envio</button>
+        <button class="btn ghost small block" type="button" id="sync-copy-offer">${icon('copy')}Copiar código de conexão</button>
       </div>
       <div id="sync-answer-box" hidden>
-        <label class="field-label" for="sync-answer-code">Leia o QR de resposta ou cole o código recebido</label>
+        <label class="field-label" for="sync-answer-code">Leia o QR de resposta do outro aparelho</label>
         <textarea class="code-box" id="sync-answer-code" placeholder="Cole o código de resposta..."></textarea>
         <button class="btn ghost small block" type="button" data-scan-target="sync-answer-code">Ler QR code com a câmera</button>
-        <button class="btn primary block" type="button" id="sync-send-start" ${supported ? '' : 'disabled'}>${icon('send')}Conectar e enviar</button>
+        <button class="btn primary block" type="button" id="sync-send-start" ${supported ? '' : 'disabled'}>${icon('send')}Ler QR e sincronizar</button>
       </div>
       <p class="hint" id="sync-send-status"></p>
     </div>
     <div id="sync-recv-panel" hidden>
-      <label class="field-label" for="sync-recv-offer">Leia o QR de envio ou cole o código recebido</label>
+      <label class="field-label" for="sync-recv-offer">Leia o QR de conexão do PC ou celular</label>
       <textarea class="code-box" id="sync-recv-offer" placeholder="Cole o código de envio..."></textarea>
-      <button class="btn ghost small block" type="button" data-scan-target="sync-recv-offer">Ler QR code com a câmera</button>
-      <button class="btn primary block" type="button" id="sync-recv-answer-btn" ${supported ? '' : 'disabled'}>${icon('wifi')}Gerar código de resposta</button>
+      <button class="btn ghost small block" type="button" data-scan-target="sync-recv-offer">Escanear QR</button>
+      <button class="btn primary block" type="button" id="sync-recv-answer-btn" ${supported ? '' : 'disabled'}>${icon('wifi')}Conectar e mostrar resposta</button>
       <div id="sync-recv-answer-box" hidden>
-        <label class="field-label" for="sync-recv-answer">Envie este código de resposta de volta</label>
+        <label class="field-label" for="sync-recv-answer">Mostre este QR ao primeiro aparelho</label>
         <textarea class="code-box" id="sync-recv-answer" readonly></textarea>
         <div class="sync-qr" id="sync-answer-qr" hidden></div>
         <button class="btn ghost small block" type="button" id="sync-copy-answer">${icon('copy')}Copiar código de resposta</button>
@@ -672,7 +606,7 @@ function openSyncSheet() {
           byId('sync-offer-box').hidden = false;
           showQr('sync-offer-qr', byId('sync-offer-code').value);
           byId('sync-answer-box').hidden = false;
-          syncSetStatus('send', 'Envie o código acima para o outro aparelho e cole a resposta abaixo.');
+          syncSetStatus('send', 'Leia este QR no outro aparelho. Depois, leia o QR de resposta aqui.');
         } catch (e) {
           syncSetStatus('send', (e && e.message) || 'Não foi possível gerar o código.');
           syncDispose();
@@ -708,7 +642,7 @@ function openSyncSheet() {
           byId('sync-recv-answer').value = syncEncodeCode('answer', out.sdp);
           byId('sync-recv-answer-box').hidden = false;
           showQr('sync-answer-qr', byId('sync-recv-answer').value);
-          syncSetStatus('recv', 'Envie o código de resposta de volta e aguarde a confirmação.');
+          syncSetStatus('recv', 'Mostre este QR ao primeiro aparelho para iniciar a sincronização nos dois sentidos.');
         } catch (e) {
           syncDispose();
           syncSetStatus('recv', (e && e.message) || 'Não foi possível gerar a resposta.');
@@ -737,3 +671,4 @@ function openSyncSheet() {
     },
   });
 }
+
