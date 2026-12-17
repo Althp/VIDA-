@@ -4,7 +4,7 @@ Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a pa
 
 ## Estado verificado em 17/12/2026
 
-- A versão funcional atual da `main` é **1.5.6**; a busca global foi publicada e está disponível.
+- A versão funcional atual da `main` é **1.5.7**; a busca global e os ajustes visuais desta entrega estão publicados.
 - App estático em `www/` (HTML/CSS/JS), sem servidor próprio e sem build obrigatório.
 - Dados no `localStorage` do aparelho (chave `vidaplus.v2`, schema `version: 2`), com backup automático pré-migração em `vidaplus.autobackup`.
 - PWA: `manifest.webmanifest` com caminhos relativos, ícones e `sw.js` (network-first, cache vinculado à versão).
@@ -156,13 +156,13 @@ Limitações atuais: sincronização manual; exige internet e autorização Goog
 
 ## Pendências identificadas na revisão visual
 
-- [ ] Corrigir o ícone de nuvem ausente no cartão de sincronização da tela inicial. `www/js/home.js` chama `icon('cloud')`, mas o sprite de `www/index.html` não define `i-cloud`. Critério de aceite: o ícone aparece no cartão sem deslocar o texto ou o botão, em PC e iPhone.
+- [x] Corrigir o ícone de nuvem ausente no cartão de sincronização da tela inicial. O sprite agora define `i-cloud`, usado por `home.js`; regressão coberta no teste de interface.
 
 ## Ideias candidatas para priorização
 
 Os itens abaixo foram registrados para análise. Os marcados como concluídos já foram implementados; os demais continuam como propostas para priorização.
 
-- [ ] **Validar layout responsivo e acessibilidade:** revisar telas em larguras de celular, tablet e PC; verificar rolagem horizontal, conteúdo coberto pelo botão flutuante ou pela navegação fixa, legibilidade, foco por teclado e leitura por leitor de tela. Critério de aceite: fluxos principais acessíveis nas larguras testadas e alvos de toque em conformidade com WCAG 2.2 SC 2.5.8 (mínimo 24 × 24 CSS px, observadas as exceções; buscar 44 × 44 px quando viável). Referências: [MDN — Design responsivo](https://developer.mozilla.org/pt-BR/docs/Learn_web_development/Core/CSS_layout/Responsive_Design) e [W3C — Target Size (Minimum)](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum).
+- [ ] **Validar layout responsivo e acessibilidade:** revisão visual no PC identificou o FAB sobre o atalho “Agenda” em tela larga; a versão 1.5.7 move o FAB para fora do conteúdo central a partir de 900 px. Também foi removido `maximum-scale=1`, que bloqueava o zoom. Ainda falta validar em aparelhos/larguras reais de celular e tablet: rolagem horizontal, sobreposição por FAB/navegação fixa, legibilidade, foco por teclado, leitor de tela e alvos de toque (WCAG 2.2 SC 2.5.8: mínimo 24 × 24 CSS px, observadas exceções; buscar 44 × 44 px quando viável). Referências: [MDN — Design responsivo](https://developer.mozilla.org/pt-BR/docs/Learn_web_development/Core/CSS_layout/Responsive_Design) e [W3C — Target Size (Minimum)](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum).
 - [ ] **Projeção de fluxo de caixa:** estimar saldos para 30 e 90 dias com receitas previstas, contas fixas e lançamentos recorrentes. Distinguir valores previstos de lançamentos confirmados; editar ou pausar recorrências sem criar transações reais automaticamente.
 - [ ] **Importar extratos bancários CSV/OFX:** permitir mapear colunas, pré-visualizar lançamentos e detectar possíveis duplicatas antes da importação. Criar backup antes de aplicar e exigir confirmação final; manter o processamento no aparelho.
 - [x] **Busca global (1.5.6):** pesquisar transações, compromissos e tarefas em uma única interface e abrir o item selecionado.
@@ -170,8 +170,8 @@ Os itens abaixo foram registrados para análise. Os marcados como concluídos j�
 
 ## Ordem recomendada de execução
 
-1. **Fases 1–6:** concluídas conforme o estado documentado. O domínio próprio permanece opcional e não bloqueia o uso atual.
-2. **Fase 7 — documentar a validação real do Drive:** registrar evidências dos cenários de primeiro acesso, merge, edição, exclusão, conflito, falha de rede/autorização e recuperação de backup ainda sem comprovação individual. A integração e o Client ID já estão no repositório; não repetir esses itens como pendências.
-3. **Registrar evidências e fechar a fase 7:** atualizar os checkboxes somente após os cenários reais passarem no iPhone e no PC.
+1. **Fases 1–7:** concluídas conforme o estado documentado. O domínio próprio permanece opcional e não bloqueia o uso atual.
+2. **Revisão responsiva e acessibilidade:** concluir verificação em celular, tablet e PC, incluindo os pontos ainda pendentes acima.
+3. **Avaliar as ideias restantes:** projeção de fluxo de caixa, importação CSV/OFX e modelos frequentes.
 4. **A cada release:** abrir PR, confirmar CI verde, confirmar o job `deploy` verde e verificar a versão publicada. Se somente a publicação falhar por indisponibilidade ou erro de artefato, avaliar e repetir o job `deploy`; não registrar a release como publicada antes de ele concluir com sucesso.
 
