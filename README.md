@@ -98,7 +98,8 @@ Observações:
 
 ### Atualização, backup e rollback
 
-- **Nova versão**: `npm run bump -- minor` (ou `patch`, `major` ou `1.5.0`) atualiza `package.json`, `package-lock.json`, `APP_VERSION` em `www/js/core.js` e `CACHE` em `www/sw.js` (`vidaplus-<versão>`). Use `--dry-run` para só simular. O `npm test` falha se ficarem diferentes.
+- **Regra obrigatória:** cada atualização enviada ao GitHub deve incrementar o número da versão, inclusive mudanças de configuração e documentação. Use `patch` por padrão; use `minor` para funcionalidades novas e `major` para mudanças incompatíveis. Não publique duas atualizações diferentes com o mesmo número.
+- **Nova versão**: `npm run bump -- patch` (ou `minor`, `major` ou uma versão explícita como `1.5.1`) atualiza `package.json`, `package-lock.json`, `APP_VERSION` em `www/js/core.js` e `CACHE` em `www/sw.js` (`vidaplus-<versão>`). Use `--dry-run` para só simular. O `npm test` falha se ficarem diferentes.
 - Quando o celular detectar o novo service worker, aparece o toast **Nova versão disponível** com o botão **Recarregar** (os dados não são afetados). Em **Ajustes → Procurar atualização** dá para forçar a checagem; a versão atual aparece no rodapé de Ajustes.
 - **Backup automático**: antes de qualquer migração de schema ou importação, o app guarda o JSON anterior em `vidaplus.autobackup`, restaurável em **Ajustes → Restaurar backup automático**.
 - **Lembrete de backup**: a Home mostra um aviso se você nunca exportou ou se passou de 7 dias desde o último backup; Ajustes mostra a data do último backup.
