@@ -4,7 +4,7 @@
    Vida+ — núcleo: utilitários, armazenamento, cálculos, UI base
    ============================================================ */
 
-const APP_VERSION = '1.5.1';
+const APP_VERSION = '1.5.2';
 const STORAGE_KEY = 'vidaplus.v2';
 const DB_VERSION = 2;
 const AUTOBACKUP_KEY = 'vidaplus.autobackup';
@@ -1139,7 +1139,7 @@ function openSettingsSheet() {
         <button class="action-btn" type="button" data-data="import"><span class="quick-ic green">${icon('upload')}</span>Importar</button>
         <button class="action-btn" type="button" data-data="example"><span class="quick-ic amber">${icon('sparkles')}</span>Exemplo</button>
         <button class="action-btn" type="button" data-data="reset"><span class="quick-ic red">${icon('trash')}</span>Apagar tudo</button>
-        <button class="action-btn" type="button" data-data="sync" style="grid-column:1/-1"><span class="quick-ic blue">${icon('wifi')}</span>Sincronizar no Google Drive</button>
+        <button class="action-btn sync-action" type="button" data-data="sync" style="grid-column:1/-1"><span class="quick-ic blue">${icon('wifi')}</span><span class="sync-action-copy"><span>Sincronizar agora</span><small id="set-sync-last">${typeof driveLastSyncLabel === 'function' ? esc(driveLastSyncLabel()) : 'Ainda não sincronizado neste aparelho'}</small></span></button>
       </div>
       ${getRawAutoBackup() ? `<button class="btn ghost small block" type="button" id="set-auto-restore" style="margin-top:8px">${icon('undo')}Restaurar backup automático</button>` : ''}
       <p class="hint" id="set-backup-hint">Os dados ficam neste aparelho e podem ser sincronizados manualmente com sua pasta privada Vida+ no Google Drive.${db.meta.lastBackupAt ? ` Último backup exportado: ${esc(humanDate(db.meta.lastBackupAt))}.` : ''}</p>
