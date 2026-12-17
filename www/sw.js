@@ -1,4 +1,4 @@
-const CACHE = 'vidaplus-1.3.0';
+const CACHE = 'vidaplus-1.4.0';
 const ASSETS = [
   './',
   './index.html',
@@ -50,3 +50,4 @@ self.addEventListener('fetch', (event) => {
     }).catch(() => caches.match(event.request, { ignoreSearch: true }).then((hit) => hit || caches.match('./index.html')))
   );
 });
+

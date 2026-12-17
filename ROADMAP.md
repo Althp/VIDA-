@@ -118,20 +118,19 @@ Critério de aceite: qualquer mudança publicada passou por PR com CI verde, foi
 - [x] Automatizar versão: `tools/bump-version.mjs` (`npm run bump -- minor`) atualiza `package.json`, `package-lock.json`, `www/js/core.js` e `www/sw.js`; aceita `patch`/`major`/`X.Y.Z` e `--dry-run`.
 - [x] Exportar CSV também no PC: `tools/export-csv.mjs` (`npm run csv -- backup.json [saida.csv]`, ou `-` para stdin) reproduz exatamente o CSV do app a partir do backup JSON; validado por teste de paridade no smoke test.
 
-### Fase 7 — Transferência direta entre aparelhos (P2P, sem servidor)
+### Fase 7 — Sincronização direta entre aparelhos (P2P, sem servidor)
 
-Objetivo: levar os dados de um navegador para outro (celular ↔ PC) sem backend, sem STUN/TURN e sem nuvem — WebRTC DataChannel com `iceServers: []`, pareamento manual.
+Objetivo: parear celular e PC uma vez e mesclar alterações nos dois sentidos pela mesma conexão WebRTC DataChannel, sem backend, STUN/TURN ou nuvem (`iceServers: []`).
 
-- [x] `www/js/sync.js`: oferta/resposta codificadas em texto (`VIDA-SYNC1:O:` / `A:`, base64), cópia e cola entre os aparelhos (sem servidor de sinalização).
-- [x] Transferência do backup inteiro em blocos (8.000 caracteres, controle de `bufferedAmount`), com resumo antes de aceitar.
-- [x] Confirmação no destinatário: **Aceitar e importar** ou **Recusar**; o estado atual do destinatário vai para `vidaplus.autobackup` antes de substituir; JSON inválido é recusado sem alterar dados.
-- [x] Entrada em **Ajustes → Transferir dados (P2P)**, com modos **Enviar daqui** e **Receber aqui**, status de progresso e aviso amigável quando o navegador não suporta WebRTC.
-- [x] Testes: paridade/fumaça com `RTCPeerConnection` simulado (dois contextos `vm`, envio + importação + backup automático) e de interface (sheet e troca de modo).
-- [x] QR code para pareamento: geração local dos códigos de envio/resposta e leitura pela câmera; bibliotecas ficam no repositório e no cache offline. Teste manual desta nova função ainda pendente.
-- [ ] Merge por item / sincronização contínua (hoje é snapshot: quem envia substitui os dados do destinatário; use Enviar do aparelho mais atualizado).
-- [ ] Fora da LAN (celular no 4G): exigiria STUN/TURN (servidores externos) — fora do princípio "sem servidor externo"; usar Exportar/Importar por arquivo.
+- [x] Troca recíproca de snapshots em blocos, simultaneamente nos dois aparelhos, com confirmação de aplicação antes de encerrar a sessão.
+- [x] Mesclagem por ID em contas, categorias, lançamentos, eventos, tarefas, metas, regras e histórico do assessor; maior carimbo de edição prevalece em conflitos.
+- [x] Propagação de exclusões por tombstones e backup local confirmado antes de salvar qualquer mesclagem recebida.
+- [x] Interface com uma sessão: um aparelho mostra o QR de conexão, o outro lê e mostra o QR de resposta, e o primeiro lê a resposta; depois ambos sincronizam sem desconectar para inverter o sentido.
+- [x] Versão de protocolo identificada; aparelhos em versões incompatíveis recebem instrução para atualizar.
+- [ ] Validar ponta a ponta no iPhone e no PC, na mesma rede Wi-Fi, incluindo conflito de edição, exclusão, backup e retomada após fechar a conexão.
+- [ ] Fora da LAN (por exemplo, celular no 4G): exigiria STUN/TURN ou relay externo, fora do princípio atual de não usar servidor.
 
-Limitações: os dois aparelhos precisam estar na **mesma rede Wi-Fi**, com o app aberto; no iOS a PWA é suspensa em segundo plano (sem sync em background); o pareamento pode usar QR (câmera autorizada) ou copiar/colar como alternativa. Nenhum dado vai para servidor externo: o tráfego é direto entre os navegadores.
+Limitações: ambos os aparelhos precisam estar na mesma rede que permita comunicação entre clientes, com o app aberto e atualizado. O iOS pode suspender a PWA em segundo plano. Na primeira mesclagem, registros antigos sem carimbo não permitem identificar a edição cronologicamente mais recente; conflitos são resolvidos por desempate determinístico. A leitura do QR exige HTTPS e permissão da câmera; copiar/colar continua disponível.
 
 ## Limitações conhecidas da PWA (iOS)
 
@@ -146,4 +145,5 @@ Limitações: os dois aparelhos precisam estar na **mesma rede Wi-Fi**, com o ap
 2. Fase 3 (atualização confiável) e Fase 4 (backup/migração) — implementadas; o usuário confirmou a instalação, o uso offline e a persistência no iPhone. Documentar o fluxo PC continua como ponto de atenção.
 3. Fase 5 (preview por PR + rollback) — consolida a edição segura no PC.
 4. Fase 6 — melhorias conforme necessidade (domínio próprio é o único item restante; resto concluído).
-5. Fase 7 — transferência P2P LAN implementada (1.3.0); QR de pareamento preparado no rascunho 1.3.0; próximos opcionais: merge por item e sync contínuo.
+5. Fase 7 — P2P bidirecional com merge por registro e propagação de exclusões; validação manual em iPhone e PC ainda pendente.
+
