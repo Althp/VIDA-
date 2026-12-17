@@ -154,6 +154,10 @@ Limitações atuais: sincronização manual; exige internet e autorização Goog
 - Haptics nativos (vibração) só no IPA; na PWA vale `navigator.vibrate` quando suportado (iOS não suporta).
 - Cada origem (`localhost`, `althp.github.io`, `*.pages.dev`, domínio próprio) tem armazenamento próprio e isolado.
 
+## Pendências identificadas na revisão visual
+
+- [ ] Corrigir o ícone de nuvem ausente no cartão de sincronização da tela inicial. `www/js/home.js` chama `icon('cloud')`, mas o sprite de `www/index.html` não define `i-cloud`. Critério de aceite: o ícone aparece no cartão sem deslocar o texto ou o botão, em PC e iPhone.
+
 ## Ordem recomendada de execução
 
 1. **Fases 1–6:** concluídas conforme o estado documentado. O domínio próprio permanece opcional e não bloqueia o uso atual.
