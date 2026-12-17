@@ -167,11 +167,16 @@ Os itens abaixo foram registrados para análise. Os marcados como concluídos j�
 - [ ] **Importar extratos bancários CSV/OFX:** permitir mapear colunas, pré-visualizar lançamentos e detectar possíveis duplicatas antes da importação. Criar backup antes de aplicar e exigir confirmação final; manter o processamento no aparelho.
 - [x] **Busca global (1.5.6):** pesquisar transações, compromissos e tarefas em uma única interface e abrir o item selecionado.
 - [ ] **Modelos de lançamentos frequentes:** permitir salvar valores sugeridos, descrição, categoria e conta para despesas e receitas recorrentes no uso, mantendo revisão e confirmação antes de gravar cada lançamento.
+- [ ] **Sugestões de categoria e conta:** usar lançamentos anteriores para sugerir categoria e conta ao registrar uma movimentação. A sugestão deve ser editável e exigir confirmação; nunca gravar automaticamente.
+- [ ] **Fechamento diário e conciliação por banco/conta:** permitir escolher uma data e informar o saldo final de cada conta bancária. Comparar cada saldo informado com o saldo calculado pelos lançamentos registrados até aquela data; mostrar diferenças por conta e ajudar a localizar movimentações possivelmente ausentes, duplicadas ou incorretas. Não inventar nem criar lançamentos automaticamente; a pessoa confere e registra os ajustes.
+- [ ] **Fechamento e comparação mensal:** resumir receitas, despesas e saldos confirmados do mês e comparar com meses anteriores, destacando variações por categoria e conta. Separar valores previstos de valores confirmados.
+- [ ] **Painel inicial personalizável:** permitir escolher, reordenar ou ocultar cartões e indicadores da tela inicial, mantendo alertas essenciais visíveis e oferecendo opção para restaurar o padrão. Salvar preferências localmente.
+- [ ] **Central de segurança da sincronização:** reunir por aparelho a última sincronização concluída, avisos e erros relevantes e acesso aos recursos de backup/recuperação; oferecer prévia e confirmação antes de restaurar dados, sem alterar silenciosamente registros. Exibir apenas estados que o app consiga confirmar.
 
 ## Ordem recomendada de execução
 
 1. **Fases 1–7:** concluídas conforme o estado documentado. O domínio próprio permanece opcional e não bloqueia o uso atual.
 2. **Revisão responsiva e acessibilidade:** concluir verificação em celular, tablet e PC, incluindo os pontos ainda pendentes acima.
-3. **Avaliar as ideias restantes:** projeção de fluxo de caixa, importação CSV/OFX e modelos frequentes.
+3. **Avaliar e priorizar o backlog de funcionalidades:** modelos frequentes, projeção de fluxo de caixa, importação CSV/OFX, sugestões de categoria/conta, fechamentos diário e mensal, painel personalizável e central de segurança da sincronização.
 4. **A cada release:** abrir PR, confirmar CI verde, confirmar o job `deploy` verde e verificar a versão publicada. Se somente a publicação falhar por indisponibilidade ou erro de artefato, avaliar e repetir o job `deploy`; não registrar a release como publicada antes de ele concluir com sucesso.
 
