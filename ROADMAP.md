@@ -4,7 +4,7 @@ Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a pa
 
 ## Estado verificado em 17/12/2026
 
-- A versão funcional atual da `main` é **1.5.5**. Esta entrega implementa a busca global e eleva o app para **1.5.6**.
+- A versão funcional atual da `main` é **1.5.6**; a busca global foi publicada e está disponível.
 - App estático em `www/` (HTML/CSS/JS), sem servidor próprio e sem build obrigatório.
 - Dados no `localStorage` do aparelho (chave `vidaplus.v2`, schema `version: 2`), com backup automático pré-migração em `vidaplus.autobackup`.
 - PWA: `manifest.webmanifest` com caminhos relativos, ícones e `sw.js` (network-first, cache vinculado à versão).
@@ -134,7 +134,7 @@ Objetivo: usar a conta Google para manter cópias dos dados do PC e do celular n
 - [x] Criar testes simulados de dois aparelhos, conflito, exclusão e backup local.
 - [x] Configurar o OAuth Client ID do Google Cloud e publicar o identificador público em `www/js/drive-config.js` (PR #7; sem client secret).
 
-Registro operacional (17/12/2026): o usuário relata que a sincronização está funcionando muito bem no uso real. Os cenários abaixo continuam pendentes de validação individual e evidência registrada; o relato de funcionamento não comprova automaticamente cada caso de aceite.
+Registro operacional (17/12/2026): o usuário relata que a sincronização está funcionando muito bem no uso real. Também testou lançamentos de despesas e receitas em aparelhos diferentes e confirmou que, após sincronizar, os registros foram mesclados; não percebeu perda de dados nesse teste. Evidência informada pelo usuário; modelos dos aparelhos, versões e passos detalhados não foram registrados. Esse resultado cobre a mesclagem de lançamentos independentes, mas não comprova edição simultânea do mesmo registro, propagação de exclusões, falhas de rede/autorização ou recuperação de backup. Os demais cenários abaixo continuam pendentes de validação individual.
 
 - [ ] Validar em aparelhos reais o primeiro login e a autorização `drive.file` nos dois dispositivos.
 - [ ] Validar a primeira sincronização: criação da pasta Vida+, gravação de um snapshot por aparelho e combinação de registros que existam somente em cada lado.
