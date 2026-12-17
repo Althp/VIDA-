@@ -274,6 +274,9 @@ await check('início: atalhos do dashboard', async () => {
   assert(/Saldo total/i.test(home.textContent), 'sem saldo no início');
   const syncCard = $('[data-home-sync]', home);
   assert(syncCard && /Sincronizar no Google Drive/.test(syncCard.textContent), 'atalho do Drive não aparece na tela inicial');
+  assert($('#i-cloud'), 'ícone da nuvem ausente no sprite');
+  assert($('.home-sync-icon use', syncCard)?.getAttribute('href') === '#i-cloud', 'atalho do Drive não usa o ícone da nuvem');
+  assert(!/maximum-scale\s*=\s*1/i.test($('meta[name="viewport"]').content), 'zoom do navegador está bloqueado');
   assert(/Ainda não sincronizado neste aparelho/.test($('#home-sync-last').textContent), 'horário da sincronização não aparece no atalho inicial');
   syncCard.click();
   assert($('.sheet-head h2') && /Sincronizar no Google Drive/.test($('.sheet-head h2').textContent), 'atalho inicial não abre sincronização');
