@@ -8,6 +8,7 @@ const state = {
   tab: 'home',
   finTab: 'resumo',
   finMonth: currentMonth(),
+  finCloseDate: todayISO(),
   agMonth: currentMonth(),
   agDay: todayISO(),
   taskFilter: 'open',

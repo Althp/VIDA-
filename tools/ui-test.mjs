@@ -343,6 +343,27 @@ await check('Google Drive: sheet informa destino e bloqueia até OAuth estar con
   return 'Drive explicado; login exige configuração OAuth';
 });
 
+await check('fechamento diário e comparação mensal por conta', async () => {
+  run("closeSheet(true); db.transactions = [{ id:'close-income', type:'income', amount:12000, accountId:'acc-bank', date:todayISO(), categoryId:'cat-salary' }]; db.accountClosings = []; saveDB(); switchTab('finance'); state.finTab='fechamentos'; renderFinance();");
+  assert($('#fin-tab-fechamentos')?.getAttribute('aria-selected') === 'true', 'aba acessível sem seleção');
+  assert($('#fin-close-date') && $$('[data-close-account]').length === 3, 'data ou campos por conta ausentes');
+  assert(/Receitas/.test($('#fin-body').textContent) && /mês anterior/.test($('#fin-body').textContent), 'comparação mensal ausente');
+  const first = $('[data-close-account="acc-bank"]');
+  first.value = '120,00';
+  first.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert(/Conferido/.test($('#close-diff-acc-bank').textContent), 'saldo igual não identificado como conferido');
+  $$('[data-close-account]').filter((i) => i !== first).forEach((i) => { i.value = '0,00'; });
+  $('[data-close-save]').click();
+  assert(run("db.accountClosings.length") === 3, 'não salvou todas as contas');
+  const priorCreated = run("db.accountClosings.find(c=>c.accountId==='acc-bank').createdAt");
+  $('[data-close-account="acc-bank"]').value = '121,00';
+  $('[data-close-save]').click();
+  assert(run("db.accountClosings.length") === 3, 'edição duplicou fechamento');
+  assert(run("db.accountClosings.find(c=>c.accountId==='acc-bank').balance") === 12100, 'valor atualizado não persistiu');
+  assert(run("db.accountClosings.find(c=>c.accountId==='acc-bank').createdAt") === priorCreated, 'criado em alterado ao editar');
+  return 'conferência, persistência idempotente e relatório mensal';
+});
+
 let fail = 0;
 for (const r of results) {
   if (!r.ok) fail++;

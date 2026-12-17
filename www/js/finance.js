@@ -37,7 +37,7 @@ function materializeRules() {
 function renderFinance() {
   const el = document.getElementById('view-finance');
   if (!el) return;
-  const tabs = [['resumo', 'Resumo'], ['transacoes', 'Transações'], ['orcamentos', 'Orçamentos'], ['metas', 'Metas']];
+  const tabs = [['resumo', 'Resumo'], ['transacoes', 'Transações'], ['orcamentos', 'Orçamentos'], ['metas', 'Metas'], ['fechamentos', 'Fechamentos']];
   el.innerHTML = `
     <div class="page-head">
       <div>
@@ -46,13 +46,28 @@ function renderFinance() {
       </div>
       <button class="icon-btn" type="button" data-fin-act="settings" aria-label="Ajustes">${icon('settings')}</button>
     </div>
-    <div class="seg" id="fin-seg" role="tablist">
-      ${tabs.map(([k, l]) => `<button class="seg-btn ${state.finTab === k ? 'active' : ''}" type="button" data-fintab="${k}">${l}</button>`).join('')}
+    <div class="seg" id="fin-seg" role="tablist" aria-label="Seções financeiras">
+      ${tabs.map(([k, l]) => `<button class="seg-btn ${state.finTab === k ? 'active' : ''}" id="fin-tab-${k}" role="tab" aria-selected="${state.finTab === k}" aria-controls="fin-body" tabindex="${state.finTab === k ? '0' : '-1'}" type="button" data-fintab="${k}">${l}</button>`).join('')}
     </div>
-    <div id="fin-body"></div>`;
+    <div id="fin-body" role="tabpanel" aria-labelledby="fin-tab-${state.finTab}" tabindex="0"></div>`;
   el.onclick = onFinanceClick;
   el.oninput = onFinanceInput;
+  el.onchange = onFinanceInput;
+  el.onkeydown = onFinanceKeydown;
   renderFinBody();
+}
+
+function onFinanceKeydown(e) {
+  const tab = e.target.closest('[role="tab"][data-fintab]');
+  if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+  const tabs = $$('#fin-seg [role="tab"]');
+  const index = tabs.indexOf(tab);
+  const next = e.key === 'Home' ? tabs[0] : e.key === 'End' ? tabs[tabs.length - 1]
+    : tabs[(index + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+  e.preventDefault();
+  state.finTab = next.dataset.fintab;
+  renderFinance();
+  $(`#fin-tab-${state.finTab}`)?.focus();
 }
 
 function renderFinBody() {
@@ -61,12 +76,15 @@ function renderFinBody() {
   if (state.finTab === 'resumo') body.innerHTML = finResumoHTML();
   else if (state.finTab === 'transacoes') body.innerHTML = finTransacoesHTML();
   else if (state.finTab === 'orcamentos') body.innerHTML = finOrcamentosHTML();
-  else body.innerHTML = finMetasHTML();
+  else if (state.finTab === 'metas') body.innerHTML = finMetasHTML();
+  else body.innerHTML = finClosingsHTML();
 }
 
 function onFinanceClick(e) {
   const tabBtn = e.target.closest('[data-fintab]');
   if (tabBtn) { state.finTab = tabBtn.dataset.fintab; renderFinance(); return; }
+  const closeSave = e.target.closest('[data-close-save]');
+  if (closeSave) { saveDailyClosing(); return; }
 
   const filterBtn = e.target.closest('[data-txn-filter]');
   if (filterBtn) {
@@ -109,11 +127,107 @@ function onFinanceClick(e) {
 }
 
 function onFinanceInput(e) {
+  if (e.target && e.target.id === 'fin-close-date') {
+    state.finCloseDate = e.target.value || todayISO();
+    renderFinBody();
+    return;
+  }
+  if (e.target && e.target.matches('[data-close-account]')) {
+    updateClosingDifference(e.target);
+    return;
+  }
   if (e.target && e.target.id === 'txn-search') {
     state.txnSearch = e.target.value;
     const list = document.getElementById('txn-list');
     if (list) list.innerHTML = txnListHTML();
   }
+}
+
+function finClosingsHTML() {
+  const date = state.finCloseDate || todayISO();
+  const mk = state.finMonth || currentMonth();
+  return `<section class="card close-card">
+    <div class="section-head"><div><p class="eyebrow">Conferência por banco</p><h2>Fechamento diário</h2></div></div>
+    <p class="hint">Informe o saldo real de cada conta no fim do dia. Compare com o saldo calculado pelos lançamentos até essa data.</p>
+    <label class="field-label" for="fin-close-date">Data da conferência</label>
+    <input class="input" id="fin-close-date" type="date" value="${esc(date)}" max="${todayISO()}">
+    <div class="close-account-list">${db.accounts.map((a) => {
+      const id = `close:${date}:${a.id}`;
+      const record = db.accountClosings.find((c) => c.id === id);
+      const expected = accountBalanceAt(a, date);
+      const actual = record ? Number(record.balance) : null;
+      const diff = actual == null ? null : actual - expected;
+      return `<div class="close-account" data-account-id="${esc(a.id)}">
+        <div class="close-account-head"><strong>${esc(a.name)}</strong><span class="row-sub">${esc(accountTypeLabel(a.type))}</span></div>
+        <label class="field-label" for="close-balance-${esc(a.id)}">Saldo real no dia</label>
+        <input class="input" id="close-balance-${esc(a.id)}" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${record ? esc(amountToInput(actual)) : ''}" data-close-account="${esc(a.id)}" aria-describedby="close-diff-${esc(a.id)}">
+        <div class="close-compare"><span>Saldo calculado: <b>${esc(fmtMoney(expected))}</b></span><span id="close-diff-${esc(a.id)}" class="close-diff ${diff == null ? '' : diff === 0 ? 'match' : 'mismatch'}">${diff == null ? 'Informe o saldo para comparar' : diff === 0 ? 'Conferido' : `Diferença: ${esc(fmtMoney(diff))}`}</span></div>
+      </div>`;
+    }).join('')}</div>
+    <button class="btn primary block" type="button" data-close-save>Salvar fechamento do dia</button>
+    <p class="hint close-note">Uma diferença aponta a conta e o valor a revisar. O app não identifica qual lançamento está faltando sem importar o extrato; nenhum lançamento será criado automaticamente.</p>
+  </section>
+  <section class="card close-card">
+    <div class="section-head"><div><p class="eyebrow">Visão comparativa</p><h2>Fechamento mensal</h2></div></div>
+    ${finMonthNavHTML()}
+    ${monthlyComparisonHTML(mk)}
+  </section>`;
+}
+
+function updateClosingDifference(input) {
+  const date = $('#fin-close-date')?.value || todayISO();
+  const account = getAccount(input.dataset.closeAccount);
+  const out = document.getElementById(`close-diff-${input.dataset.closeAccount}`);
+  if (!account || !out) return;
+  const expected = accountBalanceAt(account, date);
+  if (!input.value.trim()) { out.textContent = 'Informe o saldo para comparar'; out.className = 'close-diff'; return; }
+  const diff = parseMoney(input.value) - expected;
+  out.textContent = diff === 0 ? 'Conferido' : `Diferença: ${fmtMoney(diff)}`;
+  out.className = `close-diff ${diff === 0 ? 'match' : 'mismatch'}`;
+}
+
+function saveDailyClosing() {
+  const date = $('#fin-close-date')?.value || '';
+  if (!isValidDateISO(date) || date > todayISO()) { toast('Escolha uma data válida até hoje.'); return; }
+  const inputs = $$('[data-close-account]');
+  if (inputs.length !== db.accounts.length || inputs.some((input) => !input.value.trim())) { toast('Preencha o saldo de todas as contas.'); return; }
+  const now = Date.now();
+  for (const input of inputs) {
+    const accountId = input.dataset.closeAccount;
+    const id = `close:${date}:${accountId}`;
+    const balance = parseMoney(input.value);
+    const existing = db.accountClosings.find((c) => c.id === id);
+    if (existing) { existing.balance = balance; existing.updatedAt = now; }
+    else db.accountClosings.push({ id, date, accountId, balance, createdAt: now, updatedAt: now });
+  }
+  if (!saveDB()) { toast('Não foi possível salvar o fechamento.'); return; }
+  toast('Fechamento diário salvo.');
+  renderFinance();
+}
+
+function monthlyPeriodTotals(mk, cutoffDay = daysInMonth(mk)) {
+  let income = 0;
+  let expense = 0;
+  for (const t of db.transactions) {
+    if (monthKey(t.date) !== mk || Number(t.date.slice(8, 10)) > cutoffDay) continue;
+    if (t.type === 'income') income += t.amount;
+    else if (t.type === 'expense') expense += t.amount;
+  }
+  return { income, expense, net: income - expense };
+}
+
+function monthlyComparisonHTML(mk) {
+  const current = mk === currentMonth();
+  const cutoff = current ? Number(todayISO().slice(8, 10)) : daysInMonth(mk);
+  const priorMk = monthAdd(mk, -1);
+  const now = monthlyPeriodTotals(mk, cutoff);
+  const before = monthlyPeriodTotals(priorMk, Math.min(cutoff, daysInMonth(priorMk)));
+  const delta = (a, b) => a - b;
+  const metric = (label, a, b) => `<div class="comparison-row"><span>${label}</span><b>${esc(fmtMoney(a))}</b><span class="comparison-prev">${esc(fmtMoney(b))} no período anterior</span><strong class="${delta(a, b) < 0 ? 'neg' : 'pos'}">${delta(a, b) > 0 ? '+' : ''}${esc(fmtMoney(delta(a, b)))}</strong></div>`;
+  const endDate = `${mk}-${pad2(cutoff)}`;
+  return `<p class="hint">${current ? `Comparando os dias 1 a ${cutoff} com o mesmo período do mês anterior.` : 'Comparando o mês completo com o mês anterior.'}</p>
+    <div class="comparison-list">${metric('Receitas', now.income, before.income)}${metric('Despesas', now.expense, before.expense)}${metric('Resultado', now.net, before.net)}</div>
+    <div class="comparison-balance"><strong>Saldos calculados em ${esc(endDate)}</strong>${db.accounts.map((a) => `<div class="list-row"><span>${esc(a.name)}</span><b>${esc(fmtMoney(accountBalanceAt(a, endDate)))}</b></div>`).join('')}</div>`;
 }
 
 function finMonthNavHTML() {
@@ -901,8 +1015,9 @@ function openAccountSheet(id) {
         del.addEventListener('click', () => {
           if (db.accounts.length <= 1) { toast('Mantenha pelo menos uma conta'); return; }
           const used = db.transactions.some((t) => t.accountId === existing.id || t.toAccountId === existing.id)
-            || db.rules.some((r) => r.accountId === existing.id);
-          if (used) { toast('Conta com lançamentos — não é possível excluir'); return; }
+            || db.rules.some((r) => r.accountId === existing.id)
+            || db.accountClosings.some((c) => c.accountId === existing.id);
+          if (used) { toast('Conta vinculada a lançamentos ou fechamentos — não é possível excluir'); return; }
           confirmSheet({
             title: 'Excluir conta',
             message: `Excluir "${existing.name}"?`,
