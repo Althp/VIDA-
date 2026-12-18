@@ -867,6 +867,42 @@ check('zoom: viewport acessível, gestos limitados e fonte de campos',()=>{
   assert(/\.code-box\s*\{\s*font-size:\s*16px/.test(css) && /@media\s*\(pointer:\s*coarse\)/.test(css),'proteção de foco');
 });
 
+check('Ciclo 4: validação monetária estrita distingue zero, vazio, negativos e inválidos', ()=>{
+  for (const [input, expected] of [['0',0],['-1.234,56',-123456],['R$ 15,90',1590],['10.25',1025],['3.000',300000],['',null],['abc',null],['1,2,3',null],['1.23.45',null],['--12',null],['9999999999999999999999',null]]) {
+    assert(run('parseMoneyField('+JSON.stringify(input)+')')===expected,'valor '+input);
+  }
+  assert(run("parseMoneyField('',true)===0"),'campo opcional');
+});
+check('Ciclo 4: saldos em lote conservam transferências, datas, centavos e histórico', ()=>{
+  run("db=defaultDB();db.accounts=[{id:'a',initial:10000},{id:'b',initial:-1000}];db.transactions=[{id:'1',type:'income',accountId:'a',amount:'2345',date:'2026-01-01'},{id:'2',type:'transfer',accountId:'a',toAccountId:'b',amount:1500,date:'2026-01-02'},{id:'3',type:'expense',accountId:'b',amount:321,date:'2026-01-03'},{id:'4',type:'income',accountId:'a',amount:900,date:'2026-02-01'}]");
+  const before=run('JSON.stringify(db)');
+  assert(run("accountBalancesAt('2026-01-02').get('a')===10845 && accountBalancesAt('2026-01-02').get('b')===500"),'transferência/data');
+  assert(run("totalBalance()===11924 && monthTotals('2026-01').net===2024"),'conservação e valores numéricos legados');
+  assert(run('JSON.stringify(db)')===before,'consulta alterou dados');
+});
+check('Ciclo 4: agregação de milhares de lançamentos em apenas uma passagem', ()=>{
+  run("db=defaultDB();db.accounts=Array.from({length:40},(_,i)=>({id:'a'+i,initial:0}));globalThis.passes=0;db.transactions=new Proxy(Array.from({length:4000},(_,i)=>({id:'t'+i,type:'income',accountId:'a'+(i%40),amount:101,date:'2026-12-01'})),{get(target,key){if(key===Symbol.iterator)passes++;return Reflect.get(target,key)}})");
+  assert(run('totalBalance()===404000 && passes===1'),'total não agregado em uma passagem');
+});
+check('Ciclo 4: comparação de fevereiro encerrado considera janeiro completo', ()=>{
+  run("db=defaultDB();db.transactions=[{id:'1',type:'income',accountId:'acc-bank',amount:82100,date:'2025-01-31'},{id:'2',type:'income',accountId:'acc-bank',amount:20000,date:'2025-02-28'}]");
+  const html=run("monthlyComparisonHTML('2025-02')");
+  assert(html.includes(run('fmtMoney(82100)')) && html.includes(run('fmtMoney(-62100)')),'janeiro truncado');
+});
+check('Ciclo 4: 1 centavo acima do orçamento é excedente, ordenação por data e criação', ()=>{
+  run("db=defaultDB();getCategory('cat-food').budget=10000;db.transactions=[{id:'a',type:'expense',categoryId:'cat-food',amount:10001,date:'2026-12-01',createdAt:9},{id:'b',type:'income',amount:1,date:'2026-12-01',createdAt:10}]");
+  assert(run("budgetStatus('2026-12').find(r=>r.cat.id==='cat-food').status==='over'"),'arredondamento mascarou excesso');
+  assert(run("txByMonth('2026-12')[0].id==='b'"),'ordem de criação incorreta');
+});
+check('Ciclo 4: diagnóstico de referências e valores não modifica dados, projeção sem conta fantasma', ()=>{
+  run("db=defaultDB();db.transactions=[{id:'bad',type:'transfer',amount:500,accountId:'acc-bank',toAccountId:'phantom',date:addDays(todayISO(),1)},{id:'bad',type:'expense',amount:'abc',accountId:'acc-bank',categoryId:'missing',date:'invalid'}]");
+  const before=run('JSON.stringify(db)');
+  const report=run('financeIntegrityReport()');
+  assert(report.invalidAccount===1 && report.invalidAmount===1 && report.invalidDate===1 && report.invalidCategory===1 && report.duplicateId===1,'diagnóstico ausente');
+  assert(run("cashProjection(30).events.length===0 && !('phantom' in cashProjection(30).endBalances)"),'conta inexistente na projeção');
+  assert(run('JSON.stringify(db)')===before,'diagnóstico alterou registros');
+});
+
 await Promise.all(pending);
 let fail = 0;
 for (const r of results) {
