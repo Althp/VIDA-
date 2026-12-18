@@ -4,16 +4,16 @@ Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a pa
 
 ## Estado verificado em 18/12/2026
 
-- A versão funcional publicada e verificada é **1.6.0** (PR #23, integrado em 18/12/2026; commit `c4fb5b2`, CI #31 e deploy GitHub Pages #25 concluídos com sucesso). A atualização documental propõe a versão 1.6.1; só será considerada publicada após o merge e o deploy verde.
+- A versão publicada e verificada é **1.6.1** (PR #24, commit `da9d3e8`, deploy GitHub Pages #26 concluído em 18/12/2026). A versão 1.6.0 introduziu modelos e projeções (PR #23, CI #31/deploy #25). A versão 1.6.2 é a proposta de estabilização, pendente de merge e deploy.
 - App estático em `www/` (HTML/CSS/JS), sem servidor próprio e sem build obrigatório.
 - Dados no `localStorage` do aparelho (chave `vidaplus.v2`, schema `version: 4`), com backup automático pré-migração em `vidaplus.autobackup`.
 - PWA: `manifest.webmanifest` com caminhos relativos, ícones e `sw.js` (network-first, cache vinculado à versão).
 - A sincronização P2P foi removida; a sincronização manual pelo Google Drive foi implementada. O Client ID OAuth está configurado em `www/js/drive-config.js`; em 17/12/2026, o usuário confirmou que a sincronização está funcionando muito bem no uso real.
 - Acesso à sincronização e exibição do último horário concluído neste aparelho estão na tela inicial (PRs #9 e #10).
-- Qualidade: `npm test` roda `tools/smoke-test.mjs` (41 testes) e `tools/ui-test.mjs` (13 testes com jsdom; inclui migração, sincronização, fechamento e consistência de versão).
+- Qualidade: `npm test` roda `tools/smoke-test.mjs` (49 testes) e `tools/ui-test.mjs` (16 testes com jsdom; inclui migração, sincronização, fechamento e consistência de versão).
 - Preview local sem dependências: `npm run preview` (`tools/serve.mjs`, porta 3000).
 - CI/Deploy: `.github/workflows/ci.yml` roda `npm ci` + `npm test` em Pull Requests; `.github/workflows/pages.yml` testa e publica `www/` no GitHub Pages a cada push na `main` (URL: `https://althp.github.io/VIDA-/`).
-- Último deploy verificado: workflow #25 (`50285907728`), concluído com sucesso. O incidente de artefato do workflow #12 permanece registrado na Fase 2.
+- Último deploy verificado: workflow #26 (`50288218451`), concluído com sucesso. O incidente de artefato do workflow #12 permanece registrado na Fase 2.
 - Repositório: `https://github.com/Althp/VIDA-` (público; o código e o histórico são visíveis; os dados pessoais permanecem no aparelho, salvo quando o usuário opta por sincronizar com o Drive).
 - Headers de segurança/cache para Cloudflare Pages em `www/_headers` (ignorado pelo GitHub Pages; útil se migrar para Cloudflare).
 - iOS: workflow `.github/workflows/ios.yml` roda manualmente (`workflow_dispatch`), para não gastar minutos macOS a cada push.
@@ -145,7 +145,7 @@ Registro operacional (17/12/2026): o usuário relata que a sincronização está
 
 Critério de aceite da fase 7: todos os cenários acima foram testados e confirmados pelo usuário como concluídos; o relato registra a data e o resumo da mesclagem sem perda percebida. Modelos, versões e resultados detalhados por cenário não foram fornecidos.
 
-Limitações atuais: sincronização manual; exige internet e autorização Google em cada aparelho. Não há backend próprio. Cada aparelho grava seu arquivo para reduzir sobrescritas concorrentes. A validação automatizada simulada não substitui os testes reais descritos acima.
+Limitações atuais: atualizar todos os aparelhos antes de utilizar novos formatos; versões antigas não conhecem as novas coleções. Sincronização manual; exige internet e autorização Google em cada aparelho. Não há backend próprio. Cada aparelho grava seu arquivo para reduzir sobrescritas concorrentes. A validação automatizada simulada não substitui os testes reais descritos acima.
 
 ## Limitações conhecidas da PWA (iOS)
 
@@ -191,13 +191,13 @@ Limitações atuais: sincronização manual; exige internet e autorização Goog
 
 ## Etapa de estabilização — antes da Prioridade 5
 
-Estado: pendente. As prioridades 1–4 foram implementadas; o CI verde do PR #23 não comprova cobertura específica de todos os novos recursos.
+Estado: estabilização técnica implementada em branch e validada localmente por 49 testes de núcleo e 16 de interface (jsdom). CI, deploy e validação física Safari/iPhone permanecem pendentes. A versão segue 1.6.2 proposta até publicação comprovada.
 
-- [ ] Reconciliar ROADMAP, README, CHANGELOG, versão publicada, schema, contagem real dos testes e estado do deploy. Registrar evidências e distinguir versão publicada de versão proposta.
-- [ ] Adicionar testes dedicados aos modelos: criar, editar, excluir, preencher formulário sem gravar lançamento, cancelar, confirmar, persistir e mesclar entre dispositivos.
-- [ ] Adicionar testes dedicados à projeção de 30/90 dias: saldo inicial com e sem fechamento, datas-limite, receitas/despesas, transferências, recorrências já materializadas, saldo mínimo e ausência de mutações nos dados.
-- [ ] Validar migração de schema v3 para v4 com backup verificável, restauração, preservação integral de registros e comportamento de sincronização entre dispositivos em versões diferentes; impedir perda silenciosa ou downgrade de dados novos.
-- [ ] Revisar o calendário da Agenda (alinhamento de dias, grade, seleção, navegação mensal, eventos, tarefas e responsividade); reproduzir a anomalia visual relatada pelo usuário, corrigir somente problemas confirmados e verificar no iPhone.
+- [x] Reconciliar ROADMAP, README, CHANGELOG, schema, contagem real dos testes e versão proposta. Registrar o estado do deploy após integração.
+- [x] Adicionar testes dedicados aos modelos: criar, editar, excluir, preencher formulário sem gravar lançamento, cancelar, confirmar, persistir e mesclar entre dispositivos.
+- [x] Adicionar testes dedicados à projeção de 30/90 dias: saldo inicial com e sem fechamento, datas-limite, receitas/despesas, transferências, recorrências já materializadas, saldo mínimo e ausência de mutações nos dados.
+- [x] Validar migração v3 → v4, backup e restauração, preservação de registros e mesclagem de snapshots v3/v4 em Drive simulado. Bloquear snapshots de schema futuro e gravação quando o backup pré-migração não for confirmado. Limite: clientes antigos já instalados não recebem essa proteção até atualizar; validar em aparelhos reais antes de considerar o cenário concluído operacionalmente.
+- [x] Revisar o calendário: corrigida a seleção fora do mês exibido durante navegação, grade e cabeçalhos alinhados com colunas iguais, indicação acessível de seleção/hoje e validação de datas impossíveis. Testes jsdom verificam ano bissexto, alinhamento lógico, troca de mês, lista de eventos/tarefas e seleção. Verificação visual física no iPhone permanece pendente.
 - [ ] Revalidar interface em Safari/PWA no iPhone, incluindo interação por toque e acessibilidade, e registrar navegador, versão e cenários efetivamente testados.
 
 Critério de aceite: testes dedicados aprovados, nenhuma perda ou duplicação de registros nos cenários testados, calendário verificado, documentação reconciliada, CI e deploy verdes. Não declarar testes físicos concluídos sem evidência. Preservar o funcionamento offline, o Drive e os dados existentes.
