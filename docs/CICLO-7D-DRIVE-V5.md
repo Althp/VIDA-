@@ -17,6 +17,15 @@ de atualizar o horário de envio deste aparelho. Se outro aparelho publicar
 durante essa janela, a próxima sincronização observará e mesclará sua cópia.
 O horário local confirma apenas o próprio envio, **não** a convergência
 instantânea de todos os aparelhos.
+Quando nada mudou, o controlador confirma a leitura sem criar outro arquivo;
+isso evita um novo snapshot a cada ciclo de sincronização automática.
+
+`vida-v5-operations.mjs` centraliza prévias e confirmações de cartões,
+faturas, Assessor, alterações genéricas, desfazer, importação V5 e recuperação.
+As operações da interface sintética já atravessam essa fronteira. A rota de
+sincronização automática exige que o chamador confirme elegibilidade e usa
+o mesmo guard da sincronização manual; o agendador de produção ainda não foi
+conectado.
 
 ## Ainda necessário para conectar o app e homologar
 

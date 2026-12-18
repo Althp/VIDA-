@@ -309,7 +309,11 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
         nextPeers[head.device]={digest:head.digest,raw:head.raw,fileId:head.fileId};
       }
       const own=heads.find(h=>h.device===device);
-      const candidateRaw=rawDB(candidate),backups=await backed(e);
+      const candidateRaw=rawDB(candidate);
+      if(own&&own.raw===candidateRaw&&same(peers,nextPeers)){
+        return {status:'synced',state:get(),observedDevices:heads.length,uploaded:false};
+      }
+      const backups=await backed(e);
       const pending={...e,raw:candidateRaw,revision:e.revision+1,backups};
       saveEnvelope(r,pending);
       // On a failed upload the local merged candidate is retained with its

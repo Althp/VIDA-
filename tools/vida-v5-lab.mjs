@@ -45,7 +45,7 @@ export async function mountIntegratedLab(doc,{storage,exclusive,cryptoProvider=g
       const onCommit=async p=>{
         if(busy||runtime!==activeRuntime)throw Error('Outra operação está em andamento');
         busy=true;$('device').disabled=true;controls();
-        try{const result=await activeRuntime.confirm({kind,revision,preview:p},true);revision=result.revision;
+        try{const result=await routes.confirmSpecial({kind,revision,preview:p},true);revision=result.revision;
           status('Gravação confirmada · revisão '+revision+' · backups '+result.backupCount);return result.db;
         }finally{busy=false;$('device').disabled=false;controls()}
       };
@@ -56,8 +56,8 @@ export async function mountIntegratedLab(doc,{storage,exclusive,cryptoProvider=g
       local('as-transfer').replaceChildren(...transfers.map(t=>option(t.id,t.id+' · '+(t.amount/100).toFixed(2))));
       local('as-invoice').replaceChildren(...s.db.cardInvoices.map(f=>option(f.id,f.competence+' · '+f.cardId)));
       local('assistant-form').oninput=()=>{p=null;local('as-confirm').disabled=true;local('as-preview').textContent=''};
-      local('assistant-form').onsubmit=e=>{e.preventDefault();try{p=runtime.preview('assistant',{transactionId:local('as-transfer').value,invoiceId:local('as-invoice').value,amount:parseCardMoney(local('as-amount').value)},asOf);local('as-preview').textContent='Pago '+p.preview.summary.paid/100+' · Restante '+p.preview.summary.remaining/100+' · Nenhuma nova transferência';local('as-confirm').disabled=false;}catch(e){status(e.message)}};
-      local('as-confirm').onclick=()=>run(async()=>{await runtime.confirm(p,true);render();status('Associação confirmada na base fictícia.')});
+      local('assistant-form').onsubmit=e=>{e.preventDefault();try{p=routes.previewAssistant({transactionId:local('as-transfer').value,invoiceId:local('as-invoice').value,amount:parseCardMoney(local('as-amount').value)},asOf);local('as-preview').textContent='Pago '+p.preview.summary.paid/100+' · Restante '+p.preview.summary.remaining/100+' · Nenhuma nova transferência';local('as-confirm').disabled=false;}catch(e){status(e.message)}};
+      local('as-confirm').onclick=()=>run(async()=>{await routes.confirmSpecial(p,true);render();status('Associação confirmada na base fictícia.')});
     }else{
       const list=local('backup-list');
       for(const b of runtime.backupList()){
@@ -67,7 +67,7 @@ export async function mountIntegratedLab(doc,{storage,exclusive,cryptoProvider=g
             const old=readSchema(await runtime.readBackup(b.key));const select=el('select','');
             const candidates=old.tasks.map(r=>option(r.id,r.title||r.id));select.replaceChildren(...candidates);
             const area=local('security-message');area.replaceChildren(el('p','Selecione tarefa de exemplo para recuperar.'),select,button('Confirmar recuperação',async()=>{
-              const p=await runtime.previewRecovery(b.key,[{key:'tasks',id:select.value}]);await runtime.saveLedger(p,true);render();status('Recuperação seletiva confirmada.');
+              const p=await routes.restore(b.key,[{key:'tasks',id:select.value}]);await routes.confirm(p,true);render();status('Recuperação seletiva confirmada.');
             }));
           }));
         }
