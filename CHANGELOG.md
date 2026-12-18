@@ -1,6 +1,13 @@
 # Changelog
 
-## 1.6.3 — 2026-12-18 (proposta)
+## 1.7.0 — 2026-12-18 (proposta)
+
+- Central de segurança da sincronização com dispositivos observados, versão/schema, histórico, diagnóstico e contagem de divergências e alterações.
+- Backups locais rotativos, exportação e recuperação seletiva com prévia e validação.
+- Sincronização automática opcional a cada minuto em primeiro plano com autorização em memória; proteção contra sobreposição e falhas de integridade.
+- 82 testes locais aprovados (65 de núcleo e 17 de interface), validação real e publicação pendentes.
+
+## 1.6.3 — 2026-12-18
 
 - Corrige sobrescrita de contas e categorias na primeira sincronização: padrões não editados não são tratados como alteração recente, e edições explícitas permanecem sincronizáveis.
 - Preserva lançamentos e exclusões; interrompe a mesclagem se um lançamento local depende de um padrão excluído remotamente.
