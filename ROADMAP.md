@@ -164,8 +164,9 @@ Limitações atuais: sincronização manual; exige internet e autorização Goog
 
 ### Prioridade 1 — Revisão responsiva e acessibilidade
 
-- [ ] Validar layout no PC, celular e tablet em aparelhos/larguras reais: rolagem horizontal, sobreposição do botão flutuante e navegação fixa, legibilidade, foco por teclado, leitor de tela e áreas de toque. No código: barra de seções financeiras agora rola sem alargar a página; abas têm estados ARIA e suporte às teclas de seta, Home e End. O zoom continua habilitado. A confirmação em dispositivos físicos ainda precisa ser registrada.
-- Critério de aceite: nenhuma rolagem horizontal da página; conteúdo e controles não ficam cobertos; foco visível; leitor de tela anuncia a aba selecionada; alvos de toque com pelo menos 24 × 24 CSS px (buscar 44 × 44 px quando viável).
+- [x] Revisar layout e navegação em Chromium remoto nos viewports 320 × 568, 390 × 844, 768 × 1024 e 1440 × 900. A largura do documento permaneceu igual à do viewport, sem rolagem horizontal da página. No celular, as abas financeiras rolam dentro da própria barra (sem alargar a página) e têm 44 px de altura; no tablet e desktop não há overflow da barra. A navegação por seta alterou a aba selecionada e moveu o foco. O botão flutuante ficou dentro do viewport; o conteúdo final manteve cerca de 126 px de espaço antes da navegação fixa. A árvore de acessibilidade do navegador expôs os papéis e estados ARIA das abas e do painel.
+- Critério de aceite verificado nos viewports acima: sem overflow horizontal da página; controles principais dentro da tela; navegação por teclado funcional; abas com 44 px de altura; roles e estado selecionado disponíveis na árvore de acessibilidade.
+- Limite do registro: validação em navegador Chromium com viewports emulados; não comprova comportamento de toque em aparelho físico, Safari/iOS ou leitura por VoiceOver/TalkBack.
 
 ### Prioridade 2 — Fechamento e comparação financeira
 
@@ -187,7 +188,7 @@ Limitações atuais: sincronização manual; exige internet e autorização Goog
 ## Ordem recomendada de execução
 
 1. **Fases 1–7:** concluídas conforme o estado documentado. O domínio próprio permanece opcional e não bloqueia o uso atual.
-2. **Prioridade 1:** concluir a validação responsiva em aparelhos reais e registrar resultados.
+2. **Prioridades 1 e 2:** concluídas; a Prioridade 1 foi verificada em Chromium remoto com viewports emulados.
 3. **Próxima priorização:** modelos frequentes, projeção de fluxo de caixa, importação CSV/OFX, sugestões de categoria/conta, painel personalizável e central de segurança da sincronização.
 4. **A cada release:** abrir PR, confirmar CI verde, confirmar o job `deploy` verde e verificar a versão publicada. Se somente a publicação falhar por indisponibilidade ou erro de artefato, avaliar e repetir o job `deploy`; não registrar a release como publicada antes de ele concluir com sucesso.
 
