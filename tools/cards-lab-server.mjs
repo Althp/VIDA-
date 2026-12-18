@@ -2,6 +2,7 @@
 import http from 'node:http';
 import {readFile} from 'node:fs/promises';
 const files=new Map([
+  ['/tools/invoices-lab.html',['./invoices-lab.html','text/html; charset=utf-8']],['/tools/invoices-lab.mjs',['./invoices-lab.mjs','text/javascript; charset=utf-8']],['/www/js/invoices-v5.mjs',['../www/js/invoices-v5.mjs','text/javascript; charset=utf-8']],
   ['/',['./cards-lab.html','text/html; charset=utf-8']],['/tools/cards-lab.html',['./cards-lab.html','text/html; charset=utf-8']],
   ['/cards-lab.mjs',['./cards-lab.mjs','text/javascript; charset=utf-8']],['/tools/cards-lab.mjs',['./cards-lab.mjs','text/javascript; charset=utf-8']],
   ['/www/js/cards-v5.mjs',['../www/js/cards-v5.mjs','text/javascript; charset=utf-8']],['/www/js/schema-v5.mjs',['../www/js/schema-v5.mjs','text/javascript; charset=utf-8']]
