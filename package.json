@@ -8,9 +8,10 @@
     "bump": "node tools/bump-version.mjs",
     "csv": "node tools/export-csv.mjs",
     "sync:ios": "cap sync ios",
-    "test": "node tools/smoke-test.mjs && node tools/ui-test.mjs",
+    "test": "node tools/smoke-test.mjs && node tools/ui-test.mjs && node --test tools/schema-v5-test.mjs",
     "test:smoke": "node tools/smoke-test.mjs",
     "test:ui": "node tools/ui-test.mjs",
+    "test:schema-v5": "node --test tools/schema-v5-test.mjs",
     "assets": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/make-assets.ps1"
   },
   "dependencies": {
