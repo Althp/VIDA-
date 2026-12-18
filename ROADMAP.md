@@ -4,16 +4,16 @@ Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a pa
 
 ## Estado verificado em 18/12/2026
 
-- A versão **1.8.0** foi integrada (PR #28, commit `48f236f`, CI #36 e deploy GitHub Pages #30 verdes em 18/12/2026). A **1.8.1** foi integrada (PR #29, commit `2bc5747`, CI #37 verde); deploy GitHub Pages #32 concluído com sucesso após o PR documental #30.
+- A versão **1.8.0** foi integrada (PR #28, commit `48f236f`, CI #36 e deploy GitHub Pages #30 verdes em 18/12/2026). A **1.8.1** foi integrada (PR #29, commit `2bc5747`, CI #37 verde); deploy GitHub Pages #33 concluído com sucesso após PR documental #31. A versão 1.8.2 é proposta de correção P11.1; merge e deploy pendentes.
 - App estático em `www/` (HTML/CSS/JS), sem servidor próprio e sem build obrigatório.
 - Dados no `localStorage` do aparelho (chave `vidaplus.v2`, schema `version: 4`), com backup automático pré-migração em `vidaplus.autobackup`.
 - PWA: `manifest.webmanifest` com caminhos relativos, ícones e `sw.js` (network-first, cache vinculado à versão).
 - A sincronização P2P foi removida; a sincronização manual pelo Google Drive foi implementada. O Client ID OAuth está configurado em `www/js/drive-config.js`; em 17/12/2026, o usuário confirmou que a sincronização está funcionando muito bem no uso real.
 - Acesso à sincronização e exibição do último horário concluído neste aparelho estão na tela inicial (PRs #9 e #10).
-- Qualidade: `npm test` roda `tools/smoke-test.mjs` (75 testes) e `tools/ui-test.mjs` (23 testes com jsdom; inclui migração, sincronização, fechamento e consistência de versão).
+- Qualidade: `npm test` roda `tools/smoke-test.mjs` (85 testes) e `tools/ui-test.mjs` (28 testes com jsdom; inclui migração, sincronização, fechamento e consistência de versão).
 - Preview local sem dependências: `npm run preview` (`tools/serve.mjs`, porta 3000).
 - CI/Deploy: `.github/workflows/ci.yml` roda `npm ci` + `npm test` em Pull Requests; `.github/workflows/pages.yml` testa e publica `www/` no GitHub Pages a cada push na `main` (URL: `https://althp.github.io/VIDA-/`).
-- Último deploy verificado: workflow #32 (`50300374848`), concluído com sucesso. O incidente de artefato do workflow #12 permanece registrado na Fase 2.
+- Último deploy verificado: workflow #33 (`50301300309`), concluído com sucesso. O incidente de artefato do workflow #12 permanece registrado na Fase 2.
 - Repositório: `https://github.com/Althp/VIDA-` (público; o código e o histórico são visíveis; os dados pessoais permanecem no aparelho, salvo quando o usuário opta por sincronizar com o Drive).
 - Headers de segurança/cache para Cloudflare Pages em `www/_headers` (ignorado pelo GitHub Pages; útil se migrar para Cloudflare).
 - iOS: workflow `.github/workflows/ios.yml` roda manualmente (`workflow_dispatch`), para não gastar minutos macOS a cada push.
@@ -290,7 +290,7 @@ Critério de aceite: três experiências visuais realmente adequadas a celular, 
 
 ### Prioridade 11 — Auditoria e módulo de cartões de crédito (alta; executar antes da implementação visual P10)
 
-Estado: **planejada, não implementada**. Auditoria de 18/12/2026 sobre a versão 1.8.1, commit `67f2123` (PR #30 documental). Revisão de `core.js`, `finance.js`, `assistant.js`, `home.js`, `sync.js` e testes; blobs locais conferidos com GitHub. Simulações isoladas em VM com dados fictícios, sem acessar ou alterar dados reais. Suíte existente: 98/98 testes aprovados (75 núcleo, 23 interface). A suite genérica não comprova correção do domínio de cartões.
+Estado: P11.1 implementada na proposta 1.8.2; P11.2–P11.6 planejadas. Auditoria de 18/12/2026 sobre a versão 1.8.1, commit `67f2123` (PR #30 documental). Revisão de `core.js`, `finance.js`, `assistant.js`, `home.js`, `sync.js` e testes; blobs locais conferidos com GitHub. Simulações isoladas em VM com dados fictícios, sem acessar ou alterar dados reais. Suíte existente: 98/98 testes aprovados (75 núcleo, 23 interface). A suite genérica não comprova correção do domínio de cartões.
 
 #### Achados comprovados
 
@@ -306,13 +306,18 @@ Estado: **planejada, não implementada**. Auditoria de 18/12/2026 sobre a versã
 | Média | Falta gestão específica de cartão | Não há área dedicada, histórico de faturas, pagamentos parciais, estornos, taxas, antecipações, lembretes de fechamento/vencimento nem conciliação do saldo de cartão com o emissor. Fechamento diário atual é genérico por conta. |
 | Alta | Validação e sincronização específicas ainda inexistentes | Testes existentes cobrem parcelamento genérico, transferências, falha de gravação e sincronização, mas não validam ciclos de faturas, baixas, encargos e conflitos entre dispositivos nesse domínio. |
 
-#### P11.1 — Correção prioritária do Assessor e segurança de lançamentos
-- [ ] Identificar conta/cartão por nome ou pedir confirmação quando ambíguo, nunca escolher silenciosamente outra conta. Oferecer confirmação explícita de valor total × valor da parcela e data.
-- [ ] Diferenciar pagamento de fatura de despesa e propor transferência da conta pagadora para o cartão, com vínculo à fatura quando disponível; nunca duplicar a despesa das compras. Validar o saldo, a conta de origem e o cartão de destino antes de confirmar.
-- [ ] Evitar repetir a baixa em caso de retry/duplo toque e não confirmar lançamento se a gravação falhar. Preservar histórico, sinalizar lançamentos potencialmente duplicados para revisão humana; não reclassificar/apagar automaticamente registros anteriores.
-- [ ] **Incluído na versão 1.8.2 por solicitação do proprietário (18/12/2026): pagamentos parciais e antecipados de cartão.** Permitir registrar quantos pagamentos forem necessários, inclusive antes do fechamento e/ou vencimento, com valor, data, conta pagadora e cartão identificados e confirmação explícita. Cada pagamento deve ser uma transferência distinta do banco para o cartão, reduzindo caixa e obrigação pelo valor efetivamente pago, sem gerar nova despesa, sem exigir quitação integral e sem autorizar pagamentos bancários reais.
-- [ ] Diferenciar repetição acidental/retry (mesma operação) de dois pagamentos legítimos no mesmo dia e mesmo valor; não bloquear pagamentos legítimos com confirmação explícita. Registrar IDs estáveis, preservar os movimentos existentes e oferecer cancelamento/desfazer consistente. Em 1.8.2, sem motor de faturas, não presumir qual fatura recebeu a baixa nem atribuir estado "paga"; a atribuição, saldo por fatura, crédito excedente e conciliação ficam em P11.3/P11.5. Não inventar o limite liberado nem alterar compras antigas.
-- [ ] Teste de regressão de aceite: compra fictícia de R$ 1.000 e três pagamentos antes do vencimento, R$ 300 + R$ 200 + R$ 500, devem reduzir o saldo devedor registrado de R$ 1.000 para R$ 700, R$ 500 e R$ 0 (considerando somente essa compra); reduzir a conta bancária pelos valores pagos, manter a despesa da compra em R$ 1.000 e impedir repetição involuntária do mesmo pagamento. Testar também pagamentos em dias distintos ou no mesmo dia/mesmo valor, rejeição de valor inválido, falha de gravação e cancelamento.
+#### P11.1 — Correção prioritária do Assessor e segurança de lançamentos (1.8.2 — proposta)
+
+Implementada na branch 1.8.2; 113/113 testes locais aprovados (85 núcleo, 28 interface). Revisão/CI/merge/deploy pendentes. O schema v4 e o motor Drive não foram alterados.
+- [x] Identificar conta/cartão por nome ou pedir confirmação quando ambíguo, nunca escolher silenciosamente outra conta. Oferecer confirmação explícita de valor total × valor da parcela e data.
+- [x] Diferenciar pagamento de fatura de despesa e propor transferência da conta pagadora para o cartão, com vínculo à fatura quando disponível; nunca duplicar a despesa das compras. Validar o saldo, a conta de origem e o cartão de destino antes de confirmar.
+- [x] Evitar repetir a baixa em caso de retry/duplo toque e não confirmar lançamento se a gravação falhar. Preservar histórico, sinalizar lançamentos potencialmente duplicados para revisão humana; não reclassificar/apagar automaticamente registros anteriores.
+- [x] **Incluído na versão 1.8.2 por solicitação do proprietário (18/12/2026): pagamentos parciais e antecipados de cartão.** Permitir registrar quantos pagamentos forem necessários, inclusive antes do fechamento e/ou vencimento, com valor, data, conta pagadora e cartão identificados e confirmação explícita. Cada pagamento deve ser uma transferência distinta do banco para o cartão, reduzindo caixa e obrigação pelo valor efetivamente pago, sem gerar nova despesa, sem exigir quitação integral e sem autorizar pagamentos bancários reais.
+- [x] Diferenciar repetição acidental/retry (mesma operação) de dois pagamentos legítimos no mesmo dia e mesmo valor; não bloquear pagamentos legítimos com confirmação explícita. Registrar IDs estáveis, preservar os movimentos existentes e oferecer cancelamento/desfazer consistente. Em 1.8.2, sem motor de faturas, não presumir qual fatura recebeu a baixa nem atribuir estado "paga"; a atribuição, saldo por fatura, crédito excedente e conciliação ficam em P11.3/P11.5. Não inventar o limite liberado nem alterar compras antigas.
+- [x] Teste de regressão de aceite: compra fictícia de R$ 1.000 e três pagamentos antes do vencimento, R$ 300 + R$ 200 + R$ 500, devem reduzir o saldo devedor registrado de R$ 1.000 para R$ 700, R$ 500 e R$ 0 (considerando somente essa compra); reduzir a conta bancária pelos valores pagos, manter a despesa da compra em R$ 1.000 e impedir repetição involuntária do mesmo pagamento. Testar também pagamentos em dias distintos ou no mesmo dia/mesmo valor, rejeição de valor inválido, falha de gravação e cancelamento.
+
+
+Evidências: confirmação de conta/cartão, valor total ou unitário e data; divisão de centavos exata; transferência de pagamento parcial/antecipado com escolha de origem/destino e alerta de saldo registrado insuficiente/crédito; confirmação extra de pagamentos semelhantes; ID estável por operação, retry e cancelamento protegidos; falha de gravação revertida; candidatos históricos de pagamento como despesa sinalizados, sem correção automática. Ação manual Pagar cartão e transferência atual banco→cartão usam a revisão. As datas das parcelas ainda são estimativas mensais, não ciclos de fatura. Sem consulta bancária, validação de fatura real, pagamento bancário, liberação de limite ou conciliação por vencimento; P11.2–P11.6 continuam pendentes. Teste físico Safari/PWA e concorrência entre dispositivos distintos pendentes.
 
 #### P11.2 — Cadastro e limites de cartões
 - [ ] Área Finanças → Cartões; cadastrar vários cartões e editar nome, emissor, cor/bandeira opcional, limite contratado, dia de fechamento e vencimento, saldo/dívida inicial; somente apelido e últimos quatro dígitos opcionais, sem número completo, CVV, senha ou credenciais.
