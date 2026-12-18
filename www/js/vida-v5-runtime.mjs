@@ -266,7 +266,64 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
       return {status:'synced',state:get()};
     });
   }
+  // Drive has no global CAS for a folder of per-device files. Each device
+  // appends immutable snapshots; a later observation merges divergent heads.
+  // Never declare a global all-device sync: lastSync confirms our own upload.
+  async function syncDrive(transport,{choices={},reviewDigests={}}={}){
+    return lock(async()=>{
+      const {r,e}=readEnvelope(),local=strict(e.raw);
+      need(transport&&typeof transport.observe==='function'&&typeof transport.observeLegacy==='function'&&typeof transport.publish==='function','Transporte V5 inválido');
+      for(const legacy of await transport.observeLegacy()){
+        const known=local.meta.schemaMigration?.reconciledSnapshots?.some(s=>s.fileId===legacy.fileId&&s.digest===legacy.digest)||
+          e.reviewedLegacy?.some(s=>s.fileId===legacy.fileId&&s.digest===legacy.digest);
+        if(!known)return quarantine(r,e,{...legacy,revision:legacy.digest},
+          previewLegacyChanges(local,legacy.raw).records.map(x=>({path:JSON.stringify([x.key,x.id]),kind:x.kind})));
+      }
+      const heads=await transport.observe();
+      need(Array.isArray(heads),'Lista de aparelhos inválida');
+      need(new Set(heads.map(h=>h.device)).size===heads.length,'Mais de uma revisão por aparelho; envio bloqueado');
+      if(e.quarantine.length)need(e.quarantine.every(q=>heads.some(h=>h.fileId===q.fileId&&h.digest===q.digest&&reviewDigests[h.device]===h.digest)),
+        'Quarentena pendente ou revisão remota alterada');
+      const peers=e.drivePeers||{},nextPeers=copy(peers);
+      let candidate=local;
+      for(const head of heads){
+        need(id(head.device)&&typeof head.raw==='string'&&typeof head.digest==='string'&&
+          head.digest===await digest(head.raw,cryptoProvider),'Aparelho V5 inválido');
+        if(peers[head.device]?.fileId===head.fileId&&peers[head.device]?.digest===head.digest)continue;
+        let remote;
+        try{remote=strict(head.raw);}catch(error){return quarantine(r,e,{...head,revision:head.digest},[{path:'schema',message:error.message}]);}
+        const baseRaw=peers[head.device]?.raw||e.remoteBase;
+        need(typeof baseRaw==='string','Ancestral V5 indisponível');
+        const base=strict(baseRaw);
+        // Distinct migration sources cannot be silently treated as a common
+        // ancestor even if their schema is identical.
+        if(!peers[head.device] &&
+          base.meta.schemaMigration?.sourceDigest!==remote.meta.schemaMigration?.sourceDigest){
+          return quarantine(r,e,{...head,revision:head.digest},[{path:'migration',message:'Bases V4 de origem diferente; reconciliação obrigatória'}]);
+        }
+        const pref=Object.fromEntries(Object.entries(choices).filter(([k])=>k.startsWith(head.device+':')).map(([k,v])=>[k.slice(head.device.length+1),v]));
+        if(Object.keys(pref).length)need(reviewDigests[head.device]===head.digest,'Prévia remota alterada');
+        const merged=mergeV5(base,candidate,remote,{choices:pref});
+        if(merged.status!=='merged')return quarantine(r,e,{...head,revision:head.digest},merged.conflicts.map(c=>({...c,device:head.device})));
+        candidate=merged.db;
+        nextPeers[head.device]={digest:head.digest,raw:head.raw,fileId:head.fileId};
+      }
+      const own=heads.find(h=>h.device===device);
+      const candidateRaw=rawDB(candidate),backups=await backed(e);
+      const pending={...e,raw:candidateRaw,revision:e.revision+1,backups};
+      saveEnvelope(r,pending);
+      // On a failed upload the local merged candidate is retained with its
+      // previous peer baselines. Retrying performs a fresh three-way merge.
+      const receipt=await transport.publish(candidateRaw,own?device+':'+own.fileId:'');
+      need(receipt.raw===candidateRaw&&receipt.device===device&&receipt.digest===await digest(candidateRaw,cryptoProvider),
+        'Envio V5 não confirmado');
+      const current=readEnvelope();need(same(current.e,pending),'Base local alterada durante envio');
+      nextPeers[device]={digest:receipt.digest,raw:receipt.raw,fileId:receipt.fileId};
+      saveEnvelope(current.r,{...pending,revision:pending.revision+1,drivePeers:nextPeers,lastSync:now()});
+      return {status:'synced',state:get(),observedDevices:heads.length};
+    });
+  }
   const backupList=()=>copy(readEnvelope().e.backups);
   async function exportQuarantine(key){const q=readEnvelope().e.quarantine.find(x=>x.key===key);need(q,'Quarentena ausente');const raw=storage.getItem(q.key);need(typeof raw==='string'&&await digest(raw,cryptoProvider)===q.digest,'Quarentena corrompida');return raw;}
-  return {initialize,migrate,get,preview,confirm,previewLedger,saveLedger,backup,backupList,readBackup,previewRecovery,previewLegacyRecovery,acknowledgeLegacy,rollbackExport,sync,exportQuarantine};
+  return {initialize,migrate,get,preview,confirm,previewLedger,saveLedger,backup,backupList,readBackup,previewRecovery,previewLegacyRecovery,acknowledgeLegacy,rollbackExport,sync,syncDrive,exportQuarantine};
 }
