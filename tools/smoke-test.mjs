@@ -373,7 +373,7 @@ check('saldo por conta até uma data e coleção de fechamentos sincronizável',
   return 'saldo por data e coleção de sync';
 });
 
-check('migração v2 → v3 preserva dados e backup bruto', () => {
+check('migração v2 → schema atual preserva dados e backup bruto', () => {
   const previousBackup = localStorage.getItem('vidaplus.autobackup');
   const old = { version: 2, settings: { name: 'Conta antiga' }, accounts: [{ id: 'acc-bank', name: 'Banco', initial: 1000 }], categories: [], transactions: [{ id: 'keep-tx', type: 'income', amount: 200, accountId: 'acc-bank', date: '2026-12-16' }], events: [], tasks: [], goals: [], rules: [], chat: [] };
   const raw = JSON.stringify(old);
@@ -386,7 +386,7 @@ check('migração v2 → v3 preserva dados e backup bruto', () => {
   assert(localStorage.getItem('vidaplus.autobackup') === raw, 'backup bruto v2 ausente');
   if (previousBackup == null) localStorage.removeItem('vidaplus.autobackup');
   else localStorage.setItem('vidaplus.autobackup', previousBackup);
-  return 'v2 → v3 preserva conta e transação';
+  return 'v2 → schema atual preserva conta e transação';
 });
 
 check('JSON corrompido preserva o bruto', () => {
@@ -543,6 +543,108 @@ check('mesclagem em nuvem: edição mais recente vence no conflito do mesmo regi
   })()`);
   assert(winner === 200, 'a edição mais nova não prevaleceu: ' + winner);
   return 'timestamp 200 prevalece sobre 100';
+});
+
+
+check('migração v3 → v4 preserva fechamentos e dados; restauração verificável', () => {
+  const c = makeSyncContext(async () => { throw new Error('fetch indevido'); });
+  c.run(`db = defaultDB('Antigo'); db.version = 3; delete db.transactionTemplates;
+    db.transactions = [{id:'tx-v3', type:'income', date:'2026-12-01', accountId:'acc-bank', amount:12345}];
+    db.accountClosings = [{id:'close-v3', accountId:'acc-bank', balance:12345, date:'2026-12-01'}];
+    db.events = [{id:'ev-v3', date:'2026-12-01', title:'Agenda'}];
+    db.tasks = [{id:'task-v3', title:'Tarefa'}];
+    db.meta.marker = 'preservar'; localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+    globalThis.before = localStorage.getItem(STORAGE_KEY);
+    db = loadDB();`);
+  assert(c.run("db.version === 4 && db.transactionTemplates.length === 0"), 'schema/coleção');
+  assert(c.run("db.transactions[0].amount === 12345 && db.accountClosings[0].balance === 12345 && db.events[0].id === 'ev-v3' && db.tasks[0].id === 'task-v3' && db.meta.marker === 'preservar'"), 'perda de dados');
+  assert(c.run("localStorage.getItem(AUTOBACKUP_KEY) === before && saveDB()"), 'backup/migração');
+  assert(c.run("localStorage.getItem(AUTOBACKUP_KEY) === before && restoreAutoBackup() && db.transactionTemplates.length === 0 && db.accountClosings[0].id === 'close-v3'"), 'restauração');
+});
+
+check('migração interrompida quando backup local não pode ser confirmado', () => {
+  const c = makeSyncContext(async () => {});
+  c.run(`db = defaultDB('Antigo'); db.version=3; localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+    globalThis.before = localStorage.getItem(STORAGE_KEY);
+    globalThis.origSet = localStorage.setItem;
+    localStorage.setItem = (k,v) => { if (k === AUTOBACKUP_KEY) throw new Error('quota'); origSet(k,v); };
+    db = loadDB();`);
+  assert(c.run("saveDB() === false && localStorage.getItem(STORAGE_KEY) === before"), 'original sobrescrito sem backup');
+});
+
+check('schema futuro não é rebaixado por gravação nem aceito em mesclagem/importação', () => {
+  const c = makeSyncContext(async () => {});
+  c.run(`globalThis.future = {...defaultDB('Novo'), version: DB_VERSION+1, novaColecao:[{id:'novo'}]};
+    globalThis.before = JSON.stringify(future);
+    localStorage.setItem(STORAGE_KEY, before); db = loadDB();`);
+  assert(c.run("db.version === future.version && saveDB() === false && localStorage.getItem(STORAGE_KEY) === before"), 'downgrade local');
+  assert(c.run("importDBText(before) === false && localStorage.getItem(STORAGE_KEY) === before"), 'importação incompatível');
+  assert(c.run("(() => {try {syncMergeDatabases(defaultDB(), future); return false;} catch(e) {return /mais recente/.test(e.message);}})()"), 'merge incompatível');
+});
+
+check('mesclagem v3/v4 preserva modelos e exclusões; registros comuns são mesclados', () => {
+  const c = makeSyncContext(async () => {});
+  c.run(`globalThis.legacy = defaultDB('Antigo'); legacy.version=3; delete legacy.transactionTemplates;
+    legacy.transactions=[{id:'old-tx',type:'income',amount:500}];
+    db=defaultDB('Novo'); db.transactionTemplates=[{id:'tpl',type:'expense',amount:100,description:'Mercado',categoryId:'cat-food',accountId:'acc-bank'}]; saveDB();
+    globalThis.stale = JSON.parse(JSON.stringify(db));
+    globalThis.merged = syncMergeDatabases(db,legacy);`);
+  assert(c.run("merged.version === 4 && merged.transactionTemplates[0].id === 'tpl' && merged.transactions[0].id === 'old-tx'"), 'mesclagem heterogênea');
+  c.run("db.transactionTemplates=[]; saveDB(); globalThis.deleted = syncMergeDatabases(syncMergeDatabases(db,legacy),stale);");
+  assert(c.run("deleted.transactionTemplates.length === 0"), 'modelo excluído reapareceu');
+});
+
+check('projeção: saldo conferido, saldo calculado, limites, transferência, mínimo e somente leitura', () => {
+  run(`db = defaultDB('Projeção'); db.accounts=[{id:'a',initial:10000},{id:'b',initial:4000}];
+    db.accountClosings=[{id:'c',accountId:'a',date:addDays(todayISO(),-2),balance:20000}];
+    db.transactions=[
+      {id:'old',type:'income',accountId:'a',amount:90000,date:addDays(todayISO(),-3)},
+      {id:'current',type:'expense',accountId:'a',amount:2000,date:todayISO()},
+      {id:'b-current',type:'expense',accountId:'b',amount:1000,date:todayISO()},
+      {id:'transfer',type:'transfer',accountId:'a',toAccountId:'b',amount:3000,date:addDays(todayISO(),1)},
+      {id:'expense',type:'expense',accountId:'a',amount:25000,date:addDays(todayISO(),2)},
+      {id:'boundary',type:'income',accountId:'b',amount:9000,date:addDays(todayISO(),30)},
+      {id:'later',type:'income',accountId:'a',amount:4000,date:addDays(todayISO(),90)},
+      {id:'excluded',type:'expense',accountId:'a',amount:900,date:addDays(todayISO(),91)}];
+    globalThis.projBefore=JSON.stringify(db); globalThis.p30=cashProjection(30); globalThis.p90=cashProjection(90);`);
+  assert(run("p30.startBalances.a===18000 && p30.startBalances.b===3000 && p30.startingTotal===21000"), 'saldo inicial');
+  assert(run("p30.endBalances.a===-10000 && p30.endBalances.b===15000 && p30.endingTotal===5000 && p30.lowest.total===-4000"), 'saldo/mínimo/transferência');
+  assert(run("p30.points.length===31 && p90.points.length===91 && p90.endingTotal===9000 && p90.events.every(e=>e.id!=='tx:excluded')"), 'limites');
+  assert(run("JSON.stringify(db)===projBefore"), 'projeção alterou dados');
+});
+check('projeção: recorrência materializada não duplica; inativas e datas inválidas descartadas', () => {
+  run(`db=defaultDB('Recorrência'); db.rules=[{id:'r',active:true,day:31,type:'expense',accountId:'acc-bank',amount:1000},{id:'inactive',active:false,day:10,accountId:'acc-bank',amount:500}];
+    db.transactions=[{id:'already',ruleId:'r',type:'expense',accountId:'acc-bank',amount:1000,date:'2027-02-28'},
+      {id:'invalid',type:'expense',accountId:'acc-bank',amount:10000,date:'2027-02-30'}];
+    globalThis.ev=projectionEvents('2027-01-31','2027-03-31');`);
+  assert(run("ev.length===2 && ev.some(x=>x.id==='tx:already') && ev.some(x=>x.id==='rule:r:2027-03' && x.date==='2027-03-31')"), 'duplicação ou recorrência ausente');
+  assert(!run("isValidDateISO('2027-02-30')") && run("isValidDateISO('2028-02-29')"), 'validade de datas');
+});
+
+checkAsync('Drive rejeita snapshot futuro antes de aplicar ou fazer upload', async () => {
+  const drive=makeFakeDrive(), a=makeSyncContext(drive.fetch), b=makeSyncContext(drive.fetch);
+  a.run("db=defaultDB('A'); saveDB();"); await a.run("driveSyncWithToken('fake-token')");
+  const file=[...drive.files.values()].find(f=>f.name.startsWith('vida-plus-device-'));
+  const future=JSON.parse(file.content); future.version=99; file.content=JSON.stringify(future);
+  b.run("db=defaultDB('B'); saveDB();"); const before=b.store['vidaplus.v2'];
+  let rejected=false; try { await b.run("driveSyncWithToken('fake-token')"); } catch(e) { rejected=/mais recente/.test(e.message); }
+  assert(rejected && b.store['vidaplus.v2']===before && !b.store['vidaplus.drive.lastSyncAt'] && drive.files.size===2, 'snapshot incompatível aplicado ou enviado');
+});
+
+
+checkAsync('Drive mescla modelo v4 e snapshot v3, propaga edição e exclusão', async () => {
+  const drive=makeFakeDrive(), a=makeSyncContext(drive.fetch), b=makeSyncContext(drive.fetch);
+  a.run("db=defaultDB('A'); db.transactionTemplates=[{id:'model',type:'income',amount:1000,description:'Salário',categoryId:'cat-salary',accountId:'acc-bank'}]; saveDB();");
+  await a.run("driveSyncWithToken('fake-token')");
+  const folder=[...drive.files.values()].find(f=>f.mimeType==='application/vnd.google-apps.folder');
+  const old=b.run("JSON.stringify({...defaultDB('Legado'), version:3, transactionTemplates:undefined, transactions:[{id:'legacy-tx',type:'income',amount:50,accountId:'acc-bank',date:todayISO()}]})");
+  drive.files.set('legacy',{id:'legacy',name:'vida-plus-device-legacy.json',parents:[folder.id],content:old});
+  b.run("db=defaultDB('B'); saveDB();"); await b.run("driveSyncWithToken('fake-token')");
+  assert(b.run("db.transactionTemplates[0].id==='model' && db.transactions.some(t=>t.id==='legacy-tx')"),'snapshot legado e modelo não mesclaram');
+  b.run("db.transactionTemplates[0].amount=2000; saveDB();"); await b.run("driveSyncWithToken('fake-token')"); await a.run("driveSyncWithToken('fake-token')");
+  assert(a.run("db.transactionTemplates[0].amount===2000"),'edição não propagou');
+  a.run("db.transactionTemplates=[]; saveDB();"); await a.run("driveSyncWithToken('fake-token')"); await b.run("driveSyncWithToken('fake-token')");
+  assert(b.run("db.transactionTemplates.length===0 && db.transactions.some(t=>t.id==='legacy-tx')"),'exclusão não propagou ou perdeu registro legado');
 });
 
 await Promise.all(pending);
