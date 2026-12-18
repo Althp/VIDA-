@@ -76,8 +76,8 @@ npm test
 
 Executa duas suítes:
 
-- `tools/smoke-test.mjs` (69 testes) — carrega os módulos em `vm` e valida lançamentos, CSV, backups, versão, mesclagem Drive simulada entre aparelhos, conflitos, exclusões, modelos, projeções, migração v3 → v4 e bloqueio de snapshots de schema futuro e regressões de primeira sincronização.
-- `tools/ui-test.mjs` (19 testes) — monta o app no jsdom e simula navegação, lançamentos, calendário, backup, modelos (criação/edição/uso/exclusão), projeção 30/90 dias e painel Drive.
+- `tools/smoke-test.mjs` (75 testes) — carrega os módulos em `vm` e valida lançamentos, CSV, backups, versão, mesclagem Drive simulada entre aparelhos, conflitos, exclusões, modelos, projeções, migração v3 → v4 e bloqueio de snapshots de schema futuro e regressões de primeira sincronização.
+- `tools/ui-test.mjs` (23 testes) — monta o app no jsdom e simula navegação, lançamentos, calendário, backup, modelos (criação/edição/uso/exclusão), projeção 30/90 dias e painel Drive.
 
 Individualmente: `npm run test:smoke` e `npm run test:ui`. O GitHub Actions roda `npm test` em Pull Requests (`.github/workflows/ci.yml`) e antes de cada deploy no Pages (`.github/workflows/pages.yml`).
 
@@ -164,10 +164,20 @@ Observações:
 
 
 
-### Personalização e sugestões (1.8.0 — proposta)
+### Personalização e sugestões (1.8.0)
 
 - Novo lançamento: descrição e tipo geram sugestões de categoria/conta baseadas exclusivamente no histórico local; a aplicação é opcional, editável e não grava dados até salvar.
 - Início → Personalizar: escolha e ordene seis cartões, restaure o padrão ou cancele. As preferências são locais por aparelho e independentes da base financeira; segurança e backup permanecem acessíveis.
 - Toque: controles de formulário com fonte adequada e botões sem ampliação por toque duplo; zoom intencional continua disponível. A validação física em Safari/PWA permanece pendente.
 - Importação CSV/OFX adiada; exportação CSV existente não foi removida.
 - 88 testes aprovados localmente (69 de núcleo e 19 de interface); sem alteração do schema v4.
+
+
+### Auditoria geral e refinamento (1.8.1 — proposta)
+
+- Campos monetários distinguem valor inválido de zero; fechamento diário valida todas as contas antes de alterar qualquer saldo.
+- Criação, edição, exclusão/desfazer de lançamentos e fechamento diário restauram a base em memória se a gravação local falhar; criação/edição e fechamento preservam o formulário para nova tentativa.
+- Diagnóstico de integridade de lançamentos apenas informa problemas; não altera histórico. Projeções não criam saldos para contas inexistentes. Valores legados incompatíveis podem deixar indicadores incompletos; verifique os alertas.
+- Saldos em lote com uma passagem pelo histórico; comparação de meses encerrados completos, limites de orçamento em centavos e ordenação por data/criação. Saldo total continua incluindo lançamentos futuros.
+- Layout estreito, valores longos, foco e navegação acessível refinados. Renderização de navegador real e testes físicos Safari/PWA pendentes.
+- 98 testes locais aprovados (75 núcleo e 23 interface). Schema v4 e sincronização Drive não alterados. P6 CSV/OFX permanece adiada.
