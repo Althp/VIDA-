@@ -4,7 +4,7 @@
    Vida+ — núcleo: utilitários, armazenamento, cálculos, UI base
    ============================================================ */
 
-const APP_VERSION = '1.6.1';
+const APP_VERSION = '1.6.2';
 const STORAGE_KEY = 'vidaplus.v2';
 const DB_VERSION = 4;
 const AUTOBACKUP_KEY = 'vidaplus.autobackup';
@@ -138,7 +138,7 @@ function fmtDateLong(iso, forceYear = false) {
   return `${WEEKDAYS[d.getDay()]}, ${d.getDate()} de ${MONTHS[d.getMonth()]}${showYear ? ' de ' + y : ''}`;
 }
 function isValidDateISO(iso) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(String(iso || '')) && !isNaN(fromISO(iso).getTime());
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(iso || '')) && toISO(fromISO(iso)) === iso;
 }
 function clampDay(mk, day) {
   return `${mk}-${pad2(Math.min(Math.max(1, day || 1), daysInMonth(mk)))}`;
@@ -187,6 +187,14 @@ function defaultDB(name = '') {
   };
 }
 
+function newerDBSchema(raw) {
+  return raw && Number(raw.version) > DB_VERSION;
+}
+
+function assertCompatibleDB(raw) {
+  if (newerDBSchema(raw)) throw new Error('Dados de uma versão mais recente do Vida+. Atualize o aplicativo antes de continuar.');
+}
+
 function normalizeDB(raw) {
   const d = defaultDB();
   if (!raw || typeof raw !== 'object') return d;
@@ -216,10 +224,12 @@ function loadDB() {
           try { localStorage.setItem(CORRUPT_KEY, raw); } catch (e2) { /* ignora */ }
         }
         if (parsed && typeof parsed === 'object') {
-          if (parsed.version !== DB_VERSION) {
+          if (!newerDBSchema(parsed) && parsed.version !== DB_VERSION) {
             try { localStorage.setItem(AUTOBACKUP_KEY, raw); } catch (e3) { /* ignora */ }
           }
-          return normalizeDB(parsed);
+          const loaded = normalizeDB(parsed);
+          if (newerDBSchema(parsed)) loaded.version = parsed.version;
+          return loaded;
         }
       }
     }
@@ -243,9 +253,11 @@ function restoreAutoBackup() {
     return false;
   }
   if (!parsed || typeof parsed !== 'object') { toast('Backup automático inválido'); return false; }
+  if (newerDBSchema(parsed)) { toast('Atualize o Vida+ antes de restaurar este backup'); return false; }
+  const previous = db;
   db = normalizeDB(parsed);
   db.settings.onboarded = true;
-  saveDB();
+  if (!saveDB()) { db = previous; return false; }
   applyTheme();
   if (typeof refresh === 'function') refresh();
   toast('Backup automático restaurado');
@@ -310,6 +322,8 @@ function syncCompareStamp(a, b, leftData = '', rightData = '') {
 }
 
 function syncMergeDatabases(local, remote) {
+  assertCompatibleDB(local);
+  assertCompatibleDB(remote);
   const left = normalizeDB(local);
   const right = normalizeDB(remote);
   const leftState = syncMeta(left);
@@ -353,12 +367,19 @@ function saveDB() {
     if (typeof localStorage !== 'undefined') {
       let previous = null;
       try { previous = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); } catch (e) { previous = null; }
+      assertCompatibleDB(previous);
+      assertCompatibleDB(db);
+      if (previous && previous.version !== DB_VERSION) {
+        const rawPrevious = localStorage.getItem(STORAGE_KEY);
+        localStorage.setItem(AUTOBACKUP_KEY, rawPrevious);
+        if (localStorage.getItem(AUTOBACKUP_KEY) !== rawPrevious) throw new Error('Backup da migração não confirmado');
+      }
       if (!SYNC_APPLYING_REMOTE) syncStampLocalChanges(db, previous);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
       return true;
     }
   } catch (e) {
-    try { toast('Não foi possível salvar os dados'); } catch (e2) { /* ignora */ }
+    try { toast(e.message && e.message.includes('versão mais recente') ? e.message : 'Não foi possível salvar os dados'); } catch (e2) { /* ignora */ }
     return false;
   }
   return false;
@@ -935,16 +956,22 @@ function importDBText(text) {
     toast('Esse arquivo não parece ser um backup do Vida+');
     return false;
   }
+  if (newerDBSchema(parsed)) { toast('Atualize o Vida+ antes de importar este backup'); return false; }
   confirmSheet({
     title: 'Importar dados',
     message: 'Isso substitui todos os dados atuais pelos dados do backup. Deseja continuar?',
     confirmLabel: 'Importar',
     danger: true,
     onConfirm() {
-      try { localStorage.setItem(AUTOBACKUP_KEY, JSON.stringify(db)); } catch (e) { /* ignora */ }
+      const previous = db;
+      try {
+        const backup = JSON.stringify(db);
+        localStorage.setItem(AUTOBACKUP_KEY, backup);
+        if (localStorage.getItem(AUTOBACKUP_KEY) !== backup) throw new Error('Backup não confirmado');
+      } catch (e) { toast('Importação cancelada: não foi possível confirmar o backup local'); return; }
       db = normalizeDB(parsed);
       db.settings.onboarded = true;
-      saveDB();
+      if (!saveDB()) { db = previous; return; }
       applyTheme();
       closeSheet(true);
       refresh();

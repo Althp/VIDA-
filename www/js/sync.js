@@ -121,6 +121,7 @@ function driveApi(path, token, options = {}) {
 
 function driveApplyMerged(parsed) {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Array.isArray(parsed.transactions) || !Array.isArray(parsed.categories)) return false;
+  if (newerDBSchema(parsed) || newerDBSchema(db)) return false;
   const previous = db;
   try {
     const backup = JSON.stringify(db);
@@ -190,6 +191,7 @@ async function driveReadSnapshot(fileId, token) {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Array.isArray(parsed.transactions) || !Array.isArray(parsed.categories)) {
     throw new Error('O arquivo de dados do Drive não é um backup válido do Vida+.');
   }
+  assertCompatibleDB(parsed);
   return parsed;
 }
 
@@ -219,6 +221,12 @@ async function driveSyncWithToken(token) {
   if (driveSyncBusy) throw new Error('A sincronização já está em andamento.');
   driveSyncBusy = true;
   try {
+    const localRaw = localStorage.getItem(STORAGE_KEY);
+    if (localRaw) {
+      let stored = null;
+      try { stored = JSON.parse(localRaw); } catch (e) { /* JSON corrompido já é preservado por loadDB */ }
+      assertCompatibleDB(stored);
+    }
     syncMeta(db);
     const folderId = await driveEnsureFolder(token);
     const q = `'${folderId}' in parents and name contains '${DRIVE_FILE_PREFIX}' and trashed = false`;

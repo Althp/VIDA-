@@ -7,7 +7,7 @@ App completo em HTML/CSS/JS (mobile-first, em português) empacotado para iOS co
 ## Funcionalidades
 
 - **Início**: saldo total, receitas/despesas do mês, insights automáticos, ações rápidas, próximos 7 dias (eventos, tarefas e contas fixas), metas e acesso ao assessor.
-- **Finanças**: contas (corrente, dinheiro, poupança), transações (despesa, receita, transferência) com parcelamento (até 24x, com edição/exclusão da compra inteira e indicação "Parcela i/n"), busca e filtros, exportação CSV (com coluna Parcela), orçamentos por categoria, metas de economia com depósitos, contas fixas recorrentes e relatórios (rosca por categoria e evolução mensal).
+- **Finanças**: contas (corrente, dinheiro, poupança), transações (despesa, receita, transferência) com parcelamento (até 24x, com edição/exclusão da compra inteira e indicação "Parcela i/n"), busca e filtros, exportação CSV (com coluna Parcela), orçamentos por categoria, metas de economia com depósitos, contas fixas recorrentes, fechamento diário por conta e comparação mensal, modelos reutilizáveis de receita/despesa e projeções de caixa de 30/90 dias.
 - **Agenda**: calendário mensal, eventos com horário, local, cor, observações e lembretes (notificação nativa no iOS), tarefas e contas fixas do dia.
 - **Tarefas**: adição rápida, filtros (abertas, hoje, próximas, concluídas), prazos, hora e prioridade.
 - **Assessor**: chat em linguagem natural. Exemplos:
@@ -76,8 +76,8 @@ npm test
 
 Executa duas suítes:
 
-- `tools/smoke-test.mjs` (39 testes) — carrega os módulos em `vm` e valida lançamentos, CSV, backups, versão, mesclagem Drive simulada entre dois aparelhos, conflitos e exclusões.
-- `tools/ui-test.mjs` (12 testes) — monta o app no jsdom e simula a navegação, lançamentos, agenda, backup e o painel de sincronização do Drive.
+- `tools/smoke-test.mjs` (49 testes) — carrega os módulos em `vm` e valida lançamentos, CSV, backups, versão, mesclagem Drive simulada entre aparelhos, conflitos, exclusões, modelos, projeções, migração v3 → v4 e bloqueio de snapshots de schema futuro.
+- `tools/ui-test.mjs` (16 testes) — monta o app no jsdom e simula navegação, lançamentos, calendário, backup, modelos (criação/edição/uso/exclusão), projeção 30/90 dias e painel Drive.
 
 Individualmente: `npm run test:smoke` e `npm run test:ui`. O GitHub Actions roda `npm test` em Pull Requests (`.github/workflows/ci.yml`) e antes de cada deploy no Pages (`.github/workflows/pages.yml`).
 
@@ -111,7 +111,7 @@ Observações:
 
 Depois de configurar o Client ID OAuth do app, abra **Ajustes → Sincronizar no Google Drive** e toque em **Entrar no Google e sincronizar** nos aparelhos. Use a mesma conta Google em todos. Na primeira conexão, o Vida+ cria a pasta **Vida+** no Drive; cada aparelho mantém seu próprio arquivo JSON nessa pasta. Ao sincronizar, os arquivos são mesclados por registro, conflitos usam carimbos de edição, exclusões são propagadas e um backup local é salvo antes da aplicação.
 
-A sincronização é iniciada manualmente e precisa de internet. O botão **Sincronizar agora** mostra a data e hora da última sincronização concluída com sucesso neste aparelho; o horário é local e não indica sincronização ao vivo. O login usa o escopo `drive.file`, que limita o acesso aos arquivos criados pelo Vida+; o token de acesso fica apenas em memória e não é salvo no armazenamento do app. Os dados continuam também no aparelho. A API do Drive mantém histórico de revisões do arquivo.
+A sincronização é iniciada manualmente e precisa de internet. O botão **Sincronizar agora** mostra a data e hora da última sincronização concluída com sucesso neste aparelho; o horário é local e não indica sincronização ao vivo. O login usa o escopo `drive.file`, que limita o acesso aos arquivos criados pelo Vida+; o token de acesso fica apenas em memória e não é salvo no armazenamento do app. Os dados continuam também no aparelho. A API do Drive mantém histórico de revisões do arquivo. Atualize todos os aparelhos antes de usar novos formatos: clientes antigos não conhecem coleções introduzidas posteriormente. O schema atual é v4; a versão atualizada recusa snapshots de schema futuro e protege a gravação local quando não consegue confirmar backup de migração. A compatibilidade simulada v3/v4 não garante o comportamento de uma PWA antiga instalada.
 
 ### Configuração única do Google
 

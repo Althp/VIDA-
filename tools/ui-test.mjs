@@ -364,6 +364,59 @@ await check('fechamento diário e comparação mensal por conta', async () => {
   return 'conferência, persistência idempotente e relatório mensal';
 });
 
+
+await check('modelos: criar, editar, usar, cancelar, confirmar, persistir e excluir sem apagar transação', async () => {
+  run("closeSheet(true); db.transactionTemplates=[]; saveDB(); switchTab('finance'); state.finTab='transacoes'; renderFinance();");
+  const count=run('db.transactions.length');
+  $('[data-fin-act="templates"]').click();
+  $('#template-new').click();
+  $('#template-description').value='Padaria teste';
+  $('#template-amount').value='35,50';
+  $('#template-category').value='cat-food';
+  $('#template-account').value='acc-bank';
+  $('#template-save').click();
+  assert(run("db.transactionTemplates.length===1 && db.transactionTemplates[0].amount===3550") && run('db.transactions.length')===count,'criação/persistência indevida');
+  $('[data-template-edit]').click();
+  $('#template-amount').value='42,00'; $('#template-save').click();
+  assert(run("db.transactionTemplates[0].amount===4200 && loadDB().transactionTemplates[0].amount===4200"),'edição não persistiu');
+  $('[data-template-use]').click();
+  assert($('#tx-note').value==='Padaria teste' && $('#tx-amount').value==='42,00' && $('#tx-acc').value==='acc-bank','formulário não preenchido');
+  assert(run('db.transactions.length')===count,'usar modelo criou lançamento');
+  $('.sheet .form-actions [data-close]').click(); run('closeSheet(true)');
+  assert(run('db.transactions.length')===count,'cancelar criou lançamento');
+  $('[data-fin-act="templates"]').click(); $('[data-template-use]').click();
+  $('#tx-save').click();
+  assert(run("db.transactions.length")===count+1 && run("db.transactions.some(t=>t.note==='Padaria teste' && t.amount===4200 && t.categoryId==='cat-food' && t.accountId==='acc-bank')"),'confirmação não gravou');
+  run('closeSheet(true); openTransactionTemplatesSheet()'); $('[data-template-delete]').click(); $('[data-confirm]').click();
+  assert(run('db.transactionTemplates.length')===0 && run('db.transactions.length')===count+1,'exclusão afetou transação');
+  run('closeSheet(true)');
+});
+
+await check('projeção: abas 30/90 dias e renderização não alteram dados', async () => {
+  run("switchTab('finance'); state.finTab='projecao'; state.projectionDays=30; renderFinance();");
+  const before=run('JSON.stringify(db)');
+  assert($('#fin-tab-projecao').getAttribute('aria-selected')==='true' && $('[data-projection-days="30"]').getAttribute('aria-pressed')==='true','estado inicial');
+  $('[data-projection-days="90"]').click();
+  assert($('[data-projection-days="90"]').getAttribute('aria-pressed')==='true' && run('state.projectionDays===90'),'seleção 90 dias');
+  assert($('.projection-chart') && $('.projection-account-list') && run('JSON.stringify(db)')===before,'gráfico/contas ou mutação');
+});
+
+await check('agenda: grade bissexta, navegação mantém seleção no mês e lista do dia', async () => {
+  run(`closeSheet(true); state.agMonth='2028-01'; state.agDay='2028-01-31';
+    db.events.push({id:'calendar-event',date:'2028-02-29',title:'Evento bissexto',start:'10:00'});
+    db.tasks.push({id:'calendar-task',due:'2028-02-29',title:'Tarefa bissexta'});
+    switchTab('agenda');`);
+  $('[data-ag-act="next"]').click();
+  assert(run("state.agMonth==='2028-02' && state.agDay==='2028-02-29'"),'dia fora do mês');
+  assert($$('.cal-grid [data-ag-day]').length===29 && $$('.cal-weekdays span').length===7,'grade incorreta');
+  assert($$('.cal-grid .blank').length===2 && $('[data-ag-day="2028-02-29"]').getAttribute('aria-pressed')==='true','alinhamento e seleção');
+  assert(/Evento bissexto/.test($('#view-agenda').textContent) && /Tarefa bissexta/.test($('#view-agenda').textContent),'lista do dia não corresponde à seleção');
+  $('[data-ag-day="2028-02-10"]').click();
+  assert(run("state.agDay==='2028-02-10'") && !/Evento bissexto/.test($('#view-agenda').textContent),'seleção direta');
+  $('[data-ag-act="prev"]').click(); assert(run("state.agDay==='2028-01-10'"),'mês anterior');
+  $('[data-ag-act="today"]').click(); assert(run("state.agDay===todayISO() && state.agMonth===currentMonth()") && $('.cal-day.today').getAttribute('aria-current')==='date','hoje');
+});
+
 let fail = 0;
 for (const r of results) {
   if (!r.ok) fail++;
