@@ -178,7 +178,7 @@ function homeHTML() {
     </div>
 
     <div class="hero" data-home-card="balance">
-      <div class="hero-label">${icon('wallet')}Saldo total</div>
+      <div class="hero-label">${icon('wallet')}Saldo total · inclui lançamentos futuros</div>
       <div class="hero-balance">${esc(fmtMoney(balance))}</div>
       <div class="hero-row">
         <div class="hero-stat">

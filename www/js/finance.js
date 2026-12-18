@@ -10,7 +10,7 @@ function materializeRules() {
   const mk = currentMonth();
   const today = todayISO();
   for (const rule of db.rules) {
-    if (!rule.active) continue;
+    if (!rule.active || !getAccount(rule.accountId) || !Number.isSafeInteger(Number(rule.amount)) || Number(rule.amount) <= 0) continue;
     const day = Math.min(Math.max(1, Number(rule.day) || 1), daysInMonth(mk));
     const date = `${mk}-${pad2(day)}`;
     if (date > today) continue;
@@ -37,6 +37,9 @@ function materializeRules() {
 function renderFinance() {
   const el = document.getElementById('view-finance');
   if (!el) return;
+  const integrity = financeIntegrityReport();
+  const hasIssues = Object.values(integrity).some((count) => count > 0);
+  const warning = hasIssues ? '<div class="card finance-integrity" role="status"><strong>Há lançamentos que precisam de revisão.</strong><p>Verifique valores, datas, contas e categorias. Nenhum histórico foi alterado automaticamente. Saldos e projeções podem estar incompletos.</p></div>' : '';
   const tabs = [['resumo', 'Resumo'], ['transacoes', 'Transações'], ['orcamentos', 'Orçamentos'], ['metas', 'Metas'], ['fechamentos', 'Fechamentos'], ['projecao', 'Projeção']];
   el.innerHTML = `
     <div class="page-head">
@@ -46,6 +49,7 @@ function renderFinance() {
       </div>
       <button class="icon-btn" type="button" data-fin-act="settings" aria-label="Ajustes">${icon('settings')}</button>
     </div>
+    ${warning}
     <div class="seg" id="fin-seg" role="tablist" aria-label="Seções financeiras">
       ${tabs.map(([k, l]) => `<button class="seg-btn ${state.finTab === k ? 'active' : ''}" id="fin-tab-${k}" role="tab" aria-selected="${state.finTab === k}" aria-controls="fin-body" tabindex="${state.finTab === k ? '0' : '-1'}" type="button" data-fintab="${k}">${l}</button>`).join('')}
     </div>
@@ -55,6 +59,13 @@ function renderFinance() {
   el.onchange = onFinanceInput;
   el.onkeydown = onFinanceKeydown;
   renderFinBody();
+  const selected = el.querySelector('[role="tab"][aria-selected="true"]');
+  const seg = el.querySelector('#fin-seg');
+  if (selected && seg) {
+    const bounds = seg.getBoundingClientRect(), tab = selected.getBoundingClientRect();
+    if (tab.left < bounds.left) seg.scrollLeft += tab.left - bounds.left;
+    else if (tab.right > bounds.right) seg.scrollLeft += tab.right - bounds.right;
+  }
 }
 
 function onFinanceKeydown(e) {
@@ -149,7 +160,8 @@ function onFinanceClick(e) {
 
 function onFinanceInput(e) {
   if (e.target && e.target.id === 'fin-close-date') {
-    state.finCloseDate = e.target.value || todayISO();
+    if (!isValidDateISO(e.target.value) || e.target.value > todayISO()) return;
+    state.finCloseDate = e.target.value;
     renderFinBody();
     return;
   }
@@ -167,6 +179,8 @@ function onFinanceInput(e) {
 function finClosingsHTML() {
   const date = state.finCloseDate || todayISO();
   const mk = state.finMonth || currentMonth();
+  const balances = accountBalancesAt(date);
+  const closings = new Map(db.accountClosings.map((record) => [record.id, record]));
   return `<section class="card close-card">
     <div class="section-head"><div><p class="eyebrow">Conferência por banco</p><h2>Fechamento diário</h2></div></div>
     <p class="hint">Informe o saldo real de cada conta no fim do dia. Compare com o saldo calculado pelos lançamentos até essa data.</p>
@@ -174,15 +188,15 @@ function finClosingsHTML() {
     <input class="input" id="fin-close-date" type="date" value="${esc(date)}" max="${todayISO()}">
     <div class="close-account-list">${db.accounts.map((a) => {
       const id = `close:${date}:${a.id}`;
-      const record = db.accountClosings.find((c) => c.id === id);
-      const expected = accountBalanceAt(a, date);
+      const record = closings.get(id);
+      const expected = balances.get(a.id);
       const actual = record ? Number(record.balance) : null;
       const diff = actual == null ? null : actual - expected;
       return `<div class="close-account" data-account-id="${esc(a.id)}">
         <div class="close-account-head"><strong>${esc(a.name)}</strong><span class="row-sub">${esc(accountTypeLabel(a.type))}</span></div>
         <label class="field-label" for="close-balance-${esc(a.id)}">Saldo real no dia</label>
         <input class="input" id="close-balance-${esc(a.id)}" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${record ? esc(amountToInput(actual)) : ''}" data-close-account="${esc(a.id)}" aria-describedby="close-diff-${esc(a.id)}">
-        <div class="close-compare"><span>Saldo calculado: <b>${esc(fmtMoney(expected))}</b></span><span id="close-diff-${esc(a.id)}" class="close-diff ${diff == null ? '' : diff === 0 ? 'match' : 'mismatch'}">${diff == null ? 'Informe o saldo para comparar' : diff === 0 ? 'Conferido' : `Diferença: ${esc(fmtMoney(diff))}`}</span></div>
+        <div class="close-compare"><span>Saldo calculado: <b>${esc(fmtMoney(expected))}</b></span><span id="close-diff-${esc(a.id)}" aria-live="polite" class="close-diff ${diff == null ? '' : diff === 0 ? 'match' : 'mismatch'}">${diff == null ? 'Informe o saldo para comparar' : diff === 0 ? 'Conferido' : `Diferença: ${esc(fmtMoney(diff))}`}</span></div>
       </div>`;
     }).join('')}</div>
     <button class="btn primary block" type="button" data-close-save>Salvar fechamento do dia</button>
@@ -195,19 +209,21 @@ function finClosingsHTML() {
   </section>`;
 }
 
-function projectionOpeningBalance(account, today) {
+function projectionOpeningBalance(account, today, calculated) {
   const latest = db.accountClosings
     .filter((c) => c.accountId === account.id && c.date && c.date <= today)
     .sort((a, b) => b.date.localeCompare(a.date))[0];
-  if (!latest) return accountBalanceAt(account, today);
+  if (!latest) return calculated?.get(account.id) ?? accountBalanceAt(account, today);
   let balance = Number(latest.balance) || 0;
   for (const tx of db.transactions) {
     if (!tx.date || tx.date <= latest.date || tx.date > today) continue;
-    if (tx.type === 'income' && tx.accountId === account.id) balance += Number(tx.amount) || 0;
-    else if (tx.type === 'expense' && tx.accountId === account.id) balance -= Number(tx.amount) || 0;
+    const amount = Number(tx.amount);
+    if (!Number.isSafeInteger(amount)) continue;
+    if (tx.type === 'income' && tx.accountId === account.id) balance += amount;
+    else if (tx.type === 'expense' && tx.accountId === account.id) balance -= amount;
     else if (tx.type === 'transfer') {
-      if (tx.accountId === account.id) balance -= Number(tx.amount) || 0;
-      if (tx.toAccountId === account.id) balance += Number(tx.amount) || 0;
+      if (tx.accountId === account.id) balance -= amount;
+      if (tx.toAccountId === account.id) balance += amount;
     }
   }
   return balance;
@@ -215,7 +231,12 @@ function projectionOpeningBalance(account, today) {
 
 function projectionEvents(startDate, endDate) {
   const events = [];
+  const accounts = new Set(db.accounts.map((account) => account.id));
+  const scheduled = new Set();
   for (const tx of db.transactions) {
+    if (tx.ruleId) scheduled.add(JSON.stringify([tx.ruleId, monthKey(tx.date)]));
+    if (!accounts.has(tx.accountId) || (tx.type === 'transfer' && (!accounts.has(tx.toAccountId) || tx.accountId === tx.toAccountId))) continue;
+    if (!Number.isSafeInteger(Number(tx.amount)) || Number(tx.amount) <= 0) continue;
     if (!isValidDateISO(tx.date) || tx.date <= startDate || tx.date > endDate) continue;
     if (tx.type === 'transfer') {
       events.push({ id: `tx:${tx.id}`, date: tx.date, type: 'transfer', amount: Number(tx.amount) || 0, accountId: tx.accountId, toAccountId: tx.toAccountId, description: tx.note || 'Transferência', source: 'Lançamento futuro' });
@@ -225,14 +246,14 @@ function projectionEvents(startDate, endDate) {
   }
 
   for (const rule of db.rules) {
-    if (!rule.active || !getAccount(rule.accountId)) continue;
+    if (!rule.active || !accounts.has(rule.accountId) || !Number.isSafeInteger(Number(rule.amount)) || Number(rule.amount) <= 0) continue;
     const firstMonth = monthKey(addDays(startDate, 1));
     const lastMonth = monthKey(endDate);
     let month = firstMonth;
     while (month <= lastMonth) {
       const day = Math.min(31, Math.max(1, Number(rule.day) || 1));
       const date = clampDay(month, day);
-      const materialized = db.transactions.some((tx) => tx.ruleId === rule.id && monthKey(tx.date) === month);
+      const materialized = scheduled.has(JSON.stringify([rule.id, month]));
       if (date > startDate && date <= endDate && !materialized) {
         events.push({ id: `rule:${rule.id}:${month}`, date, type: rule.type === 'income' ? 'income' : 'expense', amount: Number(rule.amount) || 0, accountId: rule.accountId, description: rule.description || 'Recorrência', source: 'Conta fixa prevista' });
       }
@@ -245,7 +266,8 @@ function projectionEvents(startDate, endDate) {
 function cashProjection(days) {
   const startDate = todayISO();
   const endDate = addDays(startDate, days);
-  const balances = Object.fromEntries(db.accounts.map((account) => [account.id, projectionOpeningBalance(account, startDate)]));
+  const calculated = accountBalancesAt(startDate);
+  const balances = Object.fromEntries(db.accounts.map((account) => [account.id, projectionOpeningBalance(account, startDate, calculated)]));
   const startBalances = { ...balances };
   const events = projectionEvents(startDate, endDate);
   const eventsByDate = new Map();
@@ -354,8 +376,11 @@ function updateClosingDifference(input) {
   const out = document.getElementById(`close-diff-${input.dataset.closeAccount}`);
   if (!account || !out) return;
   const expected = accountBalanceAt(account, date);
-  if (!input.value.trim()) { out.textContent = 'Informe o saldo para comparar'; out.className = 'close-diff'; return; }
-  const diff = parseMoney(input.value) - expected;
+  if (!input.value.trim()) { input.removeAttribute('aria-invalid'); out.textContent = 'Informe o saldo para comparar'; out.className = 'close-diff'; return; }
+  const parsed = parseMoneyField(input.value);
+  input.setAttribute('aria-invalid', String(parsed === null));
+  if (parsed === null) { out.textContent = 'Saldo inválido'; out.className = 'close-diff mismatch'; return; }
+  const diff = parsed - expected;
   out.textContent = diff === 0 ? 'Conferido' : `Diferença: ${fmtMoney(diff)}`;
   out.className = `close-diff ${diff === 0 ? 'match' : 'mismatch'}`;
 }
@@ -365,16 +390,22 @@ function saveDailyClosing() {
   if (!isValidDateISO(date) || date > todayISO()) { toast('Escolha uma data válida até hoje.'); return; }
   const inputs = $$('[data-close-account]');
   if (inputs.length !== db.accounts.length || inputs.some((input) => !input.value.trim())) { toast('Preencha o saldo de todas as contas.'); return; }
+  const entries = inputs.map((input) => ({ input, accountId: input.dataset.closeAccount, balance: parseMoneyField(input.value) }));
+  const ids = new Set(entries.map((entry) => entry.accountId));
+  if (ids.size !== db.accounts.length || db.accounts.some((account) => !ids.has(account.id))) {
+    toast('A lista de contas mudou. Abra o fechamento novamente.'); return;
+  }
+  const invalid = entries.find((entry) => entry.balance === null);
+  if (invalid) { updateClosingDifference(invalid.input); invalid.input.focus(); toast('Informe um saldo válido para todas as contas.'); return; }
+  const before = JSON.stringify(db);
   const now = Date.now();
-  for (const input of inputs) {
-    const accountId = input.dataset.closeAccount;
+  for (const { accountId, balance } of entries) {
     const id = `close:${date}:${accountId}`;
-    const balance = parseMoney(input.value);
     const existing = db.accountClosings.find((c) => c.id === id);
     if (existing) { existing.balance = balance; existing.updatedAt = now; }
     else db.accountClosings.push({ id, date, accountId, balance, createdAt: now, updatedAt: now });
   }
-  if (!saveDB()) { toast('Não foi possível salvar o fechamento.'); return; }
+  if (!saveFinanceChange(before)) return;
   toast('Fechamento diário salvo.');
   renderFinance();
 }
@@ -384,8 +415,10 @@ function monthlyPeriodTotals(mk, cutoffDay = daysInMonth(mk)) {
   let expense = 0;
   for (const t of db.transactions) {
     if (monthKey(t.date) !== mk || Number(t.date.slice(8, 10)) > cutoffDay) continue;
-    if (t.type === 'income') income += t.amount;
-    else if (t.type === 'expense') expense += t.amount;
+    const amount = Number(t.amount);
+    if (!Number.isSafeInteger(amount)) continue;
+    if (t.type === 'income') income += amount;
+    else if (t.type === 'expense') expense += amount;
   }
   return { income, expense, net: income - expense };
 }
@@ -395,13 +428,14 @@ function monthlyComparisonHTML(mk) {
   const cutoff = current ? Number(todayISO().slice(8, 10)) : daysInMonth(mk);
   const priorMk = monthAdd(mk, -1);
   const now = monthlyPeriodTotals(mk, cutoff);
-  const before = monthlyPeriodTotals(priorMk, Math.min(cutoff, daysInMonth(priorMk)));
+  const before = monthlyPeriodTotals(priorMk, current ? Math.min(cutoff, daysInMonth(priorMk)) : daysInMonth(priorMk));
   const delta = (a, b) => a - b;
   const metric = (label, a, b) => `<div class="comparison-row"><span>${label}</span><b>${esc(fmtMoney(a))}</b><span class="comparison-prev">${esc(fmtMoney(b))} no período anterior</span><strong class="${delta(a, b) < 0 ? 'neg' : 'pos'}">${delta(a, b) > 0 ? '+' : ''}${esc(fmtMoney(delta(a, b)))}</strong></div>`;
   const endDate = `${mk}-${pad2(cutoff)}`;
+  const balances = accountBalancesAt(endDate);
   return `<p class="hint">${current ? `Comparando os dias 1 a ${cutoff} com o mesmo período do mês anterior.` : 'Comparando o mês completo com o mês anterior.'}</p>
     <div class="comparison-list">${metric('Receitas', now.income, before.income)}${metric('Despesas', now.expense, before.expense)}${metric('Resultado', now.net, before.net)}</div>
-    <div class="comparison-balance"><strong>Saldos calculados em ${esc(endDate)}</strong>${db.accounts.map((a) => `<div class="list-row"><span>${esc(a.name)}</span><b>${esc(fmtMoney(accountBalanceAt(a, endDate)))}</b></div>`).join('')}</div>`;
+    <div class="comparison-balance"><strong>Saldos calculados em ${esc(endDate)}</strong>${db.accounts.map((a) => `<div class="list-row"><span>${esc(a.name)}</span><b>${esc(fmtMoney(balances.get(a.id)))}</b></div>`).join('')}</div>`;
 }
 
 function finMonthNavHTML() {
@@ -487,8 +521,9 @@ function finResumoHTML() {
   const months = lastMonths(6, mk);
   const hasBars = months.some((m) => m.income > 0 || m.expense > 0);
 
+  const balances = accountBalancesAt();
   const accounts = db.accounts.map((a) => {
-    const bal = accountBalance(a);
+    const bal = balances.get(a.id);
     return `<button class="acc-card" type="button" data-acc-edit="${a.id}">
       <div class="acc-name"><span class="acc-dot" style="background:${a.color}"></span>${esc(a.name)}</div>
       <div class="acc-type">${esc(accountTypeLabel(a.type))}</div>
@@ -821,8 +856,15 @@ function suggestTransaction(note, type) {
   return { categoryId, accountId };
 }
 
+// Se a gravação falhar, restaurar também os carimbos e tombstones em memória.
+function saveFinanceChange(before) {
+  if (saveDB()) return true;
+  db = JSON.parse(before);
+  return false;
+}
+
 function openTransactionSheet(opts = {}) {
-  const existing = opts.id ? db.transactions.find((t) => t.id === opts.id) : null;
+  let existing = opts.id ? db.transactions.find((t) => t.id === opts.id) : null;
   const template = !existing && opts.templateId ? db.transactionTemplates.find((t) => t.id === opts.templateId) : null;
   const form = {
     type: existing ? existing.type : (template ? template.type : (opts.type || 'expense')),
@@ -947,10 +989,11 @@ function openTransactionSheet(opts = {}) {
         $$('.cat-opt', grid).forEach((o) => o.classList.toggle('active', o === b));
       });
       sh.querySelector('#tx-save').addEventListener('click', () => {
-        const amount = parseMoney(sh.querySelector('#tx-amount').value);
-        if (amount <= 0) { toast('Informe um valor maior que zero'); sh.querySelector('#tx-amount').focus(); return; }
+        const amount = parseMoneyField(sh.querySelector('#tx-amount').value);
+        if (amount === null || amount <= 0) { toast('Informe um valor maior que zero'); sh.querySelector('#tx-amount').focus(); return; }
         const dateVal = sh.querySelector('#tx-date').value;
-        const date = isValidDateISO(dateVal) ? dateVal : todayISO();
+        if (!isValidDateISO(dateVal)) { toast('Informe uma data válida'); sh.querySelector('#tx-date').focus(); return; }
+        const date = dateVal;
         const note = sh.querySelector('#tx-note').value.trim();
         const accountId = sh.querySelector('#tx-acc').value;
         if (!accountId || !getAccount(accountId)) { toast('Escolha uma conta'); return; }
@@ -967,6 +1010,12 @@ function openTransactionSheet(opts = {}) {
           }
           data = { type: form.type, amount, categoryId: form.categoryId, accountId, toAccountId: null, date, note };
         }
+        const before = JSON.stringify(db);
+        const persist = () => {
+          if (saveFinanceChange(before)) return true;
+          if (opts.id) existing = db.transactions.find((t) => t.id === opts.id);
+          return false;
+        };
         if (existing) {
           if (instInfo && data.type === 'transfer') { toast('Escolha despesa ou receita'); return; }
           const group = instInfo ? installmentGroup(existing) : null;
@@ -983,19 +1032,19 @@ function openTransactionSheet(opts = {}) {
               tx.date = i === idx ? date : clampDay(monthAdd(monthKey(date), i - idx), baseDay);
               tx.note = data.note;
             }
-            saveDB();
+            if (!persist()) return;
             closeSheet();
             refresh();
             toast(`Parcelas atualizadas (${group.length}x)`);
           } else if (instInfo) {
             Object.assign(existing, data);
-            saveDB();
+            if (!persist()) return;
             closeSheet();
             refresh();
             toast('Parcela atualizada');
           } else {
             Object.assign(existing, data);
-            saveDB();
+            if (!persist()) return;
             closeSheet();
             refresh();
             toast('Lançamento atualizado');
@@ -1018,15 +1067,16 @@ function openTransactionSheet(opts = {}) {
             db.transactions.push(tx);
             created.push(tx.id);
           }
-          saveDB();
+          if (!persist()) return;
           closeSheet();
           refresh();
           toast(parts > 1 ? `Compra salva em ${parts}x de ${fmtMoney(amount)}` : 'Lançamento salvo', {
             action: {
               label: 'Desfazer',
               fn() {
+                const undoBefore = JSON.stringify(db);
                 db.transactions = db.transactions.filter((t) => !created.includes(t.id));
-                saveDB();
+                if (!saveFinanceChange(undoBefore)) return;
                 refresh();
               },
             },
@@ -1049,16 +1099,18 @@ function openTransactionSheet(opts = {}) {
             onConfirm() {
               const ids = group.map((t) => t.id);
               const snapshot = group.map((t) => ({ ...t }));
+              const beforeDelete = JSON.stringify(db);
               db.transactions = db.transactions.filter((t) => !ids.includes(t.id));
-              saveDB();
+              if (!saveFinanceChange(beforeDelete)) return;
               closeSheet(true);
               refresh();
               toast(total > 1 ? 'Compra parcelada excluída' : 'Lançamento excluído', {
                 action: {
                   label: 'Desfazer',
                   fn() {
+                    const beforeUndo = JSON.stringify(db);
                     db.transactions.push(...snapshot);
-                    saveDB();
+                    if (!saveFinanceChange(beforeUndo)) return;
                     refresh();
                   },
                 },
@@ -1131,7 +1183,9 @@ function openBudgetSheet(catId) {
     onMount(sh) {
       const input = sh.querySelector('#bd-amount');
       sh.querySelector('#bd-save').addEventListener('click', () => {
-        cat.budget = Math.max(0, parseMoney(input.value));
+        const budget = parseMoneyField(input.value, true);
+        if (budget === null || budget < 0) { toast('Informe um limite válido'); input.focus(); return; }
+        cat.budget = budget;
         saveDB();
         closeSheet();
         refresh();
@@ -1154,6 +1208,7 @@ function openBudgetSheet(catId) {
 /* ---------- contas ---------- */
 
 function openAccountsSheet() {
+  const balances = accountBalancesAt();
   openSheet(`
     ${sheetHead('Contas')}
     <div class="list-card">
@@ -1161,13 +1216,13 @@ function openAccountsSheet() {
         <span class="row-ic" style="background:${hexToRgba(a.color, 0.16)};color:${a.color}">${icon('card')}</span>
         <span class="row-main">
           <span class="row-title">${esc(a.name)}</span>
-          <span class="row-sub">${esc(accountTypeLabel(a.type))} · ${esc(fmtMoney(accountBalance(a)))}</span>
+          <span class="row-sub">${esc(accountTypeLabel(a.type))} · ${esc(fmtMoney(balances.get(a.id)))}</span>
         </span>
         ${icon('chevron-right', 'chev')}
       </button>`).join('')}
     </div>
     <button class="btn ghost block" type="button" data-acc-edit="__new">${icon('plus')}Nova conta</button>
-    <p class="hint">O saldo de cada conta é o saldo inicial mais receitas, menos despesas e transferências.</p>`, {
+    <p class="hint">O saldo de cada conta inclui todos os lançamentos, inclusive futuros. Transferências saem da origem e entram no destino.</p>`, {
     onMount(sh) {
       sh.addEventListener('click', (e) => {
         const b = e.target.closest('[data-acc-edit]');
@@ -1228,10 +1283,12 @@ function openAccountSheet(id) {
       sh.querySelector('#acc-save').addEventListener('click', () => {
         const name = sh.querySelector('#acc-name').value.trim();
         if (!name) { toast('Digite um nome para a conta'); return; }
+        const initial = parseMoneyField(sh.querySelector('#acc-initial').value, true);
+        if (initial === null) { toast('Informe um saldo inicial válido'); sh.querySelector('#acc-initial').focus(); return; }
         const data = {
           name,
           type: sh.querySelector('#acc-type').value,
-          initial: parseMoney(sh.querySelector('#acc-initial').value),
+          initial,
           color: form.color,
         };
         if (existing) {
@@ -1374,7 +1431,7 @@ function openTransactionTemplateSheet(id) {
         categorySelect.innerHTML = categoryOptions(form.type, form.categoryId);
       });
       sh.querySelector('#template-save').addEventListener('click', () => {
-        const amount = parseMoney(sh.querySelector('#template-amount').value);
+        const amount = parseMoneyField(sh.querySelector('#template-amount').value);
         if (amount <= 0) { toast('Informe um valor maior que zero'); sh.querySelector('#template-amount').focus(); return; }
         const description = sh.querySelector('#template-description').value.trim();
         const category = getCategory(categorySelect.value);
@@ -1524,7 +1581,7 @@ function openRuleSheet(id) {
         if (b) setType(b.dataset.type);
       });
       sh.querySelector('#rule-save').addEventListener('click', () => {
-        const amount = parseMoney(sh.querySelector('#rule-amount').value);
+        const amount = parseMoneyField(sh.querySelector('#rule-amount').value);
         if (amount <= 0) { toast('Informe um valor maior que zero'); return; }
         const categoryId = catSel.value;
         const cat = getCategory(categoryId);
@@ -1623,9 +1680,10 @@ function openGoalSheet(id) {
       sh.querySelector('#goal-save').addEventListener('click', () => {
         const name = sh.querySelector('#goal-name').value.trim();
         if (!name) { toast('Digite um nome para a meta'); return; }
-        const target = parseMoney(sh.querySelector('#goal-target').value);
+        const target = parseMoneyField(sh.querySelector('#goal-target').value);
         if (target <= 0) { toast('Informe o valor da meta'); return; }
-        const saved = Math.max(0, parseMoney(sh.querySelector('#goal-saved').value));
+        const saved = parseMoneyField(sh.querySelector('#goal-saved').value, true);
+        if (saved === null || saved < 0) { toast('Informe um valor guardado válido'); return; }
         const deadlineRaw = sh.querySelector('#goal-deadline').value;
         const data = {
           name, target, saved,
@@ -1693,7 +1751,7 @@ function openDepositSheet(goalId) {
     onMount(sh) {
       const input = sh.querySelector('#dep-amount');
       const apply = (sign) => {
-        const cents = parseMoney(input.value);
+        const cents = parseMoneyField(input.value);
         if (cents <= 0) { toast('Informe um valor maior que zero'); return; }
         if (sign < 0 && g.saved <= 0) { toast('Essa meta ainda não tem valor guardado'); return; }
         g.saved = Math.max(0, g.saved + sign * cents);

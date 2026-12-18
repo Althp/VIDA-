@@ -477,6 +477,62 @@ await check('início: reordenar, ocultar, cancelar, reabrir e restaurar preserva
   run('closeSheet(true);localStorage.removeItem(HOME_LAYOUT_KEY)');
 });
 
+await check('Ciclo 4: fechamento inválido não sobrescreve nenhum saldo e permite corrigir', async()=>{
+  run("closeSheet(true);db=defaultDB();saveDB();switchTab('finance');state.finTab='fechamentos';renderFinance()");
+  $$('[data-close-account]').forEach(i=>i.value='100,00');
+  $('[data-close-save]').click();
+  const before=run('JSON.stringify(db)');
+  const invalid=$('[data-close-account="acc-cash"]');
+  $('[data-close-account="acc-bank"]').value='123,00';invalid.value='abc';
+  invalid.dispatchEvent(new window.Event('input',{bubbles:true}));
+  assert(invalid.getAttribute('aria-invalid')==='true' && /inválido/.test($('#close-diff-acc-cash').textContent),'validação visual');
+  $('[data-close-save]').click();
+  assert(run('JSON.stringify(db)')===before,'alterou saldos antes da validação completa');
+  invalid.value='-20,50';$('[data-close-save]').click();
+  assert(run("db.accountClosings.find(c=>c.accountId==='acc-cash').balance===-2050"),'saldo negativo legítimo');
+});
+await check('Ciclo 4: falha real de armazenamento simulada reverte criação e edição, permite retry', async()=>{
+  run("closeSheet(true);db=defaultDB();saveDB();openTransactionSheet({type:'expense'})");
+  const proto=window.Storage.prototype, original=proto.setItem;
+  const stored=run("localStorage.getItem(STORAGE_KEY)"), before=run('JSON.stringify(db)');
+  const fail=()=>{proto.setItem=function(k,v){if(k==='vidaplus.v2')throw new Error('storage unavailable');return original.call(this,k,v);};};
+  try {
+    fail();$('#tx-amount').value='42,10';$('#tx-save').click();
+    assert(run('JSON.stringify(db)')===before && run("localStorage.getItem(STORAGE_KEY)")===stored && $('#tx-save'),'falha deixou dados ou fechou o formulário');
+    proto.setItem=original;$('#tx-save').click();
+    assert(run('db.transactions.length===1 && db.transactions[0].amount===4210'),'retry não criou lançamento');
+    run("closeSheet(true);openTransactionSheet({id:db.transactions[0].id})");
+    const editedBefore=run('JSON.stringify(db)');
+    fail();$('#tx-amount').value='50,00';$('#tx-save').click();
+    assert(run('JSON.stringify(db)')===editedBefore,'falha de edição não reverteu');
+    proto.setItem=original;$('#tx-save').click();
+    assert(run('db.transactions.length===1 && db.transactions[0].amount===5000'),'retry da edição falhou');
+  } finally {proto.setItem=original;run('closeSheet(true)');}
+});
+await check('Ciclo 4: falha na gravação de fechamento preserva todos os saldos anteriores', async()=>{
+  run("closeSheet(true);db=defaultDB();saveDB();switchTab('finance');state.finTab='fechamentos';renderFinance()");
+  $$('[data-close-account]').forEach(i=>i.value='100,00');$('[data-close-save]').click();
+  const before=run('JSON.stringify(db)'), proto=window.Storage.prototype, original=proto.setItem;
+  try {
+    proto.setItem=function(k,v){if(k==='vidaplus.v2')throw new Error('storage unavailable');return original.call(this,k,v);};
+    $$('[data-close-account]').forEach(i=>i.value='500,00');$('[data-close-save]').click();
+    assert(run('JSON.stringify(db)')===before && $('[data-close-account]').value==='500,00','falha alterou dados ou perdeu formulário');
+  }finally{proto.setItem=original;}
+  $('[data-close-save]').click();
+  assert(run('db.accountClosings.every(x=>x.balance===50000)'),'retry falhou');
+});
+await check('Ciclo 4: edição de conta e orçamento rejeita valores inválidos; aviso de integridade e navegação acessível', async()=>{
+  run("closeSheet(true);db=defaultDB();getCategory('cat-food').budget=10000;saveDB();openBudgetSheet('cat-food')");
+  $('#bd-amount').value='abc';$('#bd-save').click();assert(run("getCategory('cat-food').budget===10000"),'orçamento apagado');
+  run("closeSheet(true);openAccountSheet('acc-bank')");
+  $('#acc-initial').value='1,2,3';$('#acc-save').click();assert(run("getAccount('acc-bank').initial===0") && $('#acc-save'),'saldo inválido aceito');
+  run("closeSheet(true);db.transactions.push({id:'bad',type:'expense',accountId:'missing',categoryId:'cat-food',amount:100,date:todayISO()});switchTab('finance');state.finTab='resumo';renderFinance()");
+  assert($('.finance-integrity') && $('.tab[data-tab="finance"]').getAttribute('aria-current')==='page','aviso ou navegação ausente');
+  $('#fin-tab-resumo').dispatchEvent(new window.KeyboardEvent('keydown',{key:'End',bubbles:true}));
+  assert($('#fin-tab-projecao').getAttribute('aria-selected')==='true' && doc.activeElement.id==='fin-tab-projecao','navegação de teclado');
+  run("switchTab('home')");assert($('.tab[data-tab="home"]').getAttribute('aria-current')==='page' && !$('.tab[data-tab="finance"]').hasAttribute('aria-current'),'estado de navegação incorreto');
+});
+
 let fail = 0;
 for (const r of results) {
   if (!r.ok) fail++;

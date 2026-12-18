@@ -36,7 +36,12 @@ function switchTab(tab) {
   haptic('light');
   if (typeof document === 'undefined') return;
   document.body.dataset.tab = tab;
-  $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  $$('.tab').forEach((b) => {
+    const active = b.dataset.tab === tab;
+    b.classList.toggle('active', active);
+    if (active) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
   $$('.view').forEach((v) => v.classList.toggle('active', v.dataset.view === tab));
   renderCurrent();
   if (tab !== 'assistant' && typeof window !== 'undefined') window.scrollTo(0, 0);
