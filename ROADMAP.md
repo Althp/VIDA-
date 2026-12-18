@@ -491,6 +491,8 @@ Execução em branches isoladas e PRs com revisão, sem merge pelo agente. 7A–
 
 **Interface financeira do candidato:** lançamentos fictícios já podem ser criados, editados, excluídos e desfeitos mediante prévia, confirmação, backup e validação dos vínculos pelo controlador V5 no laboratório isolado. Isso não substitui as telas de produção V4 nem encerra o bloqueio de integração assíncrona dos demais fluxos.
 
+**Integração do formulário existente em desenvolvimento:** o formulário de lançamentos e o pagamento manual de cartão passam pelo commit assíncrono V5 somente com sessão de homologação injetada; edição, exclusão, desfazer, falha e revisão obsoleta foram simulados com dados fictícios. O chat publicado bloqueia ações V5 não migradas. Os outros caminhos de gravação da interface e a inicialização real V5 ainda impedem a promoção; ver a matriz em [docs/CICLO-7D-DRIVE-V5.md](docs/CICLO-7D-DRIVE-V5.md).
+
 ### C7.9 — Matriz mínima de critérios de aceite
 
 | Caso | Critério verificável |

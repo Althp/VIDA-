@@ -161,6 +161,7 @@ function onAssistantSubmit(e) {
 function sendChat(text) {
   const clean = String(text || '').trim();
   if (!clean) return;
+  if (db.version===5) {toast('Assessor V5 em homologação: mensagens ainda não podem alterar esta base.');return;}
   assistantPush('user', clean);
   const reply = assistantReply(clean);
   assistantPush('bot', reply.text, reply.action);
@@ -864,14 +865,17 @@ function commitAssistantFinance(draft, allowSimilar = false) {
   const before = JSON.stringify(db);
   const rows = preview.rows.map((row) => ({ ...row, createdAt: Date.now() }));
   db.transactions.push(...rows);
-  if (!saveFinanceChange(before)) return { error: 'Não foi possível gravar. Nenhum lançamento foi confirmado; tente novamente.' };
-  assistantFinanceCompleted.add(draft.id);
-  const single = rows.length === 1;
-  return { ok: true, text: draft.kind === 'payment' ?
+  const finish = (saved) => {
+    if (!saved) return { error: 'Não foi possível gravar. Nenhum lançamento foi confirmado; tente novamente.' };
+    assistantFinanceCompleted.add(draft.id);
+    const single = rows.length === 1;
+    return { ok: true, text: draft.kind === 'payment' ?
     'Pagamento de cartão registrado: **' + fmtMoney(preview.total) + '** de **' + accountLabel(draft.accountId) + '** para **' + accountLabel(draft.toAccountId) + '**. É uma transferência, não outra despesa. O vínculo com a fatura ainda não está disponível.' :
     'Lançamento registrado: **' + fmtMoney(preview.total) + '** em **' + accountLabel(draft.accountId) + '**' + (single ? '.' : ' · ' + rows.length + ' parcelas.'),
     action: single ? { label:'Desfazer', undone:false, entity:'transaction', entityId:rows[0].id } :
       { label:'Desfazer', undone:false, entity:'transaction-group', txIds:rows.map((r)=>r.id) } };
+  };
+  return db.version===5 ? saveFinanceCandidateChange(before).then(finish) : finish(saveFinanceChange(before));
 }
 function openAssistantFinanceReview(draft, fromChat = true) {
   const payment = draft.kind === 'payment';
@@ -917,17 +921,23 @@ function openAssistantFinanceReview(draft, fromChat = true) {
     sh.addEventListener('change', (e) => { if (e.target !== el('similar')) el('similar').checked = false; render(); });
     el('confirm').onclick = () => {
       if (busy || el('confirm').disabled) return;
+      if (db.version===5 && fromChat) {el('preview').textContent='Assessor V5 ainda não está conectado ao histórico protegido; use o registro manual.';return;}
       busy = true; render();
-      const result = commitAssistantFinance(read(), el('similar').checked);
-      if (!result.ok) { busy = false; render(); el('preview').textContent = result.error; return; }
-      closeSheet(true);
-      if (fromChat) assistantPush('bot', result.text, result.action);
-      else toast('Pagamento de cartão registrado', { action: { label: 'Desfazer', fn() {
+      const done = result => {
+        if (!result.ok) { busy = false; render(); el('preview').textContent = result.error; return; }
+        closeSheet(true);
+        if (fromChat) assistantPush('bot', result.text, result.action);
+        else toast('Pagamento de cartão registrado', { action: { label: 'Desfazer', fn() {
         const before = JSON.stringify(db);
         db.transactions = db.transactions.filter(t=>t.id!==result.action.entityId);
+        if (db.version===5) {void saveFinanceCandidateChange(before).then(ok=>{if(ok){refresh();toast('Pagamento desfeito')}});return;}
         if (saveFinanceChange(before)) { refresh(); toast('Pagamento desfeito'); }
       } } });
-      refresh();
+        refresh();
+      };
+      const result = commitAssistantFinance(read(), el('similar').checked);
+      if (result && typeof result.then==='function') void result.then(done, error=>{busy=false;render();el('preview').textContent=error.message});
+      else done(result);
     };
     render();
   } });

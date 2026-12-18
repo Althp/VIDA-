@@ -887,6 +887,26 @@ function saveFinanceChange(before) {
   return false;
 }
 
+// Candidate-only path for the existing finance form. Production stays V4;
+// V5 writes must be acknowledged by the guarded runtime before UI success.
+async function saveFinanceCandidateChange(before) {
+  const routes = globalThis.vidaV5Candidate;
+  try {
+    if (!routes || db.version !== 5 || typeof routes.previewImport !== 'function' || typeof routes.confirm !== 'function' || typeof routes.state !== 'function')
+      throw new Error('Controlador V5 indisponível');
+    if (JSON.stringify(routes.state().db) !== before) throw new Error('Base V5 alterada; recarregue antes de salvar');
+    const preview = routes.previewImport(JSON.stringify(db));
+    const saved = await routes.confirm(preview, true);
+    if (!saved || saved.db.version !== 5) throw new Error('Gravação V5 não confirmada');
+    db = saved.db;
+    return true;
+  } catch (error) {
+    try {db = routes?.state?.().db || JSON.parse(before);} catch {db = JSON.parse(before);}
+    toast(error.message || 'Não foi possível salvar os dados V5');
+    return false;
+  }
+}
+
 function openTransactionSheet(opts = {}) {
   let existing = opts.id ? db.transactions.find((t) => t.id === opts.id) : null;
   const template = !existing && opts.templateId ? db.transactionTemplates.find((t) => t.id === opts.templateId) : null;
@@ -1059,9 +1079,22 @@ function openTransactionSheet(opts = {}) {
         }
         const before = JSON.stringify(db);
         const persist = () => {
+          if (db.version === 5) return saveFinanceCandidateChange(before).then((ok) => {
+            if (ok) sh.querySelector('#tx-save').disabled = true;
+            else if (opts.id) existing = db.transactions.find((t) => t.id === opts.id);
+            return ok;
+          });
           if (saveFinanceChange(before)) { sh.querySelector('#tx-save').disabled = true; return true; }
           if (opts.id) existing = db.transactions.find((t) => t.id === opts.id);
           return false;
+        };
+        const afterPersist = (success) => {
+          const result = persist();
+          if (result && typeof result.then === 'function') {
+            const button=sh.querySelector('#tx-save');button.disabled=true;
+            void result.then(ok => {if (ok) success();else button.disabled=false;}, () => {button.disabled=false;});
+          }
+          else if (result) success();
         };
         if (existing) {
           if (instInfo && data.type === 'transfer') { toast('Escolha despesa ou receita'); return; }
@@ -1080,22 +1113,13 @@ function openTransactionSheet(opts = {}) {
               tx.date = i === idx ? date : clampDay(monthAdd(monthKey(date), i - idx), baseDay);
               tx.note = data.note;
             }
-            if (!persist()) return;
-            closeSheet();
-            refresh();
-            toast(`Parcelas atualizadas (${group.length}x)`);
+            afterPersist(() => {closeSheet();refresh();toast(`Parcelas atualizadas (${group.length}x)`);});
           } else if (instInfo) {
             Object.assign(existing, data);
-            if (!persist()) return;
-            closeSheet();
-            refresh();
-            toast('Parcela atualizada');
+            afterPersist(() => {closeSheet();refresh();toast('Parcela atualizada');});
           } else {
             Object.assign(existing, data);
-            if (!persist()) return;
-            closeSheet();
-            refresh();
-            toast('Lançamento atualizado');
+            afterPersist(() => {closeSheet();refresh();toast('Lançamento atualizado');});
           }
         } else {
           const nEl = sh.querySelector('#tx-inst');
@@ -1117,20 +1141,18 @@ function openTransactionSheet(opts = {}) {
             db.transactions.push(tx);
             created.push(tx.id);
           }
-          if (!persist()) return;
-          closeSheet();
-          refresh();
+          afterPersist(() => {closeSheet();refresh();
           toast(parts > 1 ? `Compra salva em ${parts}x${amounts.every(a=>a===amounts[0]) ? ' de ' + fmtMoney(amounts[0]) : ''}, total ${fmtMoney(amounts.reduce((sum,a)=>sum+a,0))}` : 'Lançamento salvo', {
             action: {
               label: 'Desfazer',
               fn() {
                 const undoBefore = JSON.stringify(db);
                 db.transactions = db.transactions.filter((t) => !created.includes(t.id));
-                if (!saveFinanceChange(undoBefore)) return;
-                refresh();
+                if (db.version === 5) {void saveFinanceCandidateChange(undoBefore).then(ok => {if (ok) refresh();});return;}
+                if (saveFinanceChange(undoBefore)) refresh();
               },
             },
-          });
+          });});
         }
       });
       const del = sh.querySelector('#tx-del');
@@ -1151,7 +1173,7 @@ function openTransactionSheet(opts = {}) {
               const snapshot = group.map((t) => ({ ...t }));
               const beforeDelete = JSON.stringify(db);
               db.transactions = db.transactions.filter((t) => !ids.includes(t.id));
-              if (!saveFinanceChange(beforeDelete)) return;
+              const done = () => {
               closeSheet(true);
               refresh();
               toast(total > 1 ? 'Compra parcelada excluída' : 'Lançamento excluído', {
@@ -1160,11 +1182,14 @@ function openTransactionSheet(opts = {}) {
                   fn() {
                     const beforeUndo = JSON.stringify(db);
                     db.transactions.push(...snapshot);
-                    if (!saveFinanceChange(beforeUndo)) return;
-                    refresh();
+                    if (db.version === 5) {void saveFinanceCandidateChange(beforeUndo).then(ok => {if (ok) refresh();});return;}
+                    if (saveFinanceChange(beforeUndo)) refresh();
                   },
                 },
               });
+              };
+              if (db.version === 5) {void saveFinanceCandidateChange(beforeDelete).then(ok => {if (ok) done();});return;}
+              if (saveFinanceChange(beforeDelete)) done();
             },
           });
         });

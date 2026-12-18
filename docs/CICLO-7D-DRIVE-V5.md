@@ -33,6 +33,36 @@ movimentações fictícias, revisar a operação antes de gravar e desfazer a
 persistente das faturas e bloqueia edições que violem vínculos financeiros.
 Não substitui os formulários do aplicativo publicado, que ainda usam V4.
 
+O formulário existente em `www/js/finance.js` tem uma rota assíncrona candidata
+quando recebe explicitamente uma sessão V5 isolada. Antes de gravar, compara
+a revisão integral da base que o formulário leu com o controlador; após
+confirmação, atualiza a tela e o botão de desfazer. Falha ou revisão obsoleta
+restaura o estado confirmado e não anuncia sucesso. A versão V4 conserva a
+gravação síncrona. Esta rota ainda não é inicializada no app publicado; a
+interface de teste injeta exclusivamente base sintética e armazenamento de
+homologação. O formulário manual de pagamento de cartão também aguarda o
+commit V5 da transferência antes de anunciar sucesso; duplicidade semelhante
+continua exigindo confirmação. Mensagens do Assessor e os demais formulários
+seguem bloqueados para V5. A entrada do chat publicado rejeita mensagens na
+base candidata V5 antes de registrar qualquer ação, até o histórico e o
+desfazer serem convertidos para o commit protegido.
+
+### Rotas de produção ainda sem adaptação
+
+| Módulo | Gravações que precisam passar pelo controlador V5 |
+| --- | --- |
+| Núcleo e Ajustes (`core.js`) | Importação, restauração, categorias, preferências, exclusão integral e backups. |
+| Finanças (`finance.js`) | Contas, categorias, modelos, fechamentos, recorrências, metas e materialização automática. O formulário de transações já tem ponte candidata, sem inicialização em produção. |
+| Assessor (`assistant.js`) | Mensagens, lançamentos em linguagem natural, desfazer, eventos, tarefas, regras e metas. O pagamento manual já tem ponte candidata, sem ativação em produção. |
+| Agenda, Tarefas e inicialização (`agenda.js`, `tasks.js`, `main.js`) | Criação, edição, conclusão, lembretes e alterações ao iniciar o app. |
+| Drive V4 (`sync.js`) | Mesclagem, recuperação e timer automático precisam despachar para o protocolo V5 sem escrever snapshots V4. |
+
+Não é seguro transformar `saveDB()` em uma promessa e manter seus chamadores
+atuais: várias telas interpretam seu retorno imediatamente como confirmação e
+fecham formulários. Cada fluxo deve aguardar o commit assíncrono, restaurar o
+estado em falha e provar que não anuncia sucesso prematuro. A migração real
+permanece desligada até todas as rotas acima passarem por essa revisão.
+
 ## Ainda necessário para conectar o app e homologar
 
 1. Encaminhar todos os pontos reais de escrita do aplicativo V5 (incluindo
