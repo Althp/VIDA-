@@ -10,7 +10,7 @@ export function syntheticInvoices(){
 }
 const brl=n=>n===null?'Não informado':new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(n/100);
 const states={open:'Aberta',closed:'Fechada',future:'Futura',unpaid:'Não paga',partial:'Parcial',paid:'Quitada',overdue:'Atrasada'};
-export function mountInvoicesLab(root,{initial=syntheticInvoices(),now=()=>new Date().toISOString()}={}){
+export function mountInvoicesLab(root,{initial=syntheticInvoices(),now=()=>new Date().toISOString(),onCommit=null}={}){
   let db=JSON.parse(JSON.stringify(initial)),preview=null;
   const $=id=>root.querySelector('#'+id),value=id=>$(id).value;
   const el=(tag,text)=>{const n=root.ownerDocument.createElement(tag);n.textContent=text;return n};
@@ -73,7 +73,12 @@ export function mountInvoicesLab(root,{initial=syntheticInvoices(),now=()=>new D
     }catch(e){say(e.message)}
   };
   $('cancel').onclick=()=>{discard();say('Cancelado')};
-  $('confirm').onclick=()=>{try{if(!preview)return;db=confirmInvoiceChange(db,preview,{confirmed:true});discard();render();say('Confirmado na base sintética.')}catch(e){discard();say(e.message)}};
+  $('confirm').onclick=()=>{
+    if(!preview)return;
+    const p=preview,finish=next=>{db=next;discard();render();say('Confirmado na base sintética.')},fail=e=>{discard();say(e.message)};
+    try{if(onCommit){$('confirm').disabled=true;Promise.resolve(onCommit(p)).then(finish,fail).finally(()=>$('confirm').disabled=false);}
+      else finish(confirmInvoiceChange(db,p,{confirmed:true}));}catch(e){fail(e)}
+  };
   render();
   return {snapshot:()=>JSON.parse(JSON.stringify(db))};
 }
