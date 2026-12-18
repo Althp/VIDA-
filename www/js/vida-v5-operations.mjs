@@ -28,7 +28,18 @@ export function createV5OperationalRoutes(runtime,transport){
     return runtime.previewLedger(incoming);
   };
   const confirm=(preview,approved)=>runtime.saveLedger(preview,approved);
+  const previewCard=(operation,asOf)=>runtime.preview('card',operation,asOf);
+  const previewInvoice=(operation,asOf)=>runtime.preview('invoice',operation,asOf);
+  const previewAssistant=(operation,asOf)=>runtime.preview('assistant',operation,asOf);
+  const confirmSpecial=(preview,approved)=>runtime.confirm(preview,approved);
   const restore=(backupKey,selection)=>runtime.previewRecovery(backupKey,selection);
   const sync=(options)=>{need(transport,'Transporte Drive V5 indisponível');return runtime.syncDrive(transport,options)};
-  return {previewChange,previewImport,confirm,restore,sync,backup:()=>runtime.backup(),state:()=>runtime.get()};
+  // Caller decides when to run the timer and whether it has a valid token;
+  // the same guards, backups and conflict handling apply to manual/automatic.
+  const syncAutomatic=(eligible,options)=>{
+    need(eligible===true,'Sincronização automática sem autorização válida');
+    return sync(options);
+  };
+  return {previewChange,previewImport,confirm,previewCard,previewInvoice,previewAssistant,confirmSpecial,
+    restore,sync,syncAutomatic,backup:()=>runtime.backup(),state:()=>runtime.get()};
 }
