@@ -438,6 +438,41 @@ await check('central de segurança: opção automática, backup e recuperação 
   run('driveSetAutoEnabled(false);closeSheet(true)');
 });
 
+await check('sugestão: confirmar apenas no formulário, editar ou ignorar antes de salvar',async()=>{
+  run("closeSheet(true);db=defaultDB();db.transactions.push({id:'old',type:'expense',note:'Mercado Central',categoryId:'cat-food',accountId:'acc-bank',amount:10,date:todayISO()});saveDB();openTransactionSheet()");
+  const before=run('JSON.stringify(db)');
+  const note=$('#tx-note');note.value='Mercado Central';note.dispatchEvent(new window.Event('input',{bubbles:true}));
+  assert(!$('#tx-suggestion').hidden && /Alimentação/.test($('#tx-suggestion-label').textContent),'não mostrou sugestão');
+  assert(run('JSON.stringify(db)')===before,'gravou ao sugerir');
+  $('#tx-suggestion-use').click();
+  assert($('#tx-acc').value==='acc-bank' && $('[data-cat-id="cat-food"]').classList.contains('active'),'não aplicou ao formulário');
+  assert(run('JSON.stringify(db)')===before,'gravou ao aplicar');
+  $('[data-type="transfer"]').click();assert($('#tx-suggestion').hidden,'sugestão de transferência');
+  $('[data-type="expense"]').click();$('[data-cat-id="cat-home"]').click();
+  $('#tx-amount').value='15,00';$('#tx-save').click();
+  assert(run("db.transactions.length===2 && db.transactions[0].id==='old' && db.transactions[1].categoryId==='cat-home'"),'não preservou escolha manual ou histórico');
+  run("closeSheet(true);openTransactionSheet({id:'old'})");
+  assert(!$('#tx-suggestion'),'edição não deveria sugerir');
+  run('closeSheet(true)');
+});
+await check('início: reordenar, ocultar, cancelar, reabrir e restaurar preservando a base',async()=>{
+  run("closeSheet(true);localStorage.removeItem(HOME_LAYOUT_KEY);db=defaultDB();db.transactions.push({id:'persist',type:'expense',note:'Histórico',categoryId:'cat-food',accountId:'acc-bank',amount:10,date:todayISO()});saveDB();renderHome()");
+  const before=run('JSON.stringify(db)');
+  $('[data-home-customize]').click();
+  $('[data-home-move="-1"][data-index="1"]').click();
+  const visible=$('[data-home-visible="balance"]');visible.checked=false;visible.dispatchEvent(new window.Event('change',{bubbles:true}));
+  $('#home-layout-save').click();
+  assert(!$('[data-home-card="balance"]') && $('[data-home-sync]') && $('.backup-nudge'),'cartão oculto ou segurança ausente');
+  assert(run('homeLayout()[0].id')==='insights','ordem não salva');
+  run('closeSheet(true);renderHome()');
+  assert(!$('[data-home-card="balance"]'),'preferências não persistiram');
+  $('[data-home-customize]').click();$('#home-layout-reset').click();$('[data-close]').click();
+  run('closeSheet(true);renderHome()');assert(!$('[data-home-card="balance"]'),'cancelar gravou');
+  $('[data-home-customize]').click();$('#home-layout-reset').click();$('#home-layout-save').click();
+  assert($('[data-home-card="balance"]') && run('JSON.stringify(db)')===before,'restauração alterou base');
+  run('closeSheet(true);localStorage.removeItem(HOME_LAYOUT_KEY)');
+});
+
 let fail = 0;
 for (const r of results) {
   if (!r.ok) fail++;
