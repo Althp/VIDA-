@@ -1,0 +1,272 @@
+// 7D integration runtime. Only isolated homologation namespaces; no production
+// activation, real Drive credentials, account or storage access.
+import {ACTIVE_SCHEMA,V5_ACTIVATION_ENABLED,ALL_COLLECTIONS,LEGACY_COLLECTIONS,CARD_COLLECTIONS,canonical,digest,readSchema,validateV5,inventory,prepareMigration,prepareRollback,previewLegacyChanges} from './schema-v5.mjs';
+import {previewCardChange,confirmCardChange} from './cards-v5.mjs';
+import {previewInvoiceChange,confirmInvoiceChange,previewAssistantInvoiceLink,assertInvoiceLedgerChange} from './invoices-v5.mjs';
+export const RELEASE_CANDIDATE='1.9.0';
+export const LAB_PREFIX='vidaplus.homologacao.v5.';
+export const PRODUCTION_ENABLED=V5_ACTIVATION_ENABLED;
+const copy=x=>JSON.parse(JSON.stringify(x));
+const need=(ok,msg)=>{if(!ok)throw Error(msg)};
+const same=(a,b)=>canonical(a)===canonical(b);
+const own=(o,k)=>Object.prototype.hasOwnProperty.call(o||{},k);
+const id=s=>typeof s==='string'&&/^[a-zA-Z0-9_-]{1,60}$/.test(s);
+const content=r=>{if(!r)return r;const {_sync,...v}=r;return v};
+const sameRecord=(a,b)=>same(content(a),content(b));
+const allowed=new Set(ALL_COLLECTIONS);
+function strict(raw,version=5){const d=readSchema(raw);need(d.version===version,'Schema incompatível; downgrade bloqueado');inventory(d);return d}
+const rawDB=d=>JSON.stringify(d);
+function preserveExtra(before,after){
+  const excluded=new Set([...LEGACY_COLLECTIONS,'settings','meta']);
+  const extras=d=>Object.fromEntries(Object.entries(d).filter(([k])=>!excluded.has(k)));
+  need(same(extras(before),extras(after)),'Campos não financeiros protegidos');
+}
+function protectedLedger(before,after){
+  const linked=[...before.cardInvoiceItems.map(r=>r.transactionId),...before.cardPaymentAllocations.map(r=>r.transferId)];
+  for(const id of linked)need(sameRecord(before.transactions.find(r=>r.id===id),after.transactions.find(r=>r.id===id)),'Conflito de lançamento vinculado; revisão obrigatória');
+  for(const f of before.cardInvoices.filter(f=>f.status==='closed')){
+    const next=after.cardInvoices.find(r=>r.id===f.id);
+    need(next?.status==='closed'&&next.closedSnapshot===f.closedSnapshot&&next.closedTotal===f.closedTotal,'Conflito de fechamento protegido');
+  }
+}
+function recordState(db,key,rid){
+  return {record:db[key].find(r=>r.id===rid)??null,tomb:db.meta.sync.tombstones[key]?.[rid]??null};
+}
+// Three-way merge against a verified common ancestor from the transport.
+// No timestamp winner. Explicit per-record selection is allowed only for
+// competing values; semantic inconsistencies remain blocked by validation.
+export function mergeV5(base,left,right,{choices={}}={}){
+  for(const d of [base,left,right]){validateV5(d);inventory(d);}
+  const conflicts=[],used=new Set();
+  function pick(path,b,l,r){
+    if(same(l,r))return copy(l);
+    if(same(l,b))return copy(r);
+    if(same(r,b))return copy(l);
+    const choice=own(choices,path)?choices[path]:null;
+    if(['local','remote'].includes(choice)){used.add(path);return copy(choice==='local'?l:r);}
+    conflicts.push({path,base:copy(b),local:copy(l),remote:copy(r)});return copy(l);
+  }
+  const field=(obj,key)=>own(obj,key)?{present:true,value:obj[key]}:{present:false};
+  const mapFields=(path,b,l,r,skip=[])=>{
+    const out={};
+    for(const k of [...new Set([...Object.keys(b),...Object.keys(l),...Object.keys(r)])].sort()){
+      if(skip.includes(k))continue;
+      const v=pick(path+':'+JSON.stringify(k),field(b,k),field(l,k),field(r,k));
+      if(v.present)Object.defineProperty(out,k,{value:v.value,enumerable:true,writable:true,configurable:true});
+    }return out;
+  };
+  const merged=mapFields('db',base,left,right,[...ALL_COLLECTIONS,'version','settings','meta']);
+  merged.version=5;merged.settings=mapFields('settings',base.settings,left.settings,right.settings);
+  merged.meta=mapFields('meta',base.meta,left.meta,right.meta,['sync']);
+  const sync=mapFields('sync',base.meta.sync,left.meta.sync,right.meta.sync,['device','clock','tombstones']);
+  sync.device=left.meta.sync.device;sync.clock=Math.max(Number(left.meta.sync.clock)||0,Number(right.meta.sync.clock)||0);
+  sync.tombstones=mapFields('tombstones',base.meta.sync.tombstones,left.meta.sync.tombstones,right.meta.sync.tombstones,ALL_COLLECTIONS);
+  merged.meta.sync=sync;
+  for(const key of ALL_COLLECTIONS){
+    const ids=new Set();
+    for(const d of [base,left,right]){for(const r of d[key])ids.add(r.id);for(const rid of Object.keys(d.meta.sync.tombstones[key]||{}))ids.add(rid);}
+    merged[key]=[];sync.tombstones[key]={};
+    for(const rid of ids){
+      const p=pick('record:'+JSON.stringify([key,rid]),recordState(base,key,rid),recordState(left,key,rid),recordState(right,key,rid));
+      if(p.record)merged[key].push(p.record);
+      if(p.tomb)Object.defineProperty(sync.tombstones[key],rid,{value:p.tomb,enumerable:true,writable:true,configurable:true});
+    }
+  }
+  if(conflicts.length)return {status:'conflict',conflicts};
+  need(Object.keys(choices).every(k=>used.has(k)),'Escolha de conflito desatualizada');
+  try{validateV5(merged);inventory(merged);protectedLedger(left,merged);protectedLedger(right,merged);}
+  catch(e){return {status:'semantic-conflict',conflicts:[{path:'invariants',message:e.message}]};}
+  return {status:'merged',db:merged};
+}
+export function webLockProvider(locks) {
+  need(locks&&typeof locks.request==='function','Web Locks indisponível: escrita bloqueada');
+  return (key,fn)=>locks.request(key,{mode:'exclusive',ifAvailable:true},lock=>{need(lock,'Outra operação está em andamento');return fn()});
+}
+// All writes share one exclusive lock; raw envelope compare-and-replace plus
+// verified immutable backup. Inject transport (CAS) for synthetic testing.
+export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=globalThis.crypto,now=()=>new Date().toISOString()}){
+  need(id(device)&&storage&&typeof exclusive==='function'&&!PRODUCTION_ENABLED&&ACTIVE_SCHEMA===4,'Runtime de homologação indisponível');
+  const root=LAB_PREFIX+device+'.',stateKey=root+'state',lockKey=LAB_PREFIX+'exclusive';
+  const lock=fn=>exclusive(lockKey,fn);
+  function readEnvelope(){const r=storage.getItem(stateKey);need(typeof r==='string','Base de homologação não inicializada');const e=JSON.parse(r);need(Number.isSafeInteger(e.revision)&&typeof e.raw==='string'&&Array.isArray(e.backups)&&Array.isArray(e.quarantine),'Envelope inválido');return {r,e}}
+  const get=()=>{const {e}=readEnvelope();return {revision:e.revision,db:readSchema(e.raw),backupCount:e.backups.length,quarantine:copy(e.quarantine),lastSync:e.lastSync??null,remoteRevision:e.remoteRevision??null}};
+  function saveEnvelope(expected,next){
+    const text=JSON.stringify(next);
+    need(storage.getItem(stateKey)===expected,'Base alterada em outra aba');
+    try{storage.setItem(stateKey,text);need(storage.getItem(stateKey)===text,'Persistência não confirmada');}
+    catch(e){try{if(storage.getItem(stateKey)===text){if(expected===null)storage.removeItem(stateKey);else storage.setItem(stateKey,expected)}}catch{/* prior backup retained */}throw e;}
+  }
+  async function immutable(kind,raw){
+    const sha=await digest(raw,cryptoProvider),key=root+kind+'.'+sha;
+    const existing=storage.getItem(key);
+    if(existing===null)storage.setItem(key,raw);
+    need(storage.getItem(key)===raw,'Backup/quarentena não confirmado');
+    return {key,digest:sha};
+  }
+  async function backed(e){
+    const ref=await immutable('backup',e.raw);
+    const entry={...ref,version:readSchema(e.raw).version,at:now()};
+    return e.backups.some(b=>b.key===ref.key)?e.backups:[...e.backups,entry];
+  }
+  async function commit(r,e,db,extra={}){
+    validateV5(db);inventory(db);
+    const backups=await backed(e);
+    const next={...e,...extra,raw:rawDB(db),revision:e.revision+1,backups};saveEnvelope(r,next);return get();
+  }
+  function expected(e,rev){need(e.revision===rev,'Prévia desatualizada; recarregue a base')}
+  async function initialize(raw){
+    return lock(async()=>{strict(raw,4);if(storage.getItem(stateKey)===null){
+      saveEnvelope(null,{revision:0,raw,backups:[],quarantine:[],remoteRevision:null,remoteBase:null,lastSync:null});
+    }return get();});
+  }
+  async function migrate(revision,confirm,{confirmedAccountIds=[],reconciledSnapshots=[]}={}){
+    return lock(async()=>{
+      const {r,e}=readEnvelope();expected(e,revision);
+      need(confirm===true,'Confirme migração apenas da base fictícia');
+      const p=await prepareMigration(e.raw,{confirmedAccountIds,reconciledSnapshots,cryptoProvider});
+      if(p.status==='already-v5')return get();
+      // Backup format is the original raw V4; preserve before mapping device.
+      const db=p.db;db.meta.sync.device=device;
+      const backups=await backed(e);
+      const migrationBackup=JSON.stringify({version:4,raw:e.raw,digest:p.sourceDigest,inventory:p.inventory,at:now()});
+      const ref=await immutable('migration',migrationBackup);
+      saveEnvelope(r,{...e,raw:rawDB(db),revision:e.revision+1,backups,migrationBackup:ref,remoteBase:rawDB(db)});
+      return get();
+    });
+  }
+  function preview(kind,op,asOf){
+    const {e}=readEnvelope();const db=strict(e.raw);
+    const p=kind==='card'?previewCardChange(db,op,{asOf,now:now()}):kind==='invoice'?previewInvoiceChange(db,op,{asOf,now:now()}):kind==='assistant'?previewAssistantInvoiceLink(db,op,{asOf,now:now()}):null;
+    need(p,'Operação desconhecida');return {kind,revision:e.revision,preview:p};
+  }
+  async function confirm(p,approved){
+    return lock(async()=>{const {r,e}=readEnvelope();expected(e,p.revision);need(approved===true,'Confirmação obrigatória');const db=strict(e.raw);
+      const next=p.kind==='card'?confirmCardChange(db,p.preview,{confirmed:true}):['invoice','assistant'].includes(p.kind)?confirmInvoiceChange(db,p.preview,{confirmed:true}):null;
+      need(next,'Operação desconhecida');return commit(r,e,next);
+    });
+  }
+  // Generic V5 ledger boundary, covers edit/delete/undo/import/restore; no direct
+  // save bypass. Only explicit confirmed candidate, not an arbitrary mutation.
+  function previewLedger(candidate){
+    const {e}=readEnvelope();const before=strict(e.raw),after=copy(candidate);
+    assertInvoiceLedgerChange(before,after);preserveExtra(before,after);
+    need(same(before.meta,after.meta),'Metadados não podem ser substituídos por uma edição genérica');
+    return {revision:e.revision,raw:rawDB(after),canonical:canonical(after)};
+  }
+  async function saveLedger(p,approved){
+    return lock(async()=>{const {r,e}=readEnvelope();expected(e,p.revision);need(approved===true,'Confirmação obrigatória');
+      const before=strict(e.raw),after=strict(p.raw);need(canonical(after)===p.canonical,'Prévia alterada');
+      assertInvoiceLedgerChange(before,after);preserveExtra(before,after);need(same(before.meta,after.meta),'Metadados protegidos');
+      // Stamp each actual change and preserve deletion evidence; never resurrect
+      // via generic restore without explicit validation of the ledger.
+      let clock=Number(after.meta.sync.clock)||0; const tick=()=>{clock=Math.max(clock+1,Date.parse(now()));need(Number.isSafeInteger(clock),'Relógio inválido');return {at:clock,device,seed:false}};
+      for(const key of LEGACY_COLLECTIONS){
+        const old=new Map(before[key].map(x=>[x.id,x])); const cur=new Set(after[key].map(x=>x.id));
+        after.meta.sync.tombstones[key]??={};
+        for(const row of after[key]){
+          const previous=old.get(row.id);
+          if(!sameRecord(row,previous)){row._sync=tick();delete after.meta.sync.tombstones[key][row.id];}
+          else if(previous?._sync)row._sync=copy(previous._sync);
+          else delete row._sync;
+        }
+        for(const rid of old.keys())if(!cur.has(rid))Object.defineProperty(after.meta.sync.tombstones[key],rid,{value:tick(),writable:true,enumerable:true,configurable:true});
+      }
+      if(!same(before.settings,after.settings))after.meta.sync.settings=tick();
+      after.meta.sync.clock=clock;return commit(r,e,after);
+    });
+  }
+  async function backup(){return lock(async()=>{const {r,e}=readEnvelope();const backups=await backed(e);saveEnvelope(r,{...e,backups,revision:e.revision+1});return get()})}
+  async function readBackup(key){const {e}=readEnvelope();const b=e.backups.find(b=>b.key===key);need(b,'Backup não encontrado');const raw=storage.getItem(b.key);need(typeof raw==='string'&&await digest(raw,cryptoProvider)===b.digest,'Backup corrompido');return raw}
+  async function previewRecovery(key,selection){
+    const {e}=readEnvelope(),current=strict(e.raw),remote=strict(await readBackup(key));
+    need(Array.isArray(selection)&&selection.length>0,'Selecione registros para recuperação');
+    const after=copy(current),seen=new Set();
+    for(const item of selection){
+      need(LEGACY_COLLECTIONS.includes(item.key)&&typeof item.id==='string','Recuperação seletiva restrita a registros legados');
+      const k=JSON.stringify([item.key,item.id]);need(!seen.has(k),'Seleção duplicada');seen.add(k);
+      const record=remote[item.key].find(r=>r.id===item.id);need(record,'Registro ausente no backup');
+      const i=after[item.key].findIndex(r=>r.id===item.id);if(i<0)after[item.key].push(copy(record));else after[item.key][i]=copy(record);
+    }
+    const p=previewLedger(after);need(p.revision===e.revision,'Base alterada na recuperação');return p;
+  }
+  async function previewLegacyRecovery(key,selection){
+    const {e}=readEnvelope(),local=strict(e.raw);
+    const entry=e.quarantine.find(q=>q.key===key);need(entry,'Quarentena ausente');
+    const raw=await exportQuarantine(key),remote=readSchema(raw);need(remote.version===4,'Esperado V4 em quarentena');
+    const changes=previewLegacyChanges(local,raw).records,after=copy(local);
+    need(Array.isArray(selection)&&selection.length>0,'Seleção vazia');
+    const seen=new Set();
+    for(const choice of selection){
+      const path=JSON.stringify([choice.key,choice.id]);need(!seen.has(path),'Seleção duplicada');seen.add(path);
+      const change=changes.find(r=>r.key===choice.key&&r.id===choice.id&&r.kind===choice.kind);
+      need(change,'Candidato alterado ou inválido');
+      const rows=after[choice.key],i=rows.findIndex(r=>r.id===choice.id);
+      if(choice.kind==='deletion-candidate'){need(i>=0,'Registro ausente');rows.splice(i,1);}
+      else if(i<0)rows.push(copy(change.remote));else rows[i]=copy(change.remote);
+    }
+    const p=previewLedger(after);need(p.revision===e.revision,'Base alterada');return p;
+  }
+  // After explicit review (and optional selective restoration), acknowledge the
+  // exact old snapshot. Archive its immutable bytes; never write to that file.
+  async function acknowledgeLegacy(key,revision,confirmed){
+    return lock(async()=>{const {r,e}=readEnvelope();expected(e,revision);need(confirmed===true,'Confirmação obrigatória');
+      const entry=e.quarantine.find(q=>q.key===key);need(entry,'Quarentena ausente');const raw=await exportQuarantine(key);
+      need(readSchema(raw).version===4,'Somente V4 pode ser reconhecido desta forma');
+      const backups=await backed(e);
+      saveEnvelope(r,{...e,backups,revision:e.revision+1,reviewedLegacy:[...(e.reviewedLegacy||[]),entry],quarantine:e.quarantine.filter(q=>q.key!==key)});
+      return get();
+    });
+  }
+  async function rollbackExport(){const {e}=readEnvelope();need(e.migrationBackup,'Backup de migração indisponível');const raw=storage.getItem(e.migrationBackup.key);need(typeof raw==='string'&&await digest(raw,cryptoProvider)===e.migrationBackup.digest,'Backup de migração corrompido');return prepareRollback(e.raw,raw,cryptoProvider);}
+  async function quarantine(r,e,snapshot,conflicts){
+    const q=await immutable('quarantine',snapshot.raw);
+    const entry={...q,fileId:snapshot.fileId,remoteRevision:snapshot.revision??null,at:now(),conflicts:copy(conflicts)};
+    const prior=e.quarantine.filter(x=>x.fileId!==entry.fileId||x.digest!==entry.digest);
+    saveEnvelope(r,{...e,quarantine:[...prior,entry],revision:e.revision+1});return {status:'quarantined',conflicts:entry.conflicts};
+  }
+  // Transport must implement read() and publish(expectedRevision, raw) atomically.
+  // Unknown V4 snapshots and any semantically inconsistent V5 are quarantined.
+  async function sync(transport,{choices={},reviewDigest=null}={}){
+    return lock(async()=>{
+      const {r,e}=readEnvelope(),local=strict(e.raw);
+      need(transport&&typeof transport.read==='function'&&typeof transport.publish==='function','Transporte inválido');
+      const remote=await transport.read();
+      need(remote&&typeof remote.fileId==='string'&&typeof remote.raw==='string'&&typeof remote.revision==='string','Snapshot remoto inválido');
+      let candidate;
+      let remoteDB;
+      try{remoteDB=readSchema(remote.raw);}catch(error){return quarantine(r,e,remote,[{path:'invalid',message:error.message}]);}
+      if(remoteDB.version===4){
+        const hash=await digest(remote.raw,cryptoProvider),known=local.meta.schemaMigration?.reconciledSnapshots?.some(s=>s.fileId===remote.fileId&&s.digest===hash);
+        if(known||e.reviewedLegacy?.some(x=>x.fileId===remote.fileId&&x.digest===hash))return {status:'known-v4',uploaded:false}; // never overwrite legacy file
+        return quarantine(r,e,remote,previewLegacyChanges(local,remote.raw).records.map(x=>({path:JSON.stringify([x.key,x.id]),kind:x.kind})));
+      }
+      if(e.quarantine.length){
+        const hash=await digest(remote.raw,cryptoProvider);
+        need(reviewDigest===hash&&e.quarantine.every(q=>q.fileId===remote.fileId&&q.digest===hash),'Quarentena pendente; nenhuma publicação');
+      }
+      if(Object.keys(choices).length){need(reviewDigest===await digest(remote.raw,cryptoProvider),'Revisão remota alterada');}
+      try{
+        strict(remote.raw);need(e.remoteBase,'Base comum ausente');
+        // Transport must prove ancestry against the last observed revision or
+        // known genesis. In homologation a CAS server tracks ancestry.
+        need(typeof transport.hasAncestor==='function'&&await transport.hasAncestor({revision:e.remoteRevision,raw:e.remoteBase},remote.revision),'Ancestral comum não comprovado');
+        const merged=mergeV5(strict(e.remoteBase),local,remoteDB,{choices});
+        if(merged.status!=='merged')return quarantine(r,e,remote,merged.conflicts);
+        candidate=merged.db;
+      }catch(error){return quarantine(r,e,remote,[{path:'validation',message:error.message}]);}
+      // Commit local candidate with backup first; CAS failure leaves unsynced
+      // candidate and old remote base, so retry re-merges instead of losing data.
+      const backups=await backed(e),candidateRaw=rawDB(candidate);
+      const pending={...e,raw:candidateRaw,revision:e.revision+1,backups};
+      saveEnvelope(r,pending);
+      const receipt=await transport.publish(remote.revision,candidateRaw);
+      need(receipt&&typeof receipt.revision==='string'&&receipt.raw===candidateRaw,'Envio remoto não confirmado');
+      const current=readEnvelope();need(same(current.e,pending),'Base mudou durante envio');
+      saveEnvelope(current.r,{...pending,revision:pending.revision+1,remoteBase:candidateRaw,remoteRevision:receipt.revision,lastSync:now(),quarantine:[]});
+      return {status:'synced',state:get()};
+    });
+  }
+  const backupList=()=>copy(readEnvelope().e.backups);
+  async function exportQuarantine(key){const q=readEnvelope().e.quarantine.find(x=>x.key===key);need(q,'Quarentena ausente');const raw=storage.getItem(q.key);need(typeof raw==='string'&&await digest(raw,cryptoProvider)===q.digest,'Quarentena corrompida');return raw;}
+  return {initialize,migrate,get,preview,confirm,previewLedger,saveLedger,backup,backupList,readBackup,previewRecovery,previewLegacyRecovery,acknowledgeLegacy,rollbackExport,sync,exportQuarantine};
+}
