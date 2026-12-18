@@ -1,11 +1,19 @@
 # Changelog
 
-## 1.7.0 — 2026-12-18 (proposta)
+## 1.8.0 — 2026-12-18 (proposta)
+
+- Sugestões locais de categoria e conta em lançamentos novos, confirmação explícita e sem alterações no histórico.
+- Personalização da tela inicial por aparelho: visibilidade, ordem e restauração; sincronização e backup preservados.
+- Mitigação de zoom acidental em campos e botões, sem bloquear zoom intencional. Validação física iPhone/Safari pendente.
+- Importação CSV/OFX adiada; schema v4 e sincronização mantidos.
+- 88 testes locais aprovados (69 de núcleo e 19 de interface).
+
+## 1.7.0 — 2026-12-18
 
 - Central de segurança da sincronização com dispositivos observados, versão/schema, histórico, diagnóstico e contagem de divergências e alterações.
 - Backups locais rotativos, exportação e recuperação seletiva com prévia e validação.
 - Sincronização automática opcional a cada minuto em primeiro plano com autorização em memória; proteção contra sobreposição e falhas de integridade.
-- 82 testes locais aprovados (65 de núcleo e 17 de interface), validação real e publicação pendentes.
+- 82 testes locais aprovados (65 de núcleo e 17 de interface), validação real pendente; deploy #29 concluído.
 
 ## 1.6.3 — 2026-12-18
 
