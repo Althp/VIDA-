@@ -48,6 +48,19 @@ export function readSchema(raw) {
   if (db.version === 5) validateV5(db);
   return db;
 }
+// Evidence includes original transaction content, not only its amount.
+const withoutStamp = record => {const { _sync, ...content } = record; return content;};
+export function invoiceEvidence(db,f) {
+  const items=db.cardInvoiceItems.filter(r=>r.invoiceId===f.id).sort((a,b)=>a.id.localeCompare(b.id));
+  const openings=db.cardOpeningAssignments.filter(r=>r.invoiceId===f.id).sort((a,b)=>a.id.localeCompare(b.id));
+  const term=db.cardTerms.find(t=>t.id===f.termId);
+  const p=db.cardProfiles.find(p=>p.id===f.cardId);
+  const account=db.accounts.find(a=>a.id===p?.accountId);
+  return canonical({cycle:[f.id,f.cardId,f.competence,f.startDate,f.endDate,f.closeDate,f.dueDate,f.termId],
+    term:term?withoutStamp(term):null,
+    items:items.map(r=>[withoutStamp(r),withoutStamp(db.transactions.find(t=>t.id===r.transactionId)||{})]),
+    openings:openings.map(r=>[withoutStamp(r),account?.initial,p?.baselineDate])});
+}
 export function validateV5(db) {
   requireThat(db.version === 5 && object(db.settings) && object(db.meta), 'Schema V5 inválido');
   const maps = Object.fromEntries(ALL_COLLECTIONS.map(k=>[k,collection(db,k)]));
@@ -80,7 +93,17 @@ export function validateV5(db) {
       f.endDate<=f.closeDate && f.closeDate.slice(0,7)===f.competence && f.closeDate<f.dueDate &&
       ['open','closed'].includes(f.status), 'Fatura inválida');
     if (f.reportedTotal != null) requireThat(cents(f.reportedTotal), 'Total informado inválido');
-    if (f.status==='closed') requireThat(id(f.closedAt) && cents(f.closedTotal), 'Fechamento sem fotografia');
+    if (f.status==='closed') requireThat(id(f.closedAt) && cents(f.closedTotal) &&
+      (f.engineVersion!==1 || typeof f.closedSnapshot==='string'), 'Fechamento sem fotografia');
+    if (f.engineVersion===1) for (const other of cardInvoices.values()) {
+      if (other.id===f.id || other.cardId!==f.cardId) continue;
+      requireThat(f.endDate<other.startDate || f.startDate>other.endDate, 'Ciclos sobrepostos');
+      const index = cycle => Number(cycle.slice(0,4))*12+Number(cycle.slice(5));
+      if (Math.abs(index(f.competence)-index(other.competence))===1) {
+        const [earlier,later]=f.competence<other.competence?[f,other]:[other,f];
+        requireThat(Date.parse(later.startDate)-Date.parse(earlier.endDate)===86400000,'Lacuna entre ciclos');
+      }
+    }
   }
   const totals = new Map();
   const add = (m,k,n) => { const sum=(m.get(k)||0)+n; requireThat(cents(sum),'Soma fora da faixa segura'); m.set(k,sum); };
@@ -103,8 +126,11 @@ export function validateV5(db) {
     requireThat(assigned.get(p.id)<=-a.initial,'Saldo inicial excedido');
     add(totals,f.id,r.amount);
   }
-  for (const f of cardInvoices.values()) if (f.status==='closed') requireThat((totals.get(f.id)||0)===f.closedTotal,'Fotografia de fechamento divergente');
-  const allocated = new Map();
+  for (const f of cardInvoices.values()) if (f.status==='closed') {
+    requireThat((totals.get(f.id)||0)===f.closedTotal,'Fotografia de fechamento divergente');
+    if (own(f,'closedSnapshot')) requireThat(typeof f.closedSnapshot==='string' && f.closedSnapshot===invoiceEvidence(db,f),'Conteúdo do fechamento divergente');
+  }
+  const allocated = new Map(), paidByInvoice = new Map();
   for (const r of cardPaymentAllocations.values()) {
     const t=transactions.get(r.transferId), f=cardInvoices.get(r.invoiceId), p=invoiceCard(f);
     const source=accounts.get(t?.accountId);
@@ -112,8 +138,10 @@ export function validateV5(db) {
       source && source.type!=='credit' && t.toAccountId===p.accountId && t.accountId!==t.toAccountId &&
       cents(t.amount) && cents(r.amount) && r.amount>0, 'Alocação inválida');
     add(allocated,t.id,r.amount);
+    add(paidByInvoice,f.id,r.amount);
     requireThat(allocated.get(t.id)<=t.amount,'Alocações excedem pagamento');
   }
+  for (const f of cardInvoices.values()) if(f.engineVersion===1) requireThat((paidByInvoice.get(f.id)||0)<=Math.max(0,totals.get(f.id)||0),'Pagamento excede total da fatura');
   for (const r of cardLimitAdjustments.values()) requireThat(cardProfiles.has(r.cardId) && date(r.date) &&
     cents(r.signedDelta) && typeof r.reason==='string' && r.reason.trim(), 'Ajuste de limite inválido');
   return true;
