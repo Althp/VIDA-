@@ -4,13 +4,13 @@ Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a pa
 
 ## Estado verificado em 17/12/2026
 
-- A versão funcional atual da `main` é **1.5.8**; inclui fechamentos diário e mensal, pendente confirmar o deploy desta entrega.
+- A versão funcional atual da `main` é **1.5.8**; o workflow #21 do GitHub Pages concluiu testes e publicação com sucesso em 17/12/2026.
 - App estático em `www/` (HTML/CSS/JS), sem servidor próprio e sem build obrigatório.
 - Dados no `localStorage` do aparelho (chave `vidaplus.v2`, schema `version: 3`), com backup automático pré-migração em `vidaplus.autobackup`.
 - PWA: `manifest.webmanifest` com caminhos relativos, ícones e `sw.js` (network-first, cache vinculado à versão).
 - A sincronização P2P foi removida; a sincronização manual pelo Google Drive foi implementada. O Client ID OAuth está configurado em `www/js/drive-config.js`; em 17/12/2026, o usuário confirmou que a sincronização está funcionando muito bem no uso real.
 - Acesso à sincronização e exibição do último horário concluído neste aparelho estão na tela inicial (PRs #9 e #10).
-- Qualidade: `npm test` roda `tools/smoke-test.mjs` (39 testes) e `tools/ui-test.mjs` (12 testes com jsdom; inclui consistência de versão).
+- Qualidade: `npm test` roda `tools/smoke-test.mjs` (41 testes) e `tools/ui-test.mjs` (13 testes com jsdom; inclui migração, sincronização, fechamento e consistência de versão).
 - Preview local sem dependências: `npm run preview` (`tools/serve.mjs`, porta 3000).
 - CI/Deploy: `.github/workflows/ci.yml` roda `npm ci` + `npm test` em Pull Requests; `.github/workflows/pages.yml` testa e publica `www/` no GitHub Pages a cada push na `main` (URL: `https://althp.github.io/VIDA-/`).
 - Estado do último deploy verificado: no workflow #12, os testes passaram; o primeiro passo de publicação falhou ao localizar o artefato do Pages. A repetição do job de deploy concluiu com sucesso. A publicação não está bloqueada neste momento.
@@ -75,7 +75,7 @@ Fluxo ao lançar uma versão: `npm run bump -- minor` (ou `patch`/`major`/`X.Y.Z
 - [x] **Backup automático pré-migração**: `loadDB()` salva uma cópia bruta do JSON anterior em `vidaplus.autobackup` quando detecta schema antigo, antes de normalizar; `importDBText` também guarda o estado atual antes de substituir; JSON inválido é preservado em `vidaplus.corrupt`.
 - [x] Ajustes → **Restaurar backup automático** (quando existir, com confirmação), **Exportar backup** e dica com a data do último backup.
 - [x] Lembrete de backup: `meta.lastBackupAt` marcado ao copiar/baixar o JSON; aviso discreto na Home e dica em Ajustes se nunca exportou ou se passou de 7 dias (`backupStale()`).
-- [x] Schema versionado: testes cobrem migração v1 → v2 (mantém transações, completa padrões) e preservação do JSON corrompido.
+- [x] Schema versionado: testes cobrem migrações v1 → v3 e v2 → v3 (preservam contas e transações, inicializam fechamentos) e preservação do JSON corrompido.
 - [x] Documentar o fluxo **editar dados no PC** (README → Publicar → Atualização, backup e rollback):
   1. No celular: Ajustes → Exportar (arquivo JSON).
   2. No PC: `npm run preview` e abrir `http://localhost:3000` → Ajustes → Importar o JSON.
