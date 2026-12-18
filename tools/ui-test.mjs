@@ -453,6 +453,10 @@ await check('sugestão: confirmar apenas no formulário, editar ou ignorar antes
   assert(run("db.transactions.length===2 && db.transactions[0].id==='old' && db.transactions[1].categoryId==='cat-home'"),'não preservou escolha manual ou histórico');
   run("closeSheet(true);openTransactionSheet({id:'old'})");
   assert(!$('#tx-suggestion'),'edição não deveria sugerir');
+  run("closeSheet(true);db.transactions.push({id:'receipt',type:'income',note:'Salário mensal',categoryId:'cat-salary',accountId:'acc-bank',amount:10,date:todayISO()});openTransactionSheet({type:'income'})");
+  assert($('#tx-exp').style.display==='none' && $('#tx-inc').style.display!=='none','tipo inicial receita não exibiu categorias certas');
+  const incomeNote=$('#tx-note');incomeNote.value='Salário mensal';incomeNote.dispatchEvent(new window.Event('input',{bubbles:true}));
+  assert(!$('#tx-suggestion').hidden && /Salário/.test($('#tx-suggestion-label').textContent),'não sugeriu receita');
   run('closeSheet(true)');
 });
 await check('início: reordenar, ocultar, cancelar, reabrir e restaurar preservando a base',async()=>{
