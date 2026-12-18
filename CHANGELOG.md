@@ -1,11 +1,18 @@
 # Changelog
 
-## 1.6.2 — 2026-12-18 (proposta)
+## 1.6.3 — 2026-12-18 (proposta)
+
+- Corrige sobrescrita de contas e categorias na primeira sincronização: padrões não editados não são tratados como alteração recente, e edições explícitas permanecem sincronizáveis.
+- Preserva lançamentos e exclusões; interrompe a mesclagem se um lançamento local depende de um padrão excluído remotamente.
+- Trata padrões legados ambíguos em clientes sem sincronização/arquivo próprio; não recupera automaticamente dados anteriormente sobrescritos.
+- Inclui seis testes de regressão de sincronização; 71 testes locais aprovados.
+
+## 1.6.2 — 2026-12-18
 
 - Estabiliza a migração v4 e impede gravação sem backup confirmado ou aplicação de schema futuro.
 - Corrige navegação e seleção do calendário, alinhamento da grade e validação de datas.
 - Adiciona testes dedicados a modelos, projeção, migração, compatibilidade de snapshots e agenda; 65 testes locais aprovados.
-- Reconcilia documentação; mantém pendente a validação em aparelhos reais e o deploy.
+- Reconcilia documentação; mantém pendente a validação em aparelhos reais; deploy #27 concluído.
 
 ## 1.6.1 — 2026-12-18
 
