@@ -785,6 +785,42 @@ function stripInstallmentSuffix(note, t) {
   return s.trim();
 }
 
+// Sugestões locais: frequência por par válido, sem alterações na base.
+function suggestTransaction(note, type) {
+  if (!['expense', 'income'].includes(type)) return null;
+  const key = (value) => normalizeText(value).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const query = key(note);
+  if (query.length < 3) return null;
+  const tokens = new Set(query.split(' '));
+  const matches = [];
+  const groups = new Set();
+  for (const tx of db.transactions) {
+    if (tx.type !== type || !getAccount(tx.accountId) || getCategory(tx.categoryId)?.type !== type) continue;
+    const description = key(stripInstallmentSuffix(tx.note, tx));
+    if (!description) continue;
+    const words = new Set(description.split(' '));
+    const overlap = [...tokens].filter((word) => words.has(word)).length;
+    const exact = description === query;
+    // Similaridade apenas com duas ou mais palavras em comum e maioria dos termos.
+    if (!exact && (overlap < 2 || overlap / new Set([...tokens, ...words]).size < 0.6)) continue;
+    const group = tx.installment?.group;
+    if (group && groups.has(group)) continue;
+    if (group) groups.add(group);
+    matches.push({ tx, exact });
+  }
+  const exactOnly = matches.some((match) => match.exact);
+  const counts = new Map();
+  for (const { tx, exact } of matches) {
+    if (exactOnly && !exact) continue;
+    const id = JSON.stringify([tx.categoryId, tx.accountId]);
+    counts.set(id, (counts.get(id) || 0) + 1);
+  }
+  const ranked = [...counts].sort((a, b) => b[1] - a[1]);
+  if (!ranked.length || (ranked[1] && ranked[0][1] === ranked[1][1])) return null;
+  const [categoryId, accountId] = JSON.parse(ranked[0][0]);
+  return { categoryId, accountId };
+}
+
 function openTransactionSheet(opts = {}) {
   const existing = opts.id ? db.transactions.find((t) => t.id === opts.id) : null;
   const template = !existing && opts.templateId ? db.transactionTemplates.find((t) => t.id === opts.templateId) : null;
@@ -844,12 +880,35 @@ function openTransactionSheet(opts = {}) {
       <label class="field-label" for="tx-note">Descrição</label>
       <input class="input" id="tx-note" placeholder="Opcional" maxlength="60" value="${existing ? esc(stripInstallmentSuffix(existing.note, existing) || '') : template ? esc(template.description || '') : ''}" autocomplete="off">
     </div>
+    ${!existing && !template ? '<div id="tx-suggestion" class="tx-suggestion" hidden><p id="tx-suggestion-label" aria-live="polite"></p><button type="button" class="btn small ghost" id="tx-suggestion-use">Usar sugestão</button></div>' : ''}
     <div class="form-actions">
       ${existing ? `<button class="btn danger" type="button" id="tx-del" aria-label="Excluir">${icon('trash')}</button>` : ''}
       <button class="btn ghost" type="button" data-close="1">Cancelar</button>
       <button class="btn primary" type="button" id="tx-save">Salvar</button>
     </div>`, {
     onMount(sh) {
+      const suggestionBox = sh.querySelector('#tx-suggestion');
+      let suggestion = null;
+      const updateSuggestion = () => {
+        if (!suggestionBox) return;
+        suggestion = suggestTransaction(sh.querySelector('#tx-note').value, form.type);
+        suggestionBox.hidden = !suggestion;
+        if (suggestion) sh.querySelector('#tx-suggestion-label').textContent =
+          'Sugestão pelo histórico: ' + getCategory(suggestion.categoryId).name + ' · ' + getAccount(suggestion.accountId).name;
+      };
+      if (suggestionBox) {
+        sh.querySelector('#tx-note').addEventListener('input', updateSuggestion);
+        sh.querySelector('#tx-suggestion-use').addEventListener('click', () => {
+          // Revalidar no momento da ação; aplicar somente ao formulário.
+          updateSuggestion();
+          if (!suggestion) return;
+          form.categoryId = suggestion.categoryId;
+          sh.querySelector('#tx-acc').value = suggestion.accountId;
+          const grid = sh.querySelector(form.type === 'expense' ? '#tx-exp' : '#tx-inc');
+          $$('.cat-opt', grid).forEach((o) => o.classList.toggle('active', o.dataset.catId === form.categoryId));
+          suggestionBox.hidden = true;
+        });
+      }
       const setType = (type) => {
         form.type = type;
         $$('#tx-type .type-btn', sh).forEach((b) => b.classList.toggle('active', b.dataset.type === type));
@@ -873,6 +932,7 @@ function openTransactionSheet(opts = {}) {
           const grid = sh.querySelector(type === 'expense' ? '#tx-exp' : '#tx-inc');
           $$('.cat-opt', grid).forEach((o) => o.classList.toggle('active', o.dataset.catId === form.categoryId));
         }
+        updateSuggestion();
       };
       sh.querySelector('#tx-type').addEventListener('click', (e) => {
         const b = e.target.closest('[data-type]');
