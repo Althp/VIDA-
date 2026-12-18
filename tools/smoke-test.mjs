@@ -380,7 +380,7 @@ check('migração v2 → v3 preserva dados e backup bruto', () => {
   localStorage.setItem('vidaplus.v2', raw);
   localStorage.removeItem('vidaplus.autobackup');
   const loaded = run('loadDB()');
-  assert(loaded.version === 3, 'schema: ' + loaded.version);
+  assert(loaded.version === run('DB_VERSION'), 'schema: ' + loaded.version);
   assert(loaded.accountClosings.length === 0, 'coleção não criada');
   assert(loaded.accounts[0].id === 'acc-bank' && loaded.transactions[0].id === 'keep-tx', 'dados v2 alterados');
   assert(localStorage.getItem('vidaplus.autobackup') === raw, 'backup bruto v2 ausente');
