@@ -1,6 +1,13 @@
 # Changelog
 
-## 1.8.0 — 2026-12-18 (proposta)
+## 1.8.1 — 2026-12-18 (proposta)
+
+- Validação monetária estrita, fechamento integralmente validado e restauração em memória quando gravação de lançamentos/fechamentos falha.
+- Diagnóstico somente leitura; projeção sem contas fictícias, comparação mensal corrigida, orçamento por centavos e ordenação determinística.
+- Saldos agregados em uma passagem, melhor legibilidade de valores extensos, estados de foco e navegação.
+- 98 testes locais aprovados, schema v4 e Drive preservados. Teste visual real e Safari/iPhone pendentes.
+
+## 1.8.0 — 2026-12-18
 
 - Sugestões locais de categoria e conta em lançamentos novos, confirmação explícita e sem alterações no histórico.
 - Personalização da tela inicial por aparelho: visibilidade, ordem e restauração; sincronização e backup preservados.
