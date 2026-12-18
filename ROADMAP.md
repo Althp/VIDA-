@@ -4,13 +4,13 @@ Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a pa
 
 ## Estado verificado em 18/12/2026
 
-- A versão publicada e verificada é **1.6.3** (PR #26, commit `6ca0ad3`, deploy GitHub Pages #28 concluído em 18/12/2026). A versão 1.7.0 é a proposta da central de segurança (Ciclo 2); pendente de CI, merge e deploy.
+- A versão 1.7.0 foi integrada (PR #27, commit `9f1df48`, deploy GitHub Pages #29 concluído em 18/12/2026). A versão **1.8.0** é a proposta das prioridades 7–9; merge e deploy pendentes.
 - App estático em `www/` (HTML/CSS/JS), sem servidor próprio e sem build obrigatório.
 - Dados no `localStorage` do aparelho (chave `vidaplus.v2`, schema `version: 4`), com backup automático pré-migração em `vidaplus.autobackup`.
 - PWA: `manifest.webmanifest` com caminhos relativos, ícones e `sw.js` (network-first, cache vinculado à versão).
 - A sincronização P2P foi removida; a sincronização manual pelo Google Drive foi implementada. O Client ID OAuth está configurado em `www/js/drive-config.js`; em 17/12/2026, o usuário confirmou que a sincronização está funcionando muito bem no uso real.
 - Acesso à sincronização e exibição do último horário concluído neste aparelho estão na tela inicial (PRs #9 e #10).
-- Qualidade: `npm test` roda `tools/smoke-test.mjs` (65 testes) e `tools/ui-test.mjs` (17 testes com jsdom; inclui migração, sincronização, fechamento e consistência de versão).
+- Qualidade: `npm test` roda `tools/smoke-test.mjs` (69 testes) e `tools/ui-test.mjs` (19 testes com jsdom; inclui migração, sincronização, fechamento e consistência de versão).
 - Preview local sem dependências: `npm run preview` (`tools/serve.mjs`, porta 3000).
 - CI/Deploy: `.github/workflows/ci.yml` roda `npm ci` + `npm test` em Pull Requests; `.github/workflows/pages.yml` testa e publica `www/` no GitHub Pages a cada push na `main` (URL: `https://althp.github.io/VIDA-/`).
 - Último deploy verificado: workflow #28 (`50291583449`), concluído com sucesso. O incidente de artefato do workflow #12 permanece registrado na Fase 2.
@@ -191,7 +191,7 @@ Limitações atuais: atualizar todos os aparelhos antes de utilizar novos format
 
 ## Etapa de estabilização — antes da Prioridade 5
 
-Estado: versão 1.6.2 integrada, CI #33 e deploy #27 verdes; validação física Safari/iPhone permanece pendente. Correção emergencial 1.6.3 publicada no deploy #28; ainda requer teste real em navegador novo. A proposta 1.7.0 possui 65 testes de núcleo e 17 de interface (jsdom) aprovados localmente.
+Estado: versão 1.6.2 integrada, CI #33 e deploy #27 verdes; validação física Safari/iPhone permanece pendente. Correção emergencial 1.6.3 publicada no deploy #28; ainda requer teste real em navegador novo. A versão 1.7.0 teve 82 testes locais; a proposta 1.8.0 possui 69 testes de núcleo e 19 de interface (jsdom) aprovados localmente.
 
 - [x] Reconciliar ROADMAP, README, CHANGELOG, schema, contagem real dos testes e versão proposta. Registrar o estado do deploy após integração.
 - [x] Adicionar testes dedicados aos modelos: criar, editar, excluir, preencher formulário sem gravar lançamento, cancelar, confirmar, persistir e mesclar entre dispositivos.
@@ -207,7 +207,7 @@ Critério de aceite: testes dedicados aprovados, nenhuma perda ou duplicação d
 
 ### Prioridade 5 — Central de segurança da sincronização
 
-Estado: implementada na proposta 1.7.0 e validada por testes automatizados; CI, deploy e testes reais de OAuth/iPhone pendentes.
+Estado: implementada na versão 1.7.0, integrada no PR #27, deploy #29 verde; testes reais de OAuth/iPhone permanecem pendentes.
 
 - [x] Central acessível pelo atalho de sincronização: último envio confirmado, autorização atual, alterações locais, arquivos dos aparelhos observados, versão/schema quando disponível, alertas e erros verificáveis.
 - [x] Histórico local limitado a 30 operações; resumo das últimas 5 anteriores no snapshot privado por aparelho, contagens recebidas/enviadas e divergências por coleção/ID. Não representar divergência como prova de concorrência simultânea.
@@ -218,7 +218,9 @@ Estado: implementada na proposta 1.7.0 e validada por testes automatizados; CI, 
 
 Critério de aceite: dois aparelhos conseguem sincronizar, recuperar e identificar erros sem sobrescrita silenciosa nos cenários validados; horário de sucesso só avança após upload; controles manuais funcionam; CI e deploy verdes. Divergências mantêm a regra existente de mesclagem por carimbo; recuperação de versões antigas é limitada aos backups disponíveis e exportados.
 
-### Prioridade 6 — Importação de extratos bancários CSV/OFX
+### Prioridade 6 — Importação de extratos bancários CSV/OFX (adiada)
+
+Estado: adiada por decisão do proprietário em 18/12/2026; fora do escopo da versão 1.8.0 e sem previsão. Retomar somente mediante nova autorização; a exportação CSV existente permanece disponível.
 
 - [ ] Importar arquivos localmente, mapear colunas, datas, valores e conta bancária.
 - [ ] Pré-visualizar lançamentos, identificar possíveis duplicatas e permitir seleção/correção antes da confirmação.
@@ -229,24 +231,30 @@ Critério de aceite: importação confirmada apenas pelo usuário; repetir o mes
 
 ### Prioridade 7 — Sugestões de categoria e conta
 
-- [ ] Usar descrições, tipos e histórico de lançamentos para sugerir categorias e contas válidas, sem alterar registros anteriores.
-- [ ] Permitir revisão, alteração ou rejeição da sugestão antes de salvar; nunca gravar automaticamente.
-- [ ] Preservar privacidade: processamento local, sem serviços externos ou custos adicionais.
+Estado: implementada na proposta 1.8.0; sugestões por descrição normalizada, tipo e frequência do par válido; empate abstém, parcelas da mesma compra contam uma vez e aplicação explícita somente ao formulário novo.
+
+- [x] Usar descrições, tipos e histórico de lançamentos para sugerir categorias e contas válidas, sem alterar registros anteriores.
+- [x] Permitir revisão, alteração ou rejeição da sugestão antes de salvar; nunca gravar automaticamente.
+- [x] Preservar privacidade: processamento local, sem serviços externos ou custos adicionais.
 
 Critério de aceite: sugestões coerentes com o histórico, editáveis, sem persistência antes da confirmação.
 
 ### Prioridade 8 — Painel inicial personalizável
 
-- [ ] Escolher, reordenar e ocultar cartões e indicadores do início; manter navegação simples no iPhone e desktop.
-- [ ] Preservar visibilidade dos alertas essenciais de segurança/backup e acesso rápido à sincronização.
-- [ ] Salvar preferências localmente e oferecer restauração do padrão.
+Estado: implementada na proposta 1.8.0; seis cartões opcionais, preferências locais por aparelho em chave separada da base financeira. Alertas de backup e atalho Drive não são configuráveis.
+
+- [x] Escolher, reordenar e ocultar cartões e indicadores do início; manter navegação simples no iPhone e desktop.
+- [x] Preservar visibilidade dos alertas essenciais de segurança/backup e acesso rápido à sincronização.
+- [x] Salvar preferências localmente e oferecer restauração do padrão.
 
 Critério de aceite: preferências persistem após fechar e reabrir o app, sem ocultar alertas críticos nem alterar dados financeiros.
 
 ### Prioridade 9 — Controle de zoom e gestos no app
 
-- [ ] Reproduzir ampliações involuntárias no iPhone e identificar causas (campos de entrada, toque duplo ou pinça).
-- [ ] Corrigir ampliações acidentais no escopo necessário, mantendo o zoom intencional do navegador/sistema ou alternativa equivalente para ampliação de texto; não bloquear zoom global indiscriminadamente.
+Estado: mitigação implementada na proposta 1.8.0 (fontes de campos em toque e touch-action de botões; viewport mantém pinça e zoom normal). Validação física Safari/PWA permanece pendente; não afirmar conclusão integral antes dela.
+
+- [ ] Reproduzir e verificar em iPhone físico as ampliações relatadas (foco, toque duplo e pinça); inspeção CSS e testes estáticos realizados.
+- [x] Corrigir ampliações acidentais no escopo necessário, mantendo o zoom intencional do navegador/sistema ou alternativa equivalente para ampliação de texto; não bloquear zoom global indiscriminadamente.
 - [ ] Validar interação por toque, leitura, acessibilidade e navegação no Safari/PWA.
 
 Critério de aceite: ampliação involuntária corrigida sem regressão de acessibilidade ou perda de funcionalidade.
@@ -260,6 +268,6 @@ Critério de aceite: ampliação involuntária corrigida sem regressão de acess
 1. **Fases 1–7:** concluídas conforme o estado documentado. O domínio próprio permanece opcional e não bloqueia o uso atual.
 2. **Prioridades 1–4:** concluídas em código e documentação; a Prioridade 1 foi verificada em Chromium remoto com viewports emulados.
 3. **Estabilização:** concluir a etapa de estabilização, com evidências, antes de iniciar novas funcionalidades.
-4. **Prioridades 5–9:** central de segurança da sincronização → importação de extratos → sugestões de categoria/conta → painel personalizável → controle de zoom. Executar por PR separado, conforme critérios de aceite e autorização do proprietário.
+4. **Prioridades 5–9:** central de segurança integrada; P6 (importação) adiada; P7–P9 propostas juntas na 1.8.0 mediante autorização explícita. Confirmar CI, merge pelo proprietário, deploy e validação física do iPhone; retomar P6 somente por nova decisão.
 5. **A cada release:** abrir PR, confirmar CI verde, confirmar o job `deploy` verde e verificar a versão publicada. Se somente a publicação falhar por indisponibilidade ou erro de artefato, avaliar e repetir o job `deploy`; não registrar a release como publicada antes de ele concluir com sucesso.
 
