@@ -119,16 +119,35 @@ function driveApi(path, token, options = {}) {
   return driveRequest(DRIVE_API + path, token, options);
 }
 
-function driveApplyMerged(parsed) {
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Array.isArray(parsed.transactions) || !Array.isArray(parsed.categories)) return false;
-  if (newerDBSchema(parsed) || newerDBSchema(db)) return false;
+function driveApplyMerged(snapshots, firstSync) {
+  if (!Array.isArray(snapshots) || newerDBSchema(db)) return false;
   const previous = db;
   try {
     const backup = JSON.stringify(db);
     localStorage.setItem(AUTOBACKUP_KEY, backup);
     if (localStorage.getItem(AUTOBACKUP_KEY) !== backup) throw new Error('backup local não foi confirmado');
+    // Calcular uma única vez a partir da base local preparada. Mesclar de
+    // novo com a base bruta reintroduziria os carimbos legados de inicialização.
+    const local = firstSync ? syncPrepareFirstDriveDB(db) : normalizeDB(db);
+    let merged = local;
+    for (const snapshot of snapshots) merged = syncMergeDatabases(merged, snapshot);
+    // Se um padrão já foi excluído na nuvem, não o ressuscite. Um lançamento
+    // local ainda vinculado a ele precisa ser corrigido pelo usuário primeiro.
+    const removedSeeds = (key) => new Set(local[key].filter(r =>
+      syncIsSeed(key, r) && !merged[key].some(m => m.id === r.id)).map(r => r.id));
+    const removedAccounts = removedSeeds('accounts');
+    const removedCategories = removedSeeds('categories');
+    for (const key of removedAccounts.size || removedCategories.size ? ['transactions', 'rules', 'transactionTemplates', 'accountClosings'] : []) {
+      const localIds = new Set(local[key].map(r => r.id));
+      if (merged[key].some(r => localIds.has(r.id) &&
+        (removedAccounts.has(r.accountId) || removedAccounts.has(r.toAccountId) || removedCategories.has(r.categoryId)))) {
+        const conflict = new Error('Uma conta ou categoria usada neste aparelho foi excluída em outro. Revise os lançamentos vinculados antes de sincronizar. Nenhum dado foi substituído.');
+        conflict.code = 'DRIVE_REMOVED_SEED';
+        throw conflict;
+      }
+    }
     SYNC_APPLYING_REMOTE = true;
-    db = syncMergeDatabases(db, parsed);
+    db = merged;
     db.settings.onboarded = true;
     if (!saveDB()) throw new Error('não foi possível salvar a mesclagem local');
     applyTheme();
@@ -136,6 +155,7 @@ function driveApplyMerged(parsed) {
     return true;
   } catch (e) {
     db = previous;
+    if (e.code === 'DRIVE_REMOVED_SEED') throw e;
     return false;
   } finally {
     SYNC_APPLYING_REMOTE = false;
@@ -232,13 +252,11 @@ async function driveSyncWithToken(token) {
     const q = `'${folderId}' in parents and name contains '${DRIVE_FILE_PREFIX}' and trashed = false`;
     const files = await driveListFiles(q, token);
     const snapshots = await Promise.all(files.map((file) => driveReadSnapshot(file.id, token)));
-    let merged = normalizeDB(db);
-    for (const snapshot of snapshots) merged = syncMergeDatabases(merged, snapshot);
-
-    if (!driveApplyMerged(merged)) throw new Error('O backup local não foi confirmado. Nada foi enviado ao Drive.');
-
     const deviceName = DRIVE_FILE_PREFIX + driveDeviceId() + DRIVE_FILE_SUFFIX;
     const ownFile = files.find((file) => file.name === deviceName) || null;
+    const firstSync = snapshots.length > 0 && !ownFile && !localStorage.getItem(DRIVE_LAST_SYNC_KEY);
+    if (!driveApplyMerged(snapshots, firstSync)) throw new Error('Não foi possível aplicar a mesclagem com segurança. Nada foi enviado ao Drive.');
+
     const content = JSON.stringify(db);
     await driveWriteSnapshot(ownFile, folderId, token, content);
     driveSaveLastSync();
