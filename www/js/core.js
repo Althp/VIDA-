@@ -4,7 +4,7 @@
    Vida+ — núcleo: utilitários, armazenamento, cálculos, UI base
    ============================================================ */
 
-const APP_VERSION = '1.8.0';
+const APP_VERSION = '1.8.1';
 const STORAGE_KEY = 'vidaplus.v2';
 const DB_VERSION = 4;
 const AUTOBACKUP_KEY = 'vidaplus.autobackup';
@@ -68,6 +68,25 @@ function parseMoney(input) {
   if (!isFinite(n)) return 0;
   return Math.round((neg ? -n : n) * 100);
 }
+// Validação exclusiva de campos monetários: distingue zero, vazio e erro.
+function parseMoneyField(input, allowEmpty = false) {
+  const text = String(input ?? '').trim();
+  if (!text) return allowEmpty ? 0 : null;
+  const value = text.replace(/^(-?)\s*R\$\s*/i, '$1');
+  const negative = value.startsWith('-');
+  const unsigned = negative ? value.slice(1) : value;
+  let whole, fractional = '';
+  if (/^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(unsigned)) {
+    [whole, fractional = ''] = unsigned.split(',');
+    whole = whole.replace(/\./g, '');
+  } else if (/^\d+(?:[,.]\d{1,2})?$/.test(unsigned)) {
+    [whole, fractional = ''] = unsigned.split(/[,.]/);
+  } else return null;
+  const cents = Number(whole + fractional.padEnd(2, '0'));
+  if (!Number.isSafeInteger(cents)) return null;
+  return negative ? -cents : cents;
+}
+
 function amountToInput(cents) {
   return ((Number(cents) || 0) / 100).toFixed(2).replace('.', ',');
 }
@@ -470,54 +489,75 @@ function catDisplay(id, type) {
    Cálculos
    ============================================================ */
 
-function accountBalance(acc) {
-  let cents = Number(acc.initial) || 0;
-  for (const t of db.transactions) {
-    if (t.type === 'income' && t.accountId === acc.id) cents += t.amount;
-    else if (t.type === 'expense' && t.accountId === acc.id) cents -= t.amount;
-    else if (t.type === 'transfer') {
-      if (t.accountId === acc.id) cents -= t.amount;
-      if (t.toAccountId === acc.id) cents += t.amount;
+// Um único percurso do histórico para todos os saldos; não altera lançamentos.
+function accountBalancesAt(date = null, accounts = db.accounts) {
+  const balances = new Map(accounts.map((account) => [account.id, Number(account.initial) || 0]));
+  const add = (id, amount) => {
+    if (balances.has(id)) balances.set(id, balances.get(id) + amount);
+  };
+  for (const tx of db.transactions) {
+    if (date !== null && (!tx.date || tx.date > date)) continue;
+    const amount = Number(tx.amount);
+    if (!Number.isSafeInteger(amount)) continue;
+    if (tx.type === 'income') add(tx.accountId, amount);
+    else if (tx.type === 'expense') add(tx.accountId, -amount);
+    else if (tx.type === 'transfer') {
+      add(tx.accountId, -amount);
+      add(tx.toAccountId, amount);
     }
   }
-  return cents;
+  return balances;
+}
+function accountBalance(acc) {
+  return accountBalancesAt(null, [acc]).get(acc.id) ?? (Number(acc.initial) || 0);
 }
 function accountBalanceAt(acc, date) {
-  let cents = Number(acc.initial) || 0;
-  for (const t of db.transactions) {
-    if (!t.date || t.date > date) continue;
-    if (t.type === 'income' && t.accountId === acc.id) cents += t.amount;
-    else if (t.type === 'expense' && t.accountId === acc.id) cents -= t.amount;
-    else if (t.type === 'transfer') {
-      if (t.accountId === acc.id) cents -= t.amount;
-      if (t.toAccountId === acc.id) cents += t.amount;
-    }
-  }
-  return cents;
+  return accountBalancesAt(date, [acc]).get(acc.id) ?? (Number(acc.initial) || 0);
 }
+// Diagnóstico somente leitura, sem identificar ou corrigir registros automaticamente.
+function financeIntegrityReport() {
+  const accountIds = new Set(db.accounts.map((a) => a.id));
+  const categories = new Map(db.categories.map((c) => [c.id, c.type]));
+  const seen = new Set();
+  const result = { invalidAmount: 0, invalidDate: 0, invalidAccount: 0, invalidCategory: 0, invalidType: 0, duplicateId: 0 };
+  for (const tx of db.transactions) {
+    if (!tx.id || seen.has(tx.id)) result.duplicateId++;
+    seen.add(tx.id);
+    if (!Number.isSafeInteger(Number(tx.amount)) || Number(tx.amount) <= 0) result.invalidAmount++;
+    if (!isValidDateISO(tx.date)) result.invalidDate++;
+    if (!accountIds.has(tx.accountId) || (tx.type === 'transfer' && (!accountIds.has(tx.toAccountId) || tx.accountId === tx.toAccountId))) result.invalidAccount++;
+    if (!['income', 'expense', 'transfer'].includes(tx.type)) result.invalidType++;
+    if (['income', 'expense'].includes(tx.type) && categories.get(tx.categoryId) !== tx.type) result.invalidCategory++;
+  }
+  return result;
+}
+
 function totalBalance() {
-  return db.accounts.reduce((s, a) => s + accountBalance(a), 0);
+  return [...accountBalancesAt().values()].reduce((sum, balance) => sum + balance, 0);
 }
 function monthTotals(mk) {
   let income = 0;
   let expense = 0;
   for (const t of db.transactions) {
     if (monthKey(t.date) !== mk) continue;
-    if (t.type === 'income') income += t.amount;
-    else if (t.type === 'expense') expense += t.amount;
+    const amount = Number(t.amount);
+    if (!Number.isSafeInteger(amount)) continue;
+    if (t.type === 'income') income += amount;
+    else if (t.type === 'expense') expense += amount;
   }
   return { income, expense, net: income - expense };
 }
 function txByMonth(mk) {
   return db.transactions
     .filter((t) => monthKey(t.date) === mk)
-    .sort((a, b) => (b.date + (b.createdAt || 0)).toString().localeCompare((a.date + (a.createdAt || 0)).toString()) || (b.createdAt || 0) - (a.createdAt || 0));
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)) || (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
 }
 function expensesByCategory(mk) {
   const map = new Map();
   for (const t of db.transactions) {
     if (t.type !== 'expense' || monthKey(t.date) !== mk) continue;
-    map.set(t.categoryId, (map.get(t.categoryId) || 0) + t.amount);
+    const amount = Number(t.amount);
+    if (Number.isSafeInteger(amount)) map.set(t.categoryId, (map.get(t.categoryId) || 0) + amount);
   }
   let total = 0;
   for (const v of map.values()) total += v;
@@ -537,7 +577,8 @@ function lastMonths(n, endMk = currentMonth()) {
 function budgetStatus(mk) {
   const spentMap = new Map();
   for (const t of db.transactions) {
-    if (t.type === 'expense' && monthKey(t.date) === mk) spentMap.set(t.categoryId, (spentMap.get(t.categoryId) || 0) + t.amount);
+    const amount = Number(t.amount);
+    if (t.type === 'expense' && monthKey(t.date) === mk && Number.isSafeInteger(amount)) spentMap.set(t.categoryId, (spentMap.get(t.categoryId) || 0) + amount);
   }
   return db.categories
     .filter((c) => c.type === 'expense')
@@ -546,7 +587,7 @@ function budgetStatus(mk) {
       const budget = Number(cat.budget) || 0;
       const pct = budget > 0 ? Math.round((spent / budget) * 100) : null;
       let status = 'none';
-      if (budget > 0) status = pct > 100 ? 'over' : pct >= 80 ? 'warn' : 'ok';
+      if (budget > 0) status = spent > budget ? 'over' : spent / budget >= 0.8 ? 'warn' : 'ok';
       return { cat, spent, budget, pct, status };
     })
     .sort((a, b) => {
