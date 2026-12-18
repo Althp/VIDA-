@@ -417,6 +417,27 @@ await check('agenda: grade bissexta, navegação mantém seleção no mês e lis
   $('[data-ag-act="today"]').click(); assert(run("state.agDay===todayISO() && state.agMonth===currentMonth()") && $('.cal-day.today').getAttribute('aria-current')==='date','hoje');
 });
 
+
+await check('central de segurança: opção automática, backup e recuperação seletiva confirmada', async()=>{
+  run("closeSheet(true); db=defaultDB('Central'); getAccount('acc-bank').name='Nome histórico';saveDB();openDriveSyncSheet();");
+  assert($('#drive-security-panel') && /Aparelhos observados/.test($('#drive-security-panel').textContent) && /Backups e recuperação/.test($('#drive-security-panel').textContent),'central ausente');
+  const toggle=$('#drive-auto-enable');toggle.checked=true;toggle.dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert(run('driveAutoEnabled()') && /Aguardando autorização/.test($('#drive-security-panel').textContent),'automática não configurada ou pediu login');
+  $('[data-drive-checkpoint]').click();
+  const id=run("driveRecoveryList()[0].id");
+  run("getAccount('acc-bank').name='Nome atual';db.transactions.push({id:'keep',type:'income',amount:100,accountId:'acc-bank',date:todayISO()});saveDB();driveRenderSecurity();");
+  $('[data-drive-recovery="'+id+'"]').click();
+  assert(/Recuperação seletiva/.test($('.sheet-head').textContent) && $('#drive-recovery-confirm').disabled,'prévia sem bloqueio');
+  const checkbox=$('[data-drive-select]');checkbox.checked=true;checkbox.dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert(!$('#drive-recovery-confirm').disabled,'seleção não habilitou confirmação');
+  $('#drive-recovery-confirm').click();
+  assert(run("getAccount('acc-bank').name==='Nome atual'") && $('[data-confirm]'),'restaurou antes de confirmação');
+  $('[data-confirm]').click();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert(run("getAccount('acc-bank').name==='Nome histórico' && db.transactions.some(t=>t.id==='keep')"),'recuperação não seletiva');
+  run('driveSetAutoEnabled(false);closeSheet(true)');
+});
+
 let fail = 0;
 for (const r of results) {
   if (!r.ok) fail++;
