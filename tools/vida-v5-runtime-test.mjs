@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {webcrypto} from 'node:crypto';
-import {canonical,LEGACY_COLLECTIONS,CARD_COLLECTIONS,cardId,invoiceId,inventory} from '../www/js/schema-v5.mjs';
+import {canonical,digest,LEGACY_COLLECTIONS,CARD_COLLECTIONS,cardId,invoiceId,inventory} from '../www/js/schema-v5.mjs';
 import {createV5LabRuntime,LAB_PREFIX,PRODUCTION_ENABLED,mergeV5,webLockProvider} from '../www/js/vida-v5-runtime.mjs';
 import {createLabTransport} from './vida-v5-transport.mjs';
+import {createV5OperationalRoutes} from '../www/js/vida-v5-operations.mjs';
 import {syntheticInvoices} from './invoices-lab.mjs';
 const asOf='2026-12-18',now=()=>asOf+'T12:00:00.000Z';
 const card=cardId('demo-card'),fid=invoiceId(card,'2026-12');
@@ -60,6 +61,21 @@ test('generic ledger save, undo and recovery guard protect linked purchase and t
   await a.saveLedger(a.previewLedger(a3),true);assert.equal(a.get().db.transactions.at(-1).id,'independent');
   const backup=a.backupList().find(b=>b.version===5);await assert.rejects(a.previewRecovery(backup.key,[{key:'cardInvoices',id:fid}]));
 });
+test('candidate operational routes share ledger guard for edit, undo, import and restore',async()=>{
+  const {a}=await setup();await charged(a);
+  const routes=createV5OperationalRoutes(a);
+  const t=a.get().db.transactions[0];
+  assert.throws(()=>routes.previewChange('transactions',{action:'delete',id:t.id}),/fatura|vinculado/);
+  const created={id:'route-task',title:'Ação pela rota'};
+  await routes.confirm(routes.previewChange('tasks',{action:'create',record:created}),true);
+  assert.equal(a.get().db.tasks[0].id,created.id);
+  await routes.confirm(routes.previewChange('tasks',{action:'delete',id:created.id}),true);
+  await routes.confirm(routes.previewChange('tasks',{action:'undo',record:created,id:created.id}),true);
+  assert.equal(a.get().db.tasks[0].title,created.title);
+  assert.throws(()=>routes.previewImport(raw()),/migração explícita/);
+  const replacement=a.get().db;replacement.cardInvoices=[];
+  assert.throws(()=>routes.previewImport(JSON.stringify(replacement)));
+});
 test('selective safe recovery restores an independent record with backup and revision',async()=>{
   const {a}=await setup();let d=a.get().db;d.tasks.push({id:'task1',title:'Original'});await a.saveLedger(a.previewLedger(d),true);
   await a.backup();const k=a.backupList().at(-1).key;d=a.get().db;d.tasks[0].title='Editado';await a.saveLedger(a.previewLedger(d),true);
@@ -110,6 +126,41 @@ test('transport CAS failure never claims synced and retry retains local candidat
   await assert.rejects(a.sync(fail),/network/);assert.equal(a.get().lastSync,null);assert.equal(a.get().db.cardProfiles[0].nickname,'Offline');
   assert.equal((await a.sync(cloud)).status,'synced');
 });
+test('append-only Drive protocol converges independent devices without global CAS',async()=>{
+  const storage=memory(),lock=exclusive(),{a}=await setup(storage,'a',lock),{a:b}=await setup(storage,'b',lock);
+  const log=[];const makeTransport=device=>({
+    observeLegacy:async()=>[],observe:async()=>[...log.filter(x=>!log.some(y=>y.parent===x.device+':'+x.fileId))],
+    publish:async(raw,parent)=>{const own=log.filter(x=>x.device===device).at(-1);
+      assert.equal(parent,own?device+':'+own.fileId:'');
+      const entry={device,digest:await digest(raw,webcrypto),fileId:'v5-'+(log.length+1),raw,parent};log.push(entry);return entry;}
+  });
+  let d=a.get().db;d.tasks.push({id:'task-a',title:'A'});await a.saveLedger(a.previewLedger(d),true);
+  d=b.get().db;d.tasks.push({id:'task-b',title:'B'});await b.saveLedger(b.previewLedger(d),true);
+  assert.equal((await a.syncDrive(makeTransport('a'))).status,'synced');
+  assert.equal((await b.syncDrive(makeTransport('b'))).status,'synced');
+  assert.equal((await a.syncDrive(makeTransport('a'))).status,'synced');
+  assert.deepEqual(a.get().db.tasks.map(x=>x.id).sort(),['task-a','task-b']);
+  assert.equal(storage.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED');
+});
+test('Drive V5 blocks unknown V4 and concurrent card edits until reviewed',async()=>{
+  const storage=memory(),lock=exclusive(),{a}=await setup(storage,'a',lock),{a:b}=await setup(storage,'b',lock);
+  const log=[],legacy={fileId:'legacy',raw:raw(),digest:await digest(raw(),webcrypto)};
+  const transport=device=>({observeLegacy:async()=>[legacy],observe:async()=>log,
+    publish:async(snapshot,parent)=>{const e={device,digest:await digest(snapshot,webcrypto),fileId:'v5-'+(log.length+1),raw:snapshot,parent};log.push(e);return e}});
+  assert.equal((await a.syncDrive(transport('a'))).status,'quarantined');assert.equal(log.length,0);
+  await a.acknowledgeLegacy(a.get().quarantine[0].key,a.get().revision,true);
+  assert.equal((await b.syncDrive(transport('b'))).status,'quarantined');
+  const q=b.get().quarantine[0];await b.acknowledgeLegacy(q.key,b.get().revision,true);
+  await act(a,'card',{type:'edit-profile',cardId:card,nickname:'A'});
+  await act(b,'card',{type:'edit-profile',cardId:card,nickname:'B'});
+  await a.syncDrive(transport('a'));
+  const blocked=await b.syncDrive(transport('b'));
+  assert.equal(blocked.status,'quarantined');assert.equal(log.length,1);
+  const conflict=blocked.conflicts.find(c=>c.path.startsWith('record:'));
+  const head=log[0];
+  const fixed=await b.syncDrive(transport('b'),{reviewDigests:{a:head.digest},choices:{['a:'+conflict.path]:'remote'}});
+  assert.equal(fixed.status,'synced');assert.equal(b.get().db.cardProfiles[0].nickname,'A');
+});
 test('no common ancestor blocks upload and persists quarantine',async()=>{
   const {a,storage}=await setup();const cloud=createLabTransport(storage);const foreign=a.get().db;foreign.settings.name='different';cloud.initialize(JSON.stringify(foreign));
   const result=await a.sync(cloud);assert.equal(result.status,'quarantined');assert.equal((await cloud.read()).revision,'0');
@@ -139,6 +190,21 @@ test('integrated DOM mounts migration, persistent card preview, invoices, and se
   $('nav-security').click();assert.match($('backup-list').textContent,/SHA-256/);
   $('sync').click();await wait();assert.ok(app.get().lastSync);
   const d2=new JSDOM(html,{url:'http://localhost/tools/vida-v5-lab.html'});const reopened=await mountIntegratedLab(d2.window.document,{storage,exclusive:lock,cryptoProvider:webcrypto,now});assert.equal(reopened.get().db.cardInvoices.length,1);
+  assert.equal(storage.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED');
+});
+test('candidate UI can use injected Drive V5 transport without touching V4 production',async()=>{
+  const {JSDOM}=await import('jsdom');const {readFileSync}=await import('node:fs');
+  const {mountIntegratedLab}=await import('./vida-v5-lab.mjs');
+  const html=readFileSync(new URL('./vida-v5-lab.html',import.meta.url),'utf8');
+  const dom=new JSDOM(html,{url:'http://localhost/tools/vida-v5-lab.html'}),storage=memory();
+  const remote=[];const transport={observeLegacy:async()=>[],observe:async()=>remote,
+    publish:async(raw,parent)=>{assert.equal(parent,'');const entry={device:'a',fileId:'remote-a',digest:await digest(raw,webcrypto),raw,parent};remote.push(entry);return entry}};
+  const app=await mountIntegratedLab(dom.window.document,{storage,exclusive:exclusive(),cryptoProvider:webcrypto,now,driveTransport:transport});
+  dom.window.document.getElementById('start').click();
+  for(let i=0;i<100&&app.get().db.version!==5;i++)await new Promise(r=>setTimeout(r,5));
+  dom.window.document.getElementById('sync').click();
+  for(let i=0;i<100&&!app.get().lastSync;i++)await new Promise(r=>setTimeout(r,5));
+  assert.ok(app.get().lastSync);assert.equal(remote.length,1);
   assert.equal(storage.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED');
 });
 test('production entrypoints never import V5 runtime',async()=>{

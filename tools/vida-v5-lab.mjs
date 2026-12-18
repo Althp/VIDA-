@@ -3,15 +3,16 @@ import {mountCardsLab} from './cards-lab.mjs';
 import {CARD_COLLECTIONS,readSchema,previewLegacyChanges} from '../www/js/schema-v5.mjs';
 import {parseCardMoney} from '../www/js/cards-v5.mjs';
 import {createV5LabRuntime,webLockProvider} from '../www/js/vida-v5-runtime.mjs';
+import {createV5OperationalRoutes} from '../www/js/vida-v5-operations.mjs';
 import {createLabTransport} from './vida-v5-transport.mjs';
 export function syntheticV4(){
   const db=syntheticInvoices();db.version=4;
   for(const k of CARD_COLLECTIONS){delete db[k];delete db.meta.sync.tombstones[k];}
   return db;
 }
-export async function mountIntegratedLab(doc,{storage,exclusive,cryptoProvider=globalThis.crypto,now=()=>new Date().toISOString()}={}){
+export async function mountIntegratedLab(doc,{storage,exclusive,cryptoProvider=globalThis.crypto,now=()=>new Date().toISOString(),driveTransport=null}={}){
   const $=id=>doc.getElementById(id),stage=$('stage'),asOf='2026-12-18';
-  let runtime,device='a',tab='cards',busy=false,transport=createLabTransport(storage),legacyTransport=null;
+  let runtime,routes,device='a',tab='cards',busy=false,transport=createLabTransport(storage),legacyTransport=null;
   const raw=JSON.stringify(syntheticV4()),status=s=>{$('lab-status').textContent=s};
   const el=(tag,txt)=>{const n=doc.createElement(tag);n.textContent=txt;return n};
   const button=(label,fn)=>{const b=el('button',label);b.type='button';b.onclick=()=>run(fn);return b};
@@ -24,9 +25,13 @@ export async function mountIntegratedLab(doc,{storage,exclusive,cryptoProvider=g
   function controls(){const s=runtime.get();$('start').disabled=busy||s.db.version===5;$('sync').disabled=busy||s.db.version!==5;
     for(const k of ['cards','invoices','assistant','security']){$('nav-'+k).disabled=busy||s.db.version!==5;$('nav-'+k).setAttribute('aria-pressed',String(tab===k))}}
   async function openDevice(){
-    runtime=createV5LabRuntime({storage,device,exclusive,cryptoProvider,now});await runtime.initialize(raw);render();
+    runtime=createV5LabRuntime({storage,device,exclusive,cryptoProvider,now});routes=createV5OperationalRoutes(runtime,driveTransport);await runtime.initialize(raw);render();
   }
-  async function sync(options={}){const result=await runtime.sync(legacyTransport||transport,options);render();status(result.status==='synced'?'Sincronização simulada confirmada.':result.status==='known-v4'?'V4 reconhecido; nenhum envio.':'Quarentena: sincronização interrompida.');}
+  async function sync(options={}){
+    const result=driveTransport?await routes.sync(options):await runtime.sync(legacyTransport||transport,options);
+    render();status(result.status==='synced'?(driveTransport?'Envio V5 confirmado no transporte injetado.':'Sincronização simulada confirmada.'):
+      result.status==='known-v4'?'V4 reconhecido; nenhum envio.':'Quarentena: sincronização interrompida.');
+  }
   function download(name,text){
     const blob=new Blob([text],{type:'application/json'}),url=URL.createObjectURL(blob),a=el('a','');a.href=url;a.download=name;doc.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
@@ -86,11 +91,13 @@ export async function mountIntegratedLab(doc,{storage,exclusive,cryptoProvider=g
           for(const c of q.conflicts.filter(c=>c.path?.startsWith('record:')||c.path?.startsWith('settings:')||c.path?.startsWith('meta:')||c.path?.startsWith('db:')||c.path?.startsWith('sync:'))){
             const select=el('select','');select.replaceChildren(option('','Escolher '+c.path),option('local','Manter local'),option('remote','Usar remoto'));select.onchange=()=>{choices[c.path]=select.value};row.append(select);
           }
-          row.append(button('Revisar e confirmar resolução',()=>sync({choices,reviewDigest:q.digest})));
+          row.append(button('Revisar e confirmar resolução',()=>sync(driveTransport?
+            {choices:Object.fromEntries(Object.entries(choices).map(([k,v])=>[q.conflicts[0]?.device+':'+k,v])),reviewDigests:{[q.conflicts[0]?.device]:q.digest}}:
+            {choices,reviewDigest:q.digest})));
         }
         local('quarantine-list').append(row);
       }
-      local('manual-backup').onclick=()=>run(async()=>{await runtime.backup();render();status('Backup confirmado.')});
+      local('manual-backup').onclick=()=>run(async()=>{await routes.backup();render();status('Backup confirmado.')});
       local('rollback-export').onclick=()=>run(async()=>{const p=await runtime.rollbackExport();download('vida-lab-v5.json',p.v5Export);download('vida-lab-v4.json',p.v4Backup);status('Exportações preparadas; nenhum downgrade executado.')});
       local('legacy-sim').onclick=()=>run(async()=>{const old=syntheticV4();old.tasks.push({id:'offline-lab',title:'Tarefa criada offline'});legacyTransport=createLabTransport(storage,{channel:'old'});await exclusive('vidaplus.homologacao.v5.exclusive',()=>legacyTransport.initialize(JSON.stringify(old)));await sync()});
     }

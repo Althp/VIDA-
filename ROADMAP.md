@@ -487,6 +487,8 @@ Execução em branches isoladas e PRs com revisão, sem merge pelo agente. 7A–
 
 **Etapa 7D — candidato integrado em homologação (não encerrada):** controlador persistente isolado, locks, guard de ledger, backups verificados, recuperação seletiva, quarentena e merge V5 de três vias com transporte CAS simulado; UI comum de cartões, faturas, Assessor e segurança fora do deploy. 187 testes locais aprovados (168 regressões + 19 específicos). Ver [docs/CICLO-7D.md](docs/CICLO-7D.md). Produção V4 permanece inalterada. Adaptador efetivo Drive V5 por dispositivo, integração às rotas operacionais, OAuth e homologação física são bloqueadores; sem promoção 1.9.0 ou migração real antes de nova aprovação.
 
+**Continuação 7D em branch de revisão:** transporte Drive V5 por snapshots imutáveis de cada aparelho, leitura verificada, mesclagem por ancestral e rotas genéricas de gravação protegidas no candidato isolado. Testes HTTP simulados e integração com a UI de homologação; ver [docs/CICLO-7D-DRIVE-V5.md](docs/CICLO-7D-DRIVE-V5.md). **Pendente:** encaminhar todos os fluxos do aplicativo operacional ao controlador assíncrono, executar OAuth/Drive real em pasta de teste e validar nos aparelhos. O recurso segue fora do deploy, com migração V5 desativada.
+
 ### C7.9 — Matriz mínima de critérios de aceite
 
 | Caso | Critério verificável |
