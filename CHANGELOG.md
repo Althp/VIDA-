@@ -1,6 +1,13 @@
 # Changelog
 
-## 1.6.1 — 2026-12-18 (proposta)
+## 1.6.2 — 2026-12-18 (proposta)
+
+- Estabiliza a migração v4 e impede gravação sem backup confirmado ou aplicação de schema futuro.
+- Corrige navegação e seleção do calendário, alinhamento da grade e validação de datas.
+- Adiciona testes dedicados a modelos, projeção, migração, compatibilidade de snapshots e agenda; 65 testes locais aprovados.
+- Reconcilia documentação; mantém pendente a validação em aparelhos reais e o deploy.
+
+## 1.6.1 — 2026-12-18
 
 - Registra etapa de estabilização e prioridades 5–9 aprovadas no roadmap.
 - Atualiza a referência à versão publicada 1.6.0 e ao schema v4, sem implementar as novas funcionalidades.
