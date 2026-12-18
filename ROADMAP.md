@@ -484,6 +484,9 @@ Campos calculados (total de fatura, pago, restante, limite usado/disponível, es
 
 Execução em branches isoladas e PRs com revisão, sem merge pelo agente. 7A–7C podem usar branch de integração e feature flag desativada, evitando publicar uma migração incompleta a produção. O proprietário decide quando promover 1.9.0 e ativar V5. P11.4/P11.5 só entram depois da base validada; testes finais de P11.6 não dispensam regressões de segurança em cada etapa. Prototipagem P10 pode seguir separadamente sem tocar dados.
 
+
+**Etapa 7D — candidato integrado em homologação (não encerrada):** controlador persistente isolado, locks, guard de ledger, backups verificados, recuperação seletiva, quarentena e merge V5 de três vias com transporte CAS simulado; UI comum de cartões, faturas, Assessor e segurança fora do deploy. 187 testes locais aprovados (168 regressões + 19 específicos). Ver [docs/CICLO-7D.md](docs/CICLO-7D.md). Produção V4 permanece inalterada. Adaptador efetivo Drive V5 por dispositivo, integração às rotas operacionais, OAuth e homologação física são bloqueadores; sem promoção 1.9.0 ou migração real antes de nova aprovação.
+
 ### C7.9 — Matriz mínima de critérios de aceite
 
 | Caso | Critério verificável |

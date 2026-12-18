@@ -2,6 +2,7 @@
 import http from 'node:http';
 import {readFile} from 'node:fs/promises';
 const files=new Map([
+  ['/tools/vida-v5-lab.html',['./vida-v5-lab.html','text/html; charset=utf-8']],['/tools/vida-v5-lab.mjs',['./vida-v5-lab.mjs','text/javascript; charset=utf-8']],['/tools/vida-v5-transport.mjs',['./vida-v5-transport.mjs','text/javascript; charset=utf-8']],['/www/js/vida-v5-runtime.mjs',['../www/js/vida-v5-runtime.mjs','text/javascript; charset=utf-8']],
   ['/tools/invoices-lab.html',['./invoices-lab.html','text/html; charset=utf-8']],['/tools/invoices-lab.mjs',['./invoices-lab.mjs','text/javascript; charset=utf-8']],['/www/js/invoices-v5.mjs',['../www/js/invoices-v5.mjs','text/javascript; charset=utf-8']],
   ['/',['./cards-lab.html','text/html; charset=utf-8']],['/tools/cards-lab.html',['./cards-lab.html','text/html; charset=utf-8']],
   ['/cards-lab.mjs',['./cards-lab.mjs','text/javascript; charset=utf-8']],['/tools/cards-lab.mjs',['./cards-lab.mjs','text/javascript; charset=utf-8']],

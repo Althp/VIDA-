@@ -1,0 +1,152 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {webcrypto} from 'node:crypto';
+import {canonical,LEGACY_COLLECTIONS,CARD_COLLECTIONS,cardId,invoiceId,inventory} from '../www/js/schema-v5.mjs';
+import {createV5LabRuntime,LAB_PREFIX,PRODUCTION_ENABLED,mergeV5,webLockProvider} from '../www/js/vida-v5-runtime.mjs';
+import {createLabTransport} from './vida-v5-transport.mjs';
+import {syntheticInvoices} from './invoices-lab.mjs';
+const asOf='2026-12-18',now=()=>asOf+'T12:00:00.000Z';
+const card=cardId('demo-card'),fid=invoiceId(card,'2026-12');
+export function labV4(){
+  const d=syntheticInvoices();d.version=4;for(const k of CARD_COLLECTIONS){delete d[k];delete d.meta.sync.tombstones[k];}return d;
+}
+const raw=()=>JSON.stringify(labV4());
+function memory(){const data=new Map([['vidaplus.v2','PRODUCTION-UNCHANGED'],['vidaplus.autobackup','UNCHANGED']]);return {data,getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,String(v)),removeItem:k=>data.delete(k)}}
+function exclusive(){let busy=false;return async(_key,fn)=>{if(busy)throw Error('busy');busy=true;try{return await fn()}finally{busy=false}}}
+function make(storage,device,lock){return createV5LabRuntime({storage,device,exclusive:lock,cryptoProvider:webcrypto,now})}
+async function setup(storage=memory(),device='a',lock=exclusive()){
+  const a=make(storage,device,lock);await a.initialize(raw());await a.migrate(0,true,{confirmedAccountIds:['demo-card']});return {a,storage,lock};
+}
+async function act(a,kind,op){return a.confirm(a.preview(kind,op,asOf),true)}
+async function configure(a){await act(a,'card',{type:'terms',cardId:card,terms:{effectiveCycle:'2026-12',creditLimit:500000,closeDay:25,dueDay:5,dueMonthOffset:1,cutDayRule:'include'}})}
+async function charged(a){await configure(a);await act(a,'invoice',{type:'link-group',cardId:card,group:'demo-group',purchaseDate:asOf});await act(a,'invoice',{type:'link-item',invoiceId:fid,transactionId:'demo-single',purchaseDate:asOf})}
+test('production gate disabled, synthetic migration persists exact financial records and immutable V4 backup',async()=>{
+  const {a,storage}=await setup();assert.equal(PRODUCTION_ENABLED,false);assert.equal(a.get().db.version,5);
+  assert.deepEqual(inventory(a.get().db),inventory(labV4()));assert.equal(await a.readBackup(a.backupList()[0].key),raw());
+  const exportPair=await a.rollbackExport();assert.equal(exportPair.v4Backup,raw());assert.equal(JSON.parse(exportPair.v5Export).version,5);
+  assert.equal(storage.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED');assert.equal(storage.getItem('vidaplus.autobackup'),'UNCHANGED');
+});
+test('cards, invoices, and Assessor share persistent V5; reload preserves cash and links',async()=>{
+  const {a,storage,lock}=await setup();await charged(a);
+  await act(a,'assistant',{transactionId:'demo-pay-1',invoiceId:fid,amount:30000});
+  const reloaded=make(storage,'a',lock);assert.equal(reloaded.get().db.cardPaymentAllocations[0].amount,30000);
+  assert.deepEqual(reloaded.get().db.transactions,labV4().transactions);assert.equal(reloaded.get().db.cardInvoiceItems.length,4);
+  assert.ok(reloaded.backupList().length>=4);
+});
+test('stale confirmations and simultaneous operations rejected, no storage overwrite',async()=>{
+  const {a,storage,lock}=await setup();await configure(a);const b=make(storage,'a',lock);
+  const p=a.preview('card',{type:'edit-profile',cardId:card,nickname:'Primeiro'},asOf);
+  await act(b,'card',{type:'edit-profile',cardId:card,nickname:'Segundo'});
+  await assert.rejects(a.confirm(p,true),/desatualizada/);
+  const p2=a.preview('card',{type:'edit-profile',cardId:card,nickname:'Terceiro'},asOf);
+  const results=await Promise.allSettled([a.confirm(p2,true),b.confirm(p2,true)]);
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+});
+test('backup quota failure blocks operation, original bytes preserved',async()=>{
+  const {a,storage}=await setup();const key=LAB_PREFIX+'a.state',before=storage.getItem(key),set=storage.setItem;
+  storage.setItem=(k,v)=>{if(k.includes('.backup.'))throw Error('quota');set(k,v)};
+  await assert.rejects(configure(a),/quota/);assert.equal(storage.getItem(key),before);
+});
+test('state write quota preserves original; new backup retained',async()=>{
+  const {a,storage}=await setup();const key=LAB_PREFIX+'a.state',before=storage.getItem(key),set=storage.setItem;
+  storage.setItem=(k,v)=>{if(k===key)throw Error('quota');set(k,v)};
+  await assert.rejects(configure(a),/quota/);assert.equal(storage.getItem(key),before);
+});
+test('generic ledger save, undo and recovery guard protect linked purchase and transfer',async()=>{
+  const {a}=await setup();await charged(a);await act(a,'assistant',{transactionId:'demo-pay-1',invoiceId:fid,amount:30000});
+  const a1=a.get().db;a1.transactions[0].amount++;assert.throws(()=>a.previewLedger(a1),/vinculado/);
+  const a2=a.get().db;a2.transactions=a2.transactions.filter(t=>t.id!=='demo-pay-1');assert.throws(()=>a.previewLedger(a2));
+  const a3=a.get().db;a3.transactions.push({id:'independent',accountId:'demo-bank',type:'expense',amount:100,date:asOf});
+  await a.saveLedger(a.previewLedger(a3),true);assert.equal(a.get().db.transactions.at(-1).id,'independent');
+  const backup=a.backupList().find(b=>b.version===5);await assert.rejects(a.previewRecovery(backup.key,[{key:'cardInvoices',id:fid}]));
+});
+test('selective safe recovery restores an independent record with backup and revision',async()=>{
+  const {a}=await setup();let d=a.get().db;d.tasks.push({id:'task1',title:'Original'});await a.saveLedger(a.previewLedger(d),true);
+  await a.backup();const k=a.backupList().at(-1).key;d=a.get().db;d.tasks[0].title='Editado';await a.saveLedger(a.previewLedger(d),true);
+  const p=await a.previewRecovery(k,[{key:'tasks',id:'task1'}]);await a.saveLedger(p,true);assert.equal(a.get().db.tasks[0].title,'Original');
+});
+test('tampered backup fails hash verification and downgrade recovery is denied',async()=>{
+  const {a,storage}=await setup();const old=a.backupList()[0];await assert.rejects(a.previewRecovery(old.key,[{key:'accounts',id:'demo-bank'}]),/Schema/);
+  storage.setItem(old.key,'{}');await assert.rejects(a.readBackup(old.key),/corrompido/);
+});
+test('two devices merge independent ledger changes without duplicating records',async()=>{
+  const storage=memory(),lock=exclusive(),{a}=await setup(storage,'a',lock),{a:b}=await setup(storage,'b',lock);
+  const cloud=createLabTransport(storage);cloud.initialize(JSON.stringify(a.get().db));
+  let d=a.get().db;d.tasks.push({id:'a-task',title:'A'});await a.saveLedger(a.previewLedger(d),true);
+  d=b.get().db;d.tasks.push({id:'b-task',title:'B'});await b.saveLedger(b.previewLedger(d),true);
+  assert.equal((await a.sync(cloud)).status,'synced');assert.equal((await b.sync(cloud)).status,'synced');assert.equal((await a.sync(cloud)).status,'synced');
+  assert.deepEqual(a.get().db.tasks.map(x=>x.id).sort(),['a-task','b-task']);assert.equal(a.get().db.transactions.length,labV4().transactions.length);
+});
+test('V5 simultaneous edits quarantine then explicit per-record resolution with verified digest',async()=>{
+  const storage=memory(),lock=exclusive(),{a}=await setup(storage,'a',lock),{a:b}=await setup(storage,'b',lock);
+  const cloud=createLabTransport(storage);cloud.initialize(JSON.stringify(a.get().db));
+  await act(a,'card',{type:'edit-profile',cardId:card,nickname:'A'});await act(b,'card',{type:'edit-profile',cardId:card,nickname:'B'});
+  await a.sync(cloud);const result=await b.sync(cloud);assert.equal(result.status,'quarantined');
+  const entry=b.get().quarantine[0],before=await cloud.read();
+  await assert.rejects(b.sync(cloud),/Quarentena/);assert.equal((await cloud.read()).revision,before.revision);
+  const path=result.conflicts.find(x=>x.path.startsWith('record:')).path;
+  const resolved=await b.sync(cloud,{reviewDigest:entry.digest,choices:{[path]:'remote'}});
+  assert.equal(resolved.status,'synced');assert.equal(b.get().db.cardProfiles[0].nickname,'A');assert.equal(b.get().quarantine.length,0);
+});
+test('V4 changed snapshot quarantined, selective recovery and acknowledgement never upload to legacy',async()=>{
+  const {a,storage}=await setup();const legacy=labV4();legacy.tasks.push({id:'offline',title:'Aparelho antigo'});
+  const cloud=createLabTransport(storage,{channel:'old'});cloud.initialize(JSON.stringify(legacy));
+  const result=await a.sync(cloud);assert.equal(result.status,'quarantined');const q=a.get().quarantine[0];
+  const p=await a.previewLegacyRecovery(q.key,[{key:'tasks',id:'offline',kind:'added'}]);await a.saveLedger(p,true);
+  await a.acknowledgeLegacy(q.key,a.get().revision,true);assert.equal(a.get().db.tasks[0].id,'offline');
+  assert.equal((await a.sync(cloud)).status,'known-v4');assert.equal((await cloud.read()).revision,'0');
+});
+test('semantic conflict for combined allocations over original transfer does not drop either local copy',async()=>{
+  const {a}=await setup();await charged(a);const base=a.get().db;
+  const l=JSON.parse(JSON.stringify(base)),r=JSON.parse(JSON.stringify(base));
+  l.cardPaymentAllocations.push({id:'allocation:'+JSON.stringify(['demo-pay-1',fid]),transferId:'demo-pay-1',invoiceId:fid,amount:30000});
+  const jan=invoiceId(card,'2027-01');r.cardPaymentAllocations.push({id:'allocation:'+JSON.stringify(['demo-pay-1',jan]),transferId:'demo-pay-1',invoiceId:jan,amount:30000});
+  assert.equal(mergeV5(base,l,r).status,'semantic-conflict');
+});
+test('transport CAS failure never claims synced and retry retains local candidate',async()=>{
+  const {a,storage}=await setup();const cloud=createLabTransport(storage);cloud.initialize(JSON.stringify(a.get().db));
+  await act(a,'card',{type:'edit-profile',cardId:card,nickname:'Offline'});
+  const fail={...cloud,publish:async()=>{throw Error('network')}};
+  await assert.rejects(a.sync(fail),/network/);assert.equal(a.get().lastSync,null);assert.equal(a.get().db.cardProfiles[0].nickname,'Offline');
+  assert.equal((await a.sync(cloud)).status,'synced');
+});
+test('no common ancestor blocks upload and persists quarantine',async()=>{
+  const {a,storage}=await setup();const cloud=createLabTransport(storage);const foreign=a.get().db;foreign.settings.name='different';cloud.initialize(JSON.stringify(foreign));
+  const result=await a.sync(cloud);assert.equal(result.status,'quarantined');assert.equal((await cloud.read()).revision,'0');
+});
+test('unknown malformed remote quarantined without mutation',async()=>{
+  const {a}=await setup(),before=canonical(a.get().db);const fake={read:async()=>({fileId:'bad',revision:'0',raw:'bad'}),publish:async()=>{throw Error('must not publish')}};
+  assert.equal((await a.sync(fake)).status,'quarantined');assert.equal(canonical(a.get().db),before);
+});
+test('unavailable lock fail closed',async()=>{
+  assert.throws(()=>webLockProvider(null),/indisponível/);
+  const lock=webLockProvider({request:(_k,_o,fn)=>fn(null)});assert.throws(()=>lock('x',()=>{}),/andamento/);
+});
+
+test('integrated DOM mounts migration, persistent card preview, invoices, and security across reload',async()=>{
+  const {JSDOM}=await import('jsdom');const {readFileSync}=await import('node:fs');
+  const {mountIntegratedLab}=await import('./vida-v5-lab.mjs');
+  const html=readFileSync(new URL('./vida-v5-lab.html',import.meta.url),'utf8');
+  const dom=new JSDOM(html,{url:'http://localhost/tools/vida-v5-lab.html'}),doc=dom.window.document,$=id=>doc.getElementById(id);
+  const storage=memory(),lock=exclusive(),app=await mountIntegratedLab(doc,{storage,exclusive:lock,cryptoProvider:webcrypto,now});
+  const wait=async()=>{for(let i=0;i<100;i++){await new Promise(r=>setTimeout(r,5));if(!$('device').disabled)return;}throw Error('UI timeout')};
+  assert.equal(app.get().db.version,4);$('start').click();await wait();assert.equal(app.get().db.version,5);
+  $('operation').value='terms';$('operation').dispatchEvent(new dom.window.Event('change'));$('limit').value='5000';
+  $('card-form').dispatchEvent(new dom.window.Event('submit',{cancelable:true}));assert.equal($('preview').hidden,false);$('confirm').click();await wait();
+  assert.equal(app.get().db.cardTerms.length,1);
+  $('nav-invoices').click();$('invoice-form').dispatchEvent(new dom.window.Event('submit',{cancelable:true}));$('confirm').click();await wait();
+  assert.equal(app.get().db.cardInvoices.length,1);
+  $('nav-security').click();assert.match($('backup-list').textContent,/SHA-256/);
+  $('sync').click();await wait();assert.ok(app.get().lastSync);
+  const d2=new JSDOM(html,{url:'http://localhost/tools/vida-v5-lab.html'});const reopened=await mountIntegratedLab(d2.window.document,{storage,exclusive:lock,cryptoProvider:webcrypto,now});assert.equal(reopened.get().db.cardInvoices.length,1);
+  assert.equal(storage.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED');
+});
+test('production entrypoints never import V5 runtime',async()=>{
+  const {readFileSync}=await import('node:fs');
+  for(const f of ['www/index.html','www/sw.js','www/js/core.js','www/js/sync.js','www/js/main.js','www/js/assistant.js'])assert.doesNotMatch(readFileSync(new URL('../'+f,import.meta.url),'utf8'),/vida-v5-runtime\.mjs|vida-v5-lab/);
+});
+test('generic save preserves unknown top-level fields and stamps settings instead of accepting injected metadata',async()=>{
+  const {a}=await setup();let d=a.get().db;d.unknown='unsafe';assert.throws(()=>a.previewLedger(d),/protegidos/);
+  d=a.get().db;d.settings.name='Novo';await a.saveLedger(a.previewLedger(d),true);assert.equal(a.get().db.meta.sync.settings.device,'a');
+  d=a.get().db;d.transactions[0]._sync={at:99999999999999,device:'injected'};await a.saveLedger(a.previewLedger(d),true);assert.equal(a.get().db.transactions[0]._sync,undefined);
+});

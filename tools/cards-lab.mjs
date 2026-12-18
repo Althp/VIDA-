@@ -9,7 +9,7 @@ export function syntheticCards() {
     transactions:[1,2,3].map((n)=>({id:'demo-purchase-'+n,type:'expense',accountId:'demo-card',date:['2026-12-18','2027-01-18','2027-02-18'][n-1],amount:40000,installment:{group:'demo-group',index:n,total:3}}))};
 }
 const brl=n=>n===null?'Não informado':new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(n/100);
-export function mountCardsLab(root,{initial=syntheticCards(),asOf='2026-12-18',now=()=>new Date().toISOString()}={}) {
+export function mountCardsLab(root,{initial=syntheticCards(),asOf='2026-12-18',now=()=>new Date().toISOString(),onCommit=null}={}) {
   let db=JSON.parse(JSON.stringify(initial)),selected=db.cardProfiles[0]?.id,preview=null,counter=0;
   const $=id=>root.querySelector('#'+id);
   const val=id=>$(id).value;
@@ -93,7 +93,12 @@ export function mountCardsLab(root,{initial=syntheticCards(),asOf='2026-12-18',n
     }catch(e){say(e.message)}
   };
   $('cancel').onclick=()=>{discard();say('Alteração cancelada.')};
-  $('confirm').onclick=()=>{try{if(!preview)return;const id=preview.summary.id;db=confirmCardChange(db,preview,{confirmed:true});selected=id;discard();$('filter').value='all';render();loadFields();say('Alteração confirmada somente na base de homologação.')}catch(e){discard();say(e.message)}};
+  $('confirm').onclick=()=>{
+    if(!preview)return;
+    const p=preview, finish=next=>{db=next;selected=p.summary.id;discard();$('filter').value='all';render();loadFields();say('Alteração confirmada somente na base de homologação.')}, fail=e=>{discard();say(e.message)};
+    try{if(onCommit){$('confirm').disabled=true;Promise.resolve(onCommit(p)).then(finish,fail).finally(()=>$('confirm').disabled=false);}
+      else finish(confirmCardChange(db,p,{confirmed:true}));}catch(e){fail(e)}
+  };
   render();loadFields();
   return {snapshot:()=>JSON.parse(JSON.stringify(db))};
 }
