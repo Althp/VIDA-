@@ -429,6 +429,9 @@ Campos calculados (total de fatura, pago, restante, limite usado/disponível, es
 4. Exemplo verificável: limite R$ 5.000, compra de R$ 1.200 em 3x, sem outras operações, implica R$ 1.200 comprometidos e R$ 3.800 disponíveis na estimativa. Pagamento de R$ 300 reduz saldo devedor para R$ 900 e disponível estimado passa a R$ 4.100. Não criar receita de R$ 300. Outras regras de liberação são explicitamente configuráveis/ajustáveis, sem ocultar que é uma estimativa.
 5. Alterar dia de fechamento/vencimento ou limite requer data de vigência e prévia. Regras de ciclo passam a valer a partir do próximo ciclo não fechado, nunca retroativamente por padrão; alteração de limite pode valer na data/competência explicitamente escolhida, preservando versões anteriores. Arquivar cartão bloqueia novos gastos por padrão, mas permite visualizar histórico, pagamentos e conciliação de dívida remanescente.
 
+
+**Etapa 7B — proposta em homologação:** serviço V5 isolado de cadastro, limites, revisões, arquivo, ajustes/reversão e prévia/confirmação; interface responsiva sintética fora do deploy, sem ativar a migração. 147 testes locais aprovados (132 regressões + 15 específicos). Ver [docs/CICLO-7B.md](docs/CICLO-7B.md). Integração às rotas operacionais e testes físicos/OAuth continuam nos gates 7C/7D.
+
 ### C7.4 — Algoritmo determinístico de ciclos e faturas (P11.3)
 
 - A competência canônica é o mês de fechamento, não o mês de vencimento. Para cada competência C, fechamento = dia configurado limitado ao último dia de C; vencimento = dia configurado no mês C + dueMonthOffset (0 = mesmo mês, 1 = próximo), limitado ao último dia desse mês. Validar vencimento estritamente após fechamento, inclusive depois de ajustar dias em fevereiro; combinação inválida pede revisão e não gera ciclo. Exibir as datas calculadas antes de salvar. Ajustes de fim de semana/feriado ou regras especiais dependem de informação manual do emissor; não presumir calendário universal.
