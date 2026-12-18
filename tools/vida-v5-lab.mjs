@@ -1,0 +1,111 @@
+import {syntheticInvoices,mountInvoicesLab} from './invoices-lab.mjs';
+import {mountCardsLab} from './cards-lab.mjs';
+import {CARD_COLLECTIONS,readSchema,previewLegacyChanges} from '../www/js/schema-v5.mjs';
+import {parseCardMoney} from '../www/js/cards-v5.mjs';
+import {createV5LabRuntime,webLockProvider} from '../www/js/vida-v5-runtime.mjs';
+import {createLabTransport} from './vida-v5-transport.mjs';
+export function syntheticV4(){
+  const db=syntheticInvoices();db.version=4;
+  for(const k of CARD_COLLECTIONS){delete db[k];delete db.meta.sync.tombstones[k];}
+  return db;
+}
+export async function mountIntegratedLab(doc,{storage,exclusive,cryptoProvider=globalThis.crypto,now=()=>new Date().toISOString()}={}){
+  const $=id=>doc.getElementById(id),stage=$('stage'),asOf='2026-12-18';
+  let runtime,device='a',tab='cards',busy=false,transport=createLabTransport(storage),legacyTransport=null;
+  const raw=JSON.stringify(syntheticV4()),status=s=>{$('lab-status').textContent=s};
+  const el=(tag,txt)=>{const n=doc.createElement(tag);n.textContent=txt;return n};
+  const button=(label,fn)=>{const b=el('button',label);b.type='button';b.onclick=()=>run(fn);return b};
+  const option=(id,label)=>{const o=el('option',label);o.value=id;return o};
+  const local=id=>stage.querySelector('#'+id);
+  async function run(fn){
+    if(busy)return;busy=true;$('device').disabled=true;$('start').disabled=true;$('sync').disabled=true;
+    try{await fn()}catch(e){status(e.message)}finally{busy=false;$('device').disabled=false;controls()}
+  }
+  function controls(){const s=runtime.get();$('start').disabled=busy||s.db.version===5;$('sync').disabled=busy||s.db.version!==5;
+    for(const k of ['cards','invoices','assistant','security']){$('nav-'+k).disabled=busy||s.db.version!==5;$('nav-'+k).setAttribute('aria-pressed',String(tab===k))}}
+  async function openDevice(){
+    runtime=createV5LabRuntime({storage,device,exclusive,cryptoProvider,now});await runtime.initialize(raw);render();
+  }
+  async function sync(options={}){const result=await runtime.sync(legacyTransport||transport,options);render();status(result.status==='synced'?'Sincronização simulada confirmada.':result.status==='known-v4'?'V4 reconhecido; nenhum envio.':'Quarentena: sincronização interrompida.');}
+  function download(name,text){
+    const blob=new Blob([text],{type:'application/json'}),url=URL.createObjectURL(blob),a=el('a','');a.href=url;a.download=name;doc.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  function render(){
+    const s=runtime.get();controls();stage.replaceChildren();
+    status('Dispositivo '+device.toUpperCase()+' · Schema '+s.db.version+' · Revisão '+s.revision+' · Backups '+s.backupCount+' · Quarentena '+s.quarantine.length);
+    if(s.db.version===4){stage.append(el('p','Confirme a migração da amostra fictícia para abrir cartões, faturas e Assessor.'));return;}
+    stage.append($('tpl-'+tab).content.cloneNode(true));
+    if(tab==='cards'||tab==='invoices'){
+      let revision=s.revision;const activeRuntime=runtime,kind=tab==='cards'?'card':'invoice';
+      const onCommit=async p=>{
+        if(busy||runtime!==activeRuntime)throw Error('Outra operação está em andamento');
+        busy=true;$('device').disabled=true;controls();
+        try{const result=await activeRuntime.confirm({kind,revision,preview:p},true);revision=result.revision;
+          status('Gravação confirmada · revisão '+revision+' · backups '+result.backupCount);return result.db;
+        }finally{busy=false;$('device').disabled=false;controls()}
+      };
+      if(tab==='cards')mountCardsLab(local('cards-lab'),{initial:s.db,now,onCommit});
+      else mountInvoicesLab(local('invoices-lab'),{initial:s.db,now,onCommit});
+    }else if(tab==='assistant'){
+      let p=null;const transfers=s.db.transactions.filter(t=>t.type==='transfer');
+      local('as-transfer').replaceChildren(...transfers.map(t=>option(t.id,t.id+' · '+(t.amount/100).toFixed(2))));
+      local('as-invoice').replaceChildren(...s.db.cardInvoices.map(f=>option(f.id,f.competence+' · '+f.cardId)));
+      local('assistant-form').oninput=()=>{p=null;local('as-confirm').disabled=true;local('as-preview').textContent=''};
+      local('assistant-form').onsubmit=e=>{e.preventDefault();try{p=runtime.preview('assistant',{transactionId:local('as-transfer').value,invoiceId:local('as-invoice').value,amount:parseCardMoney(local('as-amount').value)},asOf);local('as-preview').textContent='Pago '+p.preview.summary.paid/100+' · Restante '+p.preview.summary.remaining/100+' · Nenhuma nova transferência';local('as-confirm').disabled=false;}catch(e){status(e.message)}};
+      local('as-confirm').onclick=()=>run(async()=>{await runtime.confirm(p,true);render();status('Associação confirmada na base fictícia.')});
+    }else{
+      const list=local('backup-list');
+      for(const b of runtime.backupList()){
+        const row=el('div','');row.append(el('p','V'+b.version+' · SHA-256 '+b.digest.slice(0,12)+'…'),button('Exportar backup',async()=>download('vida-lab-backup.json',await runtime.readBackup(b.key))));
+        if(b.version===5){
+          row.append(button('Revisar recuperação seletiva',async()=>{
+            const old=readSchema(await runtime.readBackup(b.key));const select=el('select','');
+            const candidates=old.tasks.map(r=>option(r.id,r.title||r.id));select.replaceChildren(...candidates);
+            const area=local('security-message');area.replaceChildren(el('p','Selecione tarefa de exemplo para recuperar.'),select,button('Confirmar recuperação',async()=>{
+              const p=await runtime.previewRecovery(b.key,[{key:'tasks',id:select.value}]);await runtime.saveLedger(p,true);render();status('Recuperação seletiva confirmada.');
+            }));
+          }));
+        }
+        list.append(row);
+      }
+      for(const q of s.quarantine){
+        const row=el('div','');row.append(el('p',q.fileId+' · '+q.digest.slice(0,12)),el('pre',JSON.stringify(q.conflicts,null,2)),button('Exportar cópia em quarentena',async()=>download('vida-lab-quarentena.json',await runtime.exportQuarantine(q.key))));
+        let old=null;try{old=readSchema(awaitSafe(q,storage))}catch{} // verified again by action before any recovery
+        if(old?.version===4){
+          const selected=[];
+          for(const change of previewLegacyChanges(s.db,awaitSafe(q,storage)).records){
+            const label=el('label',change.kind+' · '+change.key+' · '+change.id),check=el('input','');check.type='checkbox';label.className='check';label.prepend(check);row.append(label);
+            selected.push({check,key:change.key,id:change.id,kind:change.kind});
+          }
+          row.append(button('Confirmar recuperação dos selecionados',async()=>{
+            const chosen=selected.filter(x=>x.check.checked).map(({key,id,kind})=>({key,id,kind}));const p=await runtime.previewLegacyRecovery(q.key,chosen);await runtime.saveLedger(p,true);render();status('Registros selecionados recuperados; revise e reconheça o snapshot.');
+          }));
+          row.append(button('Reconhecer V4 após revisão',async()=>{await runtime.acknowledgeLegacy(q.key,runtime.get().revision,true);legacyTransport=null;render();status('Snapshot antigo arquivado sem enviar dados.')}));
+        }else{
+          const choices={};
+          for(const c of q.conflicts.filter(c=>c.path?.startsWith('record:')||c.path?.startsWith('settings:')||c.path?.startsWith('meta:')||c.path?.startsWith('db:')||c.path?.startsWith('sync:'))){
+            const select=el('select','');select.replaceChildren(option('','Escolher '+c.path),option('local','Manter local'),option('remote','Usar remoto'));select.onchange=()=>{choices[c.path]=select.value};row.append(select);
+          }
+          row.append(button('Revisar e confirmar resolução',()=>sync({choices,reviewDigest:q.digest})));
+        }
+        local('quarantine-list').append(row);
+      }
+      local('manual-backup').onclick=()=>run(async()=>{await runtime.backup();render();status('Backup confirmado.')});
+      local('rollback-export').onclick=()=>run(async()=>{const p=await runtime.rollbackExport();download('vida-lab-v5.json',p.v5Export);download('vida-lab-v4.json',p.v4Backup);status('Exportações preparadas; nenhum downgrade executado.')});
+      local('legacy-sim').onclick=()=>run(async()=>{const old=syntheticV4();old.tasks.push({id:'offline-lab',title:'Tarefa criada offline'});legacyTransport=createLabTransport(storage,{channel:'old'});await exclusive('vidaplus.homologacao.v5.exclusive',()=>legacyTransport.initialize(JSON.stringify(old)));await sync()});
+    }
+  }
+  function awaitSafe(q,store){try{return store.getItem(q.key)||''}catch{return ''}}
+  $('device').onchange=()=>run(async()=>{device=$('device').value;legacyTransport=null;await openDevice()});
+  $('start').onclick=()=>run(async()=>{
+    const s=runtime.get();await runtime.migrate(s.revision,true,{confirmedAccountIds:['demo-card']});
+    await exclusive('vidaplus.homologacao.v5.exclusive',()=>transport.initialize(JSON.stringify(runtime.get().db)));render();status('Migração fictícia concluída; configure as regras do cartão.');
+  });
+  $('sync').onclick=()=>run(()=>sync());
+  for(const k of ['cards','invoices','assistant','security'])$('nav-'+k).onclick=()=>{if(!busy){tab=k;render()}};
+  await openDevice();return {get:()=>runtime.get()};
+}
+if(typeof document!=='undefined'&&document.getElementById('stage')){
+  try{mountIntegratedLab(document,{storage:localStorage,exclusive:webLockProvider(navigator.locks)}).catch(e=>document.getElementById('lab-status').textContent=e.message)}
+  catch(e){document.getElementById('lab-status').textContent=e.message;}
+}
