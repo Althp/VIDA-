@@ -4,9 +4,9 @@
    Vida+ — núcleo: utilitários, armazenamento, cálculos, UI base
    ============================================================ */
 
-const APP_VERSION = '1.5.7';
+const APP_VERSION = '1.5.8';
 const STORAGE_KEY = 'vidaplus.v2';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const AUTOBACKUP_KEY = 'vidaplus.autobackup';
 const CORRUPT_KEY = 'vidaplus.corrupt';
 
@@ -181,6 +181,7 @@ function defaultDB(name = '') {
     goals: [],
     rules: [],
     chat: [],
+    accountClosings: [],
     meta: { lastBriefing: '', createdAt: Date.now() },
   };
 }
@@ -195,7 +196,7 @@ function normalizeDB(raw) {
   out.categories = Array.isArray(raw.categories) && raw.categories.length
     ? raw.categories.map((c) => ({ budget: 0, color: '#8e8e93', icon: 'layers', type: 'expense', ...c }))
     : d.categories;
-  for (const k of ['transactions', 'events', 'tasks', 'goals', 'rules', 'chat']) {
+  for (const k of ['transactions', 'events', 'tasks', 'goals', 'rules', 'chat', 'accountClosings']) {
     out[k] = Array.isArray(raw[k]) ? raw[k] : [];
   }
   out.version = DB_VERSION;
@@ -254,7 +255,7 @@ function backupStale() {
   if (!last) return 'never';
   return dayDiff(todayISO(), last) > 7 ? 'old' : '';
 }
-const SYNC_COLLECTIONS = ['accounts', 'categories', 'transactions', 'events', 'tasks', 'goals', 'rules', 'chat'];
+const SYNC_COLLECTIONS = ['accounts', 'categories', 'transactions', 'events', 'tasks', 'goals', 'rules', 'chat', 'accountClosings'];
 let SYNC_APPLYING_REMOTE = false;
 
 function syncMeta(dbValue) {
@@ -398,6 +399,19 @@ function catDisplay(id, type) {
 function accountBalance(acc) {
   let cents = Number(acc.initial) || 0;
   for (const t of db.transactions) {
+    if (t.type === 'income' && t.accountId === acc.id) cents += t.amount;
+    else if (t.type === 'expense' && t.accountId === acc.id) cents -= t.amount;
+    else if (t.type === 'transfer') {
+      if (t.accountId === acc.id) cents -= t.amount;
+      if (t.toAccountId === acc.id) cents += t.amount;
+    }
+  }
+  return cents;
+}
+function accountBalanceAt(acc, date) {
+  let cents = Number(acc.initial) || 0;
+  for (const t of db.transactions) {
+    if (!t.date || t.date > date) continue;
     if (t.type === 'income' && t.accountId === acc.id) cents += t.amount;
     else if (t.type === 'expense' && t.accountId === acc.id) cents -= t.amount;
     else if (t.type === 'transfer') {

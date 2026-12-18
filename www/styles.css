@@ -185,6 +185,33 @@ a { color: var(--accent); text-decoration: none; }
   min-height: 36px;
 }
 .seg-btn.active { background: var(--card); color: var(--text); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1); }
+#fin-seg { min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+#fin-seg .seg-btn { flex: 0 0 auto; padding-inline: 12px; }
+#fin-seg .seg-btn { min-height: 44px; }
+#fin-seg .seg-btn:focus-visible, #fin-body :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.close-card { margin-bottom: 14px; }
+.close-account-list, .comparison-list { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
+.close-account { padding: 12px; border-radius: 14px; background: var(--card-2); }
+.close-account-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; margin-bottom: 9px; }
+.field-label { display: block; margin: 10px 0 5px; color: var(--text-2); font-size: 12.5px; font-weight: 600; }
+.close-account .input { width: 100%; min-height: 44px; }
+.close-compare { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; margin-top: 9px; font-size: 12px; color: var(--text-2); }
+.close-diff { color: var(--muted); }
+.close-diff.match { color: var(--green); font-weight: 700; }
+.close-diff.mismatch { color: var(--red); font-weight: 700; }
+.close-note { margin-top: 10px; }
+.comparison-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 12px; border-radius: 12px; background: var(--card-2); }
+.comparison-row > span:first-child { color: var(--text-2); }
+.comparison-prev { color: var(--muted); font-size: 12px; }
+.comparison-row strong { text-align: right; font-size: 13px; }
+.comparison-row .pos { color: var(--green); }
+.comparison-row .neg { color: var(--red); }
+.comparison-balance { margin-top: 16px; }
+.comparison-balance > strong { display: block; margin-bottom: 4px; }
+@media (min-width: 700px) {
+  #fin-seg { justify-content: center; }
+  #fin-seg .seg-btn { flex: 1 1 auto; }
+}
 
 .chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0; }
 .chip {

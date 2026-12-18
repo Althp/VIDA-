@@ -4,9 +4,9 @@ Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a pa
 
 ## Estado verificado em 17/12/2026
 
-- A versão funcional atual da `main` é **1.5.7**; a busca global e os ajustes visuais desta entrega estão publicados.
+- A versão funcional atual da `main` é **1.5.8**; inclui fechamentos diário e mensal, pendente confirmar o deploy desta entrega.
 - App estático em `www/` (HTML/CSS/JS), sem servidor próprio e sem build obrigatório.
-- Dados no `localStorage` do aparelho (chave `vidaplus.v2`, schema `version: 2`), com backup automático pré-migração em `vidaplus.autobackup`.
+- Dados no `localStorage` do aparelho (chave `vidaplus.v2`, schema `version: 3`), com backup automático pré-migração em `vidaplus.autobackup`.
 - PWA: `manifest.webmanifest` com caminhos relativos, ícones e `sw.js` (network-first, cache vinculado à versão).
 - A sincronização P2P foi removida; a sincronização manual pelo Google Drive foi implementada. O Client ID OAuth está configurado em `www/js/drive-config.js`; em 17/12/2026, o usuário confirmou que a sincronização está funcionando muito bem no uso real.
 - Acesso à sincronização e exibição do último horário concluído neste aparelho estão na tela inicial (PRs #9 e #10).
@@ -160,23 +160,34 @@ Limitações atuais: sincronização manual; exige internet e autorização Goog
 
 ## Ideias candidatas para priorização
 
-Os itens abaixo foram registrados para análise. Os marcados como concluídos já foram implementados; os demais continuam como propostas para priorização.
+## Prioridades escolhidas para execução
 
-- [ ] **Validar layout responsivo e acessibilidade:** revisão visual no PC identificou o FAB sobre o atalho “Agenda” em tela larga; a versão 1.5.7 move o FAB para fora do conteúdo central a partir de 900 px. Também foi removido `maximum-scale=1`, que bloqueava o zoom. Ainda falta validar em aparelhos/larguras reais de celular e tablet: rolagem horizontal, sobreposição por FAB/navegação fixa, legibilidade, foco por teclado, leitor de tela e alvos de toque (WCAG 2.2 SC 2.5.8: mínimo 24 × 24 CSS px, observadas exceções; buscar 44 × 44 px quando viável). Referências: [MDN — Design responsivo](https://developer.mozilla.org/pt-BR/docs/Learn_web_development/Core/CSS_layout/Responsive_Design) e [W3C — Target Size (Minimum)](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum).
+### Prioridade 1 — Revisão responsiva e acessibilidade
+
+- [ ] Validar layout no PC, celular e tablet em aparelhos/larguras reais: rolagem horizontal, sobreposição do botão flutuante e navegação fixa, legibilidade, foco por teclado, leitor de tela e áreas de toque. No código: barra de seções financeiras agora rola sem alargar a página; abas têm estados ARIA e suporte às teclas de seta, Home e End. O zoom continua habilitado. A confirmação em dispositivos físicos ainda precisa ser registrada.
+- Critério de aceite: nenhuma rolagem horizontal da página; conteúdo e controles não ficam cobertos; foco visível; leitor de tela anuncia a aba selecionada; alvos de toque com pelo menos 24 × 24 CSS px (buscar 44 × 44 px quando viável).
+
+### Prioridade 2 — Fechamento e comparação financeira
+
+- [x] **Fechamento diário e conciliação por conta:** escolher a data e informar o saldo real de cada conta; comparar com o saldo calculado dos lançamentos até a data; mostrar diferença por conta; permitir corrigir o fechamento sem duplicar registros; sincronizar os dados entre aparelhos pelo Google Drive.
+- [x] **Fechamento e comparação mensal:** comparar receitas, despesas e resultado com o mês anterior; no mês corrente comparar o mesmo número de dias; exibir saldos calculados por conta na data de corte.
+- Critério de aceite implementado: migração com backup prévio, persistência, atualização idempotente, comparações por conta/data e coleção integrada à sincronização existente.
+- Limite funcional: diferença identifica conta e valor a investigar, mas não aponta o lançamento exato sem importação do extrato. Nenhum ajuste ou lançamento é criado automaticamente.
+
+## Outras ideias para priorização futura
+
 - [ ] **Projeção de fluxo de caixa:** estimar saldos para 30 e 90 dias com receitas previstas, contas fixas e lançamentos recorrentes. Distinguir valores previstos de lançamentos confirmados; editar ou pausar recorrências sem criar transações reais automaticamente.
 - [ ] **Importar extratos bancários CSV/OFX:** permitir mapear colunas, pré-visualizar lançamentos e detectar possíveis duplicatas antes da importação. Criar backup antes de aplicar e exigir confirmação final; manter o processamento no aparelho.
 - [x] **Busca global (1.5.6):** pesquisar transações, compromissos e tarefas em uma única interface e abrir o item selecionado.
 - [ ] **Modelos de lançamentos frequentes:** permitir salvar valores sugeridos, descrição, categoria e conta para despesas e receitas recorrentes no uso, mantendo revisão e confirmação antes de gravar cada lançamento.
 - [ ] **Sugestões de categoria e conta:** usar lançamentos anteriores para sugerir categoria e conta ao registrar uma movimentação. A sugestão deve ser editável e exigir confirmação; nunca gravar automaticamente.
-- [ ] **Fechamento diário e conciliação por banco/conta:** permitir escolher uma data e informar o saldo final de cada conta bancária. Comparar cada saldo informado com o saldo calculado pelos lançamentos registrados até aquela data; mostrar diferenças por conta e ajudar a localizar movimentações possivelmente ausentes, duplicadas ou incorretas. Não inventar nem criar lançamentos automaticamente; a pessoa confere e registra os ajustes.
-- [ ] **Fechamento e comparação mensal:** resumir receitas, despesas e saldos confirmados do mês e comparar com meses anteriores, destacando variações por categoria e conta. Separar valores previstos de valores confirmados.
 - [ ] **Painel inicial personalizável:** permitir escolher, reordenar ou ocultar cartões e indicadores da tela inicial, mantendo alertas essenciais visíveis e oferecendo opção para restaurar o padrão. Salvar preferências localmente.
 - [ ] **Central de segurança da sincronização:** reunir por aparelho a última sincronização concluída, avisos e erros relevantes e acesso aos recursos de backup/recuperação; oferecer prévia e confirmação antes de restaurar dados, sem alterar silenciosamente registros. Exibir apenas estados que o app consiga confirmar.
 
 ## Ordem recomendada de execução
 
 1. **Fases 1–7:** concluídas conforme o estado documentado. O domínio próprio permanece opcional e não bloqueia o uso atual.
-2. **Revisão responsiva e acessibilidade:** concluir verificação em celular, tablet e PC, incluindo os pontos ainda pendentes acima.
-3. **Avaliar e priorizar o backlog de funcionalidades:** modelos frequentes, projeção de fluxo de caixa, importação CSV/OFX, sugestões de categoria/conta, fechamentos diário e mensal, painel personalizável e central de segurança da sincronização.
+2. **Prioridade 1:** concluir a validação responsiva em aparelhos reais e registrar resultados.
+3. **Próxima priorização:** modelos frequentes, projeção de fluxo de caixa, importação CSV/OFX, sugestões de categoria/conta, painel personalizável e central de segurança da sincronização.
 4. **A cada release:** abrir PR, confirmar CI verde, confirmar o job `deploy` verde e verificar a versão publicada. Se somente a publicação falhar por indisponibilidade ou erro de artefato, avaliar e repetir o job `deploy`; não registrar a release como publicada antes de ele concluir com sucesso.
 

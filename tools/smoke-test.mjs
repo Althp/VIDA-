@@ -351,12 +351,42 @@ check('backup automático antes de migração', () => {
   assert(loaded.settings.name === 'Bia' && loaded.settings.theme === 'dark' && loaded.settings.haptics === true, 'settings: ' + JSON.stringify(loaded.settings));
   assert(loaded.transactions.length === 1 && loaded.transactions[0].note === 'Antigo', 'tx perdida');
   assert(loaded.accounts.length === 3, 'contas padrão ausentes: ' + loaded.accounts.length);
+  assert(Array.isArray(loaded.accountClosings) && loaded.accountClosings.length === 0, 'fechamentos não inicializados');
   assert(localStorage.getItem('vidaplus.autobackup') === rawOld, 'autobackup diferente do bruto');
   const rawCur = JSON.stringify({ ...old, version: run('DB_VERSION'), marker: 'x' });
   localStorage.setItem('vidaplus.v2', rawCur);
   run('loadDB()');
   assert(localStorage.getItem('vidaplus.autobackup') === rawOld, 'autobackup sobrescrito sem migração');
   return 'v1 -> v' + loaded.version;
+});
+
+check('saldo por conta até uma data e coleção de fechamentos sincronizável', () => {
+  const a = run("db.accounts[0]");
+  run(`db.transactions = [
+    { id: 'before', type: 'income', amount: 10000, accountId: '${a.id}', date: '2026-12-16' },
+    { id: 'after', type: 'expense', amount: 2500, accountId: '${a.id}', date: '2026-12-18' },
+    { id: 'transfer', type: 'transfer', amount: 500, accountId: '${a.id}', toAccountId: 'acc-cash', date: '2026-12-16' }
+  ]; db.accountClosings = [{ id: 'close:2026-12-16:${a.id}', date: '2026-12-16', accountId: '${a.id}', balance: 9500 }];`);
+  assert(run(`accountBalanceAt(db.accounts[0], '2026-12-16')`) === 9500, 'saldo anterior/data errada');
+  assert(run(`accountBalanceAt(db.accounts[0], '2026-12-18')`) === 7000, 'não incluiu movimento posterior');
+  assert(run("SYNC_COLLECTIONS.includes('accountClosings')") === true, 'fechamentos fora da sincronização');
+  return 'saldo por data e coleção de sync';
+});
+
+check('migração v2 → v3 preserva dados e backup bruto', () => {
+  const previousBackup = localStorage.getItem('vidaplus.autobackup');
+  const old = { version: 2, settings: { name: 'Conta antiga' }, accounts: [{ id: 'acc-bank', name: 'Banco', initial: 1000 }], categories: [], transactions: [{ id: 'keep-tx', type: 'income', amount: 200, accountId: 'acc-bank', date: '2026-12-16' }], events: [], tasks: [], goals: [], rules: [], chat: [] };
+  const raw = JSON.stringify(old);
+  localStorage.setItem('vidaplus.v2', raw);
+  localStorage.removeItem('vidaplus.autobackup');
+  const loaded = run('loadDB()');
+  assert(loaded.version === 3, 'schema: ' + loaded.version);
+  assert(loaded.accountClosings.length === 0, 'coleção não criada');
+  assert(loaded.accounts[0].id === 'acc-bank' && loaded.transactions[0].id === 'keep-tx', 'dados v2 alterados');
+  assert(localStorage.getItem('vidaplus.autobackup') === raw, 'backup bruto v2 ausente');
+  if (previousBackup == null) localStorage.removeItem('vidaplus.autobackup');
+  else localStorage.setItem('vidaplus.autobackup', previousBackup);
+  return 'v2 → v3 preserva conta e transação';
 });
 
 check('JSON corrompido preserva o bruto', () => {
@@ -469,21 +499,23 @@ checkAsync('Google Drive combina backups de PC e celular e preserva o backup loc
   const drive = makeFakeDrive();
   const phone = makeSyncContext(drive.fetch);
   const pc = makeSyncContext(drive.fetch);
-  phone.run(`db = defaultDB('Celular'); db.transactions.push({ id: 'tx-phone', amount: 100, type: 'expense', categoryId: 'cat-food', accountId: 'acc-bank', date: '2026-12-10' }); saveDB();`);
-  pc.run(`db = defaultDB('PC'); db.transactions.push({ id: 'tx-pc', amount: 200, type: 'income', categoryId: 'cat-salary', accountId: 'acc-bank', date: '2026-12-10' }); saveDB();`);
+  phone.run(`db = defaultDB('Celular'); db.transactions.push({ id: 'tx-phone', amount: 100, type: 'expense', categoryId: 'cat-food', accountId: 'acc-bank', date: '2026-12-10' }); db.accountClosings.push({ id: 'close:2026-12-10:acc-bank', date: '2026-12-10', accountId: 'acc-bank', balance: 900 }); saveDB();`);
+  pc.run(`db = defaultDB('PC'); db.transactions.push({ id: 'tx-pc', amount: 200, type: 'income', categoryId: 'cat-salary', accountId: 'acc-bank', date: '2026-12-10' }); db.accountClosings.push({ id: 'close:2026-12-11:acc-bank', date: '2026-12-11', accountId: 'acc-bank', balance: 1100 }); saveDB();`);
 
   await phone.run("driveSyncWithToken('fake-token')");
   assert(drive.files.size === 2, 'a pasta e o primeiro backup não foram criados');
   await pc.run("driveSyncWithToken('fake-token')");
   assert(pc.run("db.transactions.length === 2 && db.transactions.some(x => x.id === 'tx-phone') && db.transactions.some(x => x.id === 'tx-pc')"), 'o PC não mesclou o backup do celular');
+  assert(pc.run("db.accountClosings.length === 2 && db.accountClosings.some(x => x.id === 'close:2026-12-10:acc-bank') && db.accountClosings.some(x => x.id === 'close:2026-12-11:acc-bank')"), 'fechamentos não mesclaram no PC');
   const pcBackup = JSON.parse(pc.store['vidaplus.autobackup']);
   assert(pcBackup.transactions.some((x) => x.id === 'tx-pc'), 'backup local anterior do PC não foi preservado');
   await phone.run("driveSyncWithToken('fake-token')");
   assert(phone.run("db.transactions.length === 2 && db.transactions.some(x => x.id === 'tx-phone') && db.transactions.some(x => x.id === 'tx-pc')"), 'o celular não recebeu o backup do PC');
+  assert(phone.run("db.accountClosings.length === 2"), 'o celular não recebeu os fechamentos do PC');
   const backups = Array.from(drive.files.values()).filter((file) => file.name.startsWith('vida-plus-device-'));
   assert(backups.length === 2, 'deveria existir um arquivo por aparelho');
-  assert(backups.every((file) => JSON.parse(file.content).transactions.length === 2), 'os dois arquivos do Drive não convergiram');
-  return '2 aparelhos, 2 lançamentos em ambos e backup local preservado';
+  assert(backups.every((file) => JSON.parse(file.content).transactions.length === 2 && JSON.parse(file.content).accountClosings.length === 2), 'os dois arquivos do Drive não convergiram');
+  return '2 aparelhos, lançamentos e fechamentos mesclados; backup local preservado';
 });
 
 check('mesclagem em nuvem: exclusão mais recente remove registro de cópia antiga', () => {
