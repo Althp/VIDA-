@@ -4,7 +4,7 @@ Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a pa
 
 ## Estado verificado em 18/12/2026
 
-- A versão **1.8.0** foi integrada (PR #28, commit `48f236f`, CI #36 e deploy GitHub Pages #30 verdes em 18/12/2026). A **1.8.1** foi integrada (PR #29, commit `2bc5747`, CI #37 verde); deploy #31 em andamento no momento desta atualização.
+- A versão **1.8.0** foi integrada (PR #28, commit `48f236f`, CI #36 e deploy GitHub Pages #30 verdes em 18/12/2026). A **1.8.1** foi integrada (PR #29, commit `2bc5747`, CI #37 verde); deploy GitHub Pages #32 concluído com sucesso após o PR documental #30.
 - App estático em `www/` (HTML/CSS/JS), sem servidor próprio e sem build obrigatório.
 - Dados no `localStorage` do aparelho (chave `vidaplus.v2`, schema `version: 4`), com backup automático pré-migração em `vidaplus.autobackup`.
 - PWA: `manifest.webmanifest` com caminhos relativos, ícones e `sw.js` (network-first, cache vinculado à versão).
@@ -13,7 +13,7 @@ Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a pa
 - Qualidade: `npm test` roda `tools/smoke-test.mjs` (75 testes) e `tools/ui-test.mjs` (23 testes com jsdom; inclui migração, sincronização, fechamento e consistência de versão).
 - Preview local sem dependências: `npm run preview` (`tools/serve.mjs`, porta 3000).
 - CI/Deploy: `.github/workflows/ci.yml` roda `npm ci` + `npm test` em Pull Requests; `.github/workflows/pages.yml` testa e publica `www/` no GitHub Pages a cada push na `main` (URL: `https://althp.github.io/VIDA-/`).
-- Último deploy verificado: workflow #30 (`50297964589`), concluído com sucesso. O incidente de artefato do workflow #12 permanece registrado na Fase 2.
+- Último deploy verificado: workflow #32 (`50300374848`), concluído com sucesso. O incidente de artefato do workflow #12 permanece registrado na Fase 2.
 - Repositório: `https://github.com/Althp/VIDA-` (público; o código e o histórico são visíveis; os dados pessoais permanecem no aparelho, salvo quando o usuário opta por sincronizar com o Drive).
 - Headers de segurança/cache para Cloudflare Pages em `www/_headers` (ignorado pelo GitHub Pages; útil se migrar para Cloudflare).
 - iOS: workflow `.github/workflows/ios.yml` roda manualmente (`workflow_dispatch`), para não gastar minutos macOS a cada push.
@@ -288,6 +288,57 @@ Estado: **planejada, não implementada**. Incluída por solicitação do proprie
 
 Critério de aceite: três experiências visuais realmente adequadas a celular, tablet e PC, mantendo identidade VIDA+ consistente, sem regressões funcionais, perda de dados, ocultação de segurança ou custo externo. CI verde, revisão visual do proprietário antes do merge e deploy verde após a aprovação. Versão-alvo a definir após aprovação dos protótipos; não implementar sem autorização específica.
 
+### Prioridade 11 — Auditoria e módulo de cartões de crédito (alta; executar antes da implementação visual P10)
+
+Estado: **planejada, não implementada**. Auditoria de 18/12/2026 sobre a versão 1.8.1, commit `67f2123` (PR #30 documental). Revisão de `core.js`, `finance.js`, `assistant.js`, `home.js`, `sync.js` e testes; blobs locais conferidos com GitHub. Simulações isoladas em VM com dados fictícios, sem acessar ou alterar dados reais. Suíte existente: 98/98 testes aprovados (75 núcleo, 23 interface). A suite genérica não comprova correção do domínio de cartões.
+
+#### Achados comprovados
+
+| Gravidade | Achado | Evidência e consequência |
+| --- | --- | --- |
+| Crítica | Pagamento da fatura pelo Assessor vira despesa comum | Compra fictícia de R$ 100 no cartão, seguida de “paguei a fatura do cartão Visa Teste R$ 100,00”, criou outra despesa de R$ 100 na primeira conta, sem baixar a dívida do cartão. O total caiu de R$ 900 para R$ 800 em vez de permanecer R$ 900. Uma transferência banco → cartão, por outro lado, preservou o total no teste. |
+| Alta | Compras do Assessor não selecionam o cartão informado | “comprei tênis no cartão Visa Teste em 3x de 100” lançou três parcelas na conta bancária padrão; `defaultAccountId()` ignora o nome da conta no texto. |
+| Alta | Valor total e valor de parcela são ambíguos | “comprei tênis por 100 reais em 3x no cartão Visa Teste” registrou 3 x R$ 100 = R$ 300, sem confirmar a intenção. O formulário também recebe valor unitário, sem indicar explicitamente total da compra e critério de centavos antes da gravação. |
+| Alta | Não há modelo de fatura, fechamento ou vencimento | A conta `credit` tem nome, tipo, saldo inicial e cor; compras usam data e parcelas mensais na mesma data-base. Não há ciclo de cobrança por cartão, itens associados à fatura, estado de pagamento nem baixas vinculadas. |
+| Alta | Caixa e dívida são exibidos juntos | Simulação: banco R$ 1.000 e compra parcelada de R$ 300 produzem banco R$ 1.000, cartão -R$ 300 e saldo total R$ 700. Isso é compatível com um saldo líquido dos registros (inclui futuros), mas não representa dinheiro disponível. A projeção deriva movimentos de compras/parcelas, não vencimentos de faturas ou pagamentos previstos; no exemplo o banco permanece R$ 1.000 na projeção sem pagamento manual. |
+| Alta | Limite não é gerenciado | Não há limite contratado, comprometido, disponível, ajustes/liberações por pagamento ou estorno; limites existentes são orçamento por categoria, não limites de cartão. |
+| Média/alta | Alterações em compras parceladas afetam todo o grupo | Edição/exclusão em grupo está documentada e testada, mas sem separação de parcelas futuras, faturas fechadas ou pagamentos já conciliados. Não alterar histórico fechado automaticamente. |
+| Média | Falta gestão específica de cartão | Não há área dedicada, histórico de faturas, pagamentos parciais, estornos, taxas, antecipações, lembretes de fechamento/vencimento nem conciliação do saldo de cartão com o emissor. Fechamento diário atual é genérico por conta. |
+| Alta | Validação e sincronização específicas ainda inexistentes | Testes existentes cobrem parcelamento genérico, transferências, falha de gravação e sincronização, mas não validam ciclos de faturas, baixas, encargos e conflitos entre dispositivos nesse domínio. |
+
+#### P11.1 — Correção prioritária do Assessor e segurança de lançamentos
+- [ ] Identificar conta/cartão por nome ou pedir confirmação quando ambíguo, nunca escolher silenciosamente outra conta. Oferecer confirmação explícita de valor total × valor da parcela e data.
+- [ ] Diferenciar pagamento de fatura de despesa e propor transferência da conta pagadora para o cartão, com vínculo à fatura quando disponível; nunca duplicar a despesa das compras. Validar o saldo, a conta de origem e o cartão de destino antes de confirmar.
+- [ ] Evitar repetir a baixa em caso de retry/duplo toque e não confirmar lançamento se a gravação falhar. Preservar histórico, sinalizar lançamentos potencialmente duplicados para revisão humana; não reclassificar/apagar automaticamente registros anteriores.
+
+#### P11.2 — Cadastro e limites de cartões
+- [ ] Área Finanças → Cartões; cadastrar vários cartões e editar nome, emissor, cor/bandeira opcional, limite contratado, dia de fechamento e vencimento, saldo/dívida inicial; somente apelido e últimos quatro dígitos opcionais, sem número completo, CVV, senha ou credenciais.
+- [ ] Mostrar limite total, utilizado/comprometido, disponível e compras futuras; explicitar regras de comprometimento e liberação (incluindo parcelamento, pagamentos e estornos), admitir ajustes manuais com histórico sem prometer refletir o saldo bancário em tempo real.
+- [ ] Arquivar cartão sem destruir compras, faturas ou pagamentos; impedir exclusão que quebre vínculos.
+
+#### P11.3 — Motor de faturas
+- [ ] Definir ciclo por cartão e datas de compra, competência, fechamento e vencimento separadas; tratar compra no dia de corte, virada de mês/ano, fevereiro/bissexto e dias 29–31. Permitir ajuste manual à regra do emissor, sem pressupor calendário bancário universal.
+- [ ] Faturas atuais, futuras e históricas identificáveis, com status aberta/fechada/paga/parcial/atrasada; itens, total, ajustes e saldo a pagar auditáveis. Não mover itens de uma fatura paga/fechada sem revisão explícita.
+- [ ] Exibir valor esperado e informado pelo usuário para conciliar a fatura, sem depender de CSV/OFX ou integração bancária.
+
+#### P11.4 — Compras, parcelamentos e ajustes
+- [ ] Compra à vista no crédito e parcelada, opção informar total ou parcela, prévia de quantidade e total, distribuição exata de centavos (R$ 100 em 3 parcelas = R$ 100, não R$ 300). Definir primeira fatura a partir do ciclo do cartão.
+- [ ] Listar parcelas pagas, na fatura e futuras; revisar edição/exclusão total/parcial mediante confirmação e proteção do histórico conciliado.
+- [ ] Estornos parciais/totais, cancelamentos e encargos/tarifas manuais com vínculo e trilha; antecipação de parcelas e parcelamento da própria fatura somente após definição e testes, sem confundir com compra parcelada.
+
+#### P11.5 — Pagamentos e indicadores financeiros
+- [ ] Pagamento integral/parcial, múltiplas baixas, saldo devedor e crédito excedente com vínculo estável e idempotência; saída do banco e baixa da dívida sem duplicação de despesa, pagamentos desfeitos de forma consistente, encargos separados.
+- [ ] Separar dinheiro disponível em bancos/carteira, dívida dos cartões, saldo líquido (com ou sem compromissos futuros, identificado) e limite disponível. Definir competência das compras e fluxo de caixa no vencimento/pagamento; projeção 30/90 dias sem contar compra e pagamento duas vezes.
+- [ ] Painel de todos os cartões, próxima fatura, total devido, datas de fechamento/vencimento, parcelas e comprometimento. Lembretes locais opcionais, sem gerar pagamentos automáticos. Integrar ao início personalizável e ao futuro P10 sem alterar funcionalidades existentes.
+
+#### P11.6 — Migração, privacidade, sincronização e aceitação
+- [ ] Planejar modelo e estratégia de migração antes de alterar schema: preservar IDs, compras antigas, parcelas, transferências, saldos e alterações de contas/categorias; fazer backup, validar versões compatíveis e interromper migração em falhas. Se necessário novo schema, aprovar explicitamente antes de implementá-lo.
+- [ ] Reutilizar Drive privado, mecanismo de mesclagem, exclusões e recuperação seletiva somente após testes de integridade; não sincronizar informações sensíveis desnecessárias. Testar primeira sincronização, pagamentos concorrentes e edição de fatura entre aparelhos, offline e retry com identificadores estáveis.
+- [ ] Testes unitários e de interface: vários cartões, compra antes/no/depois do fechamento, datas-limite, 100/3 exato, duas baixas parciais, pagamento integral, estorno, duplicação pelo Assessor, limite, projeção, falhas de persistência, migração e restauração. Testar Safari/iPhone, tablet e PC reais quando disponíveis.
+- [ ] Dividir em PRs isolados: correção P11.1 → cadastro/modelo/migração P11.2–P11.3 → compras/pagamentos/indicadores P11.4–P11.5 → validação P11.6. Cada etapa depende de autorização, CI verde e revisão do proprietário; nenhuma mudança automática em dados reais.
+
+Critério de aceite: compra no crédito aumenta a obrigação e reduz o limite conforme regra definida, mas não baixa o caixa antes do pagamento; pagamento reduz banco e dívida exatamente uma vez; saldo total das parcelas corresponde ao valor confirmado; fatura é reconciliável por ciclo e cartão, indicadores distinguem caixa e dívida, histórico e sincronização permanecem íntegros. P6 CSV/OFX permanece adiada. P11 tem precedência sobre a implementação visual P10; protótipos P10 sem impacto nos dados podem ser avaliados em paralelo.
+
 ## Entregas adicionais já realizadas
 
 - [x] **Busca global (1.5.6):** pesquisar transações, compromissos e tarefas em uma única interface e abrir o item selecionado.
@@ -298,9 +349,10 @@ Critério de aceite: três experiências visuais realmente adequadas a celular, 
 2. **Prioridades 1–4:** concluídas em código e documentação; a Prioridade 1 foi verificada em Chromium remoto com viewports emulados.
 3. **Estabilização:** concluir a etapa de estabilização, com evidências, antes de iniciar novas funcionalidades.
 4. **Prioridades 5–9:** central de segurança integrada; P6 (importação) adiada; P7–P9 integradas na 1.8.0, CI #36 e deploy #30 verdes; validar fisicamente no iPhone e PC; retomar P6 somente por nova decisão.
-5. **Ciclo 4:** auditoria e refinamento integrados na 1.8.1, CI #37 verde; confirmar deploy #31 e testes físicos pendentes.
-6. **P10:** prototipar e aprovar o visual premium e os três layouts; implementar somente com nova autorização, em etapas isoladas.
-7. **A cada release:** abrir PR, confirmar CI verde, confirmar o job `deploy` verde e verificar a versão publicada. Se somente a publicação falhar por indisponibilidade ou erro de artefato, avaliar e repetir o job `deploy`; não registrar a release como publicada antes de ele concluir com sucesso.
+5. **Ciclo 4:** auditoria e refinamento integrados na 1.8.1, CI #37 verde; deploy #32 verde após PR documental #30; testes físicos pendentes.
+6. **P11:** sanar primeiro os riscos de cartões e faturas (P11.1), depois desenvolver o módulo com plano de migração e testes; dados reais não serão corrigidos automaticamente.
+7. **P10:** prototipar e aprovar o visual premium e os três layouts; prototipagem sem impacto nos dados pode ocorrer em paralelo; implementação após estabilização do domínio de cartões e nova autorização.
+8. **A cada release:** abrir PR, confirmar CI verde, confirmar o job `deploy` verde e verificar a versão publicada. Se somente a publicação falhar por indisponibilidade ou erro de artefato, avaliar e repetir o job `deploy`; não registrar a release como publicada antes de ele concluir com sucesso.
 
 
 
