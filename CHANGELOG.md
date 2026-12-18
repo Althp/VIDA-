@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.1 — 2026-12-18 (proposta)
+
+- Registra etapa de estabilização e prioridades 5–9 aprovadas no roadmap.
+- Atualiza a referência à versão publicada 1.6.0 e ao schema v4, sem implementar as novas funcionalidades.
+
 ## 1.6.0 — 2026-12-17
 
 - Adiciona modelos reutilizáveis de despesas e receitas; usar um modelo abre o lançamento preenchido para revisão, sem gravar automaticamente.
