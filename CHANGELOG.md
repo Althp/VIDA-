@@ -1,6 +1,14 @@
 # Changelog
 
-## 1.8.1 — 2026-12-18 (proposta)
+## 1.8.2 — 2026-12-18 (proposta)
+
+- Revisão explícita de compras por cartão e conta informada, pagamento integral/parcial/antecipado como transferência, sem duplicar despesa.
+- Pagamento manual e pelo Assessor, confirmação extra de operação semelhante, ID estável e restauração em falha de persistência.
+- Diferencia valor total e valor unitário de parcela; divide centavos exatamente e preserva a distribuição quando edição não altera valor.
+- Aviso de candidatos históricos a faturas registradas como despesas, sem reclassificar. Motor de faturas/limites ainda planejado.
+- 113 testes locais aprovados (85 núcleo, 28 interface), schema v4 e Drive inalterados.
+
+## 1.8.1 — 2026-12-18
 
 - Validação monetária estrita, fechamento integralmente validado e restauração em memória quando gravação de lançamentos/fechamentos falha.
 - Diagnóstico somente leitura; projeção sem contas fictícias, comparação mensal corrigida, orçamento por centavos e ordenação determinística.
