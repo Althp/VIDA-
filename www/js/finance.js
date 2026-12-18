@@ -934,6 +934,7 @@ function openTransactionSheet(opts = {}) {
         }
         updateSuggestion();
       };
+      setType(form.type);
       sh.querySelector('#tx-type').addEventListener('click', (e) => {
         const b = e.target.closest('[data-type]');
         if (b) setType(b.dataset.type);
