@@ -64,6 +64,7 @@ test('generic ledger save, undo and recovery guard protect linked purchase and t
 test('candidate operational routes share ledger guard for edit, undo, import and restore',async()=>{
   const {a}=await setup();await charged(a);
   const routes=createV5OperationalRoutes(a);
+  assert.throws(()=>routes.syncAutomatic(false),/autorização/);
   const t=a.get().db.transactions[0];
   assert.throws(()=>routes.previewChange('transactions',{action:'delete',id:t.id}),/fatura|vinculado/);
   const created={id:'route-task',title:'Ação pela rota'};
@@ -140,6 +141,8 @@ test('append-only Drive protocol converges independent devices without global CA
   assert.equal((await b.syncDrive(makeTransport('b'))).status,'synced');
   assert.equal((await a.syncDrive(makeTransport('a'))).status,'synced');
   assert.deepEqual(a.get().db.tasks.map(x=>x.id).sort(),['task-a','task-b']);
+  const writes=log.length;assert.equal((await a.syncDrive(makeTransport('a'))).uploaded,false);
+  assert.equal(log.length,writes);
   assert.equal(storage.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED');
 });
 test('Drive V5 blocks unknown V4 and concurrent card edits until reviewed',async()=>{
