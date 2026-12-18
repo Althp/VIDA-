@@ -175,14 +175,28 @@ Limitações atuais: sincronização manual; exige internet e autorização Goog
 - Critério de aceite implementado: migração com backup prévio, persistência, atualização idempotente, comparações por conta/data e coleção integrada à sincronização existente.
 - Limite funcional: diferença identifica conta e valor a investigar, mas não aponta o lançamento exato sem importação do extrato. Nenhum ajuste ou lançamento é criado automaticamente.
 
+### Prioridade 3 — Modelos de lançamentos frequentes
+
+- [x] Criar, editar e excluir modelos para despesas e receitas com descrição, valor, categoria e conta.
+- [x] Usar um modelo abre o formulário de novo lançamento preenchido; o usuário pode revisar ou alterar os campos e precisa confirmar antes de salvar. O modelo não cria um lançamento automaticamente nem funciona como recorrência.
+- [x] Sincronizar modelos pelo Google Drive usando a mesclagem por ID existente; schema v4 preserva os dados atuais com backup automático prévio da migração.
+- Critério de aceite implementado: edição da lista de modelos, preenchimento de novo lançamento sem persistência automática e dados disponíveis para mesclagem entre dispositivos.
+
+### Prioridade 4 — Projeção de fluxo de caixa
+
+- [x] Alternar entre projeções de 30 e 90 dias, com saldo atual, saldo estimado por conta e total, menor saldo previsto, gráfico e lista de movimentos considerados.
+- [x] Calcular o saldo inicial a partir do último fechamento informado e dos lançamentos posteriores; sem fechamento registrado, usar os lançamentos até hoje.
+- [x] Considerar lançamentos futuros cadastrados e contas fixas recorrentes ativas; limitar a projeção ao período selecionado e ignorar ocorrências recorrentes já materializadas naquele mês.
+- [x] Manter a projeção somente de leitura: não cria, altera ou sincroniza lançamentos gerados pela simulação.
+- Critério de aceite implementado: horizonte de 30/90 dias, transferências refletidas nas contas de origem/destino, ausência de duplicação das contas fixas já lançadas e separação entre lançamentos futuros cadastrados e recorrências estimadas.
+- Limite funcional: a projeção só estima movimentos futuros já cadastrados como lançamentos ou recorrências; não prevê valores futuros a partir do histórico nem garante disponibilidade dos valores.
+
 ## Outras ideias para priorização futura
 
 - [ ] **Bloquear o zoom no app:** avaliar desativar os gestos de ampliação dentro da interface. Definir o escopo (por exemplo, pinça/toque duplo) e verificar o impacto antes de priorizar. **Atenção de acessibilidade:** não bloquear o zoom do navegador ou do sistema sem uma alternativa equivalente de ampliação de texto; a revisão da Prioridade 1 mantém o zoom disponível. Esta proposta não altera o comportamento atual.
 
-- [ ] **Projeção de fluxo de caixa:** estimar saldos para 30 e 90 dias com receitas previstas, contas fixas e lançamentos recorrentes. Distinguir valores previstos de lançamentos confirmados; editar ou pausar recorrências sem criar transações reais automaticamente.
 - [ ] **Importar extratos bancários CSV/OFX:** permitir mapear colunas, pré-visualizar lançamentos e detectar possíveis duplicatas antes da importação. Criar backup antes de aplicar e exigir confirmação final; manter o processamento no aparelho.
 - [x] **Busca global (1.5.6):** pesquisar transações, compromissos e tarefas em uma única interface e abrir o item selecionado.
-- [ ] **Modelos de lançamentos frequentes:** permitir salvar valores sugeridos, descrição, categoria e conta para despesas e receitas recorrentes no uso, mantendo revisão e confirmação antes de gravar cada lançamento.
 - [ ] **Sugestões de categoria e conta:** usar lançamentos anteriores para sugerir categoria e conta ao registrar uma movimentação. A sugestão deve ser editável e exigir confirmação; nunca gravar automaticamente.
 - [ ] **Painel inicial personalizável:** permitir escolher, reordenar ou ocultar cartões e indicadores da tela inicial, mantendo alertas essenciais visíveis e oferecendo opção para restaurar o padrão. Salvar preferências localmente.
 - [ ] **Central de segurança da sincronização:** reunir por aparelho a última sincronização concluída, avisos e erros relevantes e acesso aos recursos de backup/recuperação; oferecer prévia e confirmação antes de restaurar dados, sem alterar silenciosamente registros. Exibir apenas estados que o app consiga confirmar.
@@ -190,7 +204,7 @@ Limitações atuais: sincronização manual; exige internet e autorização Goog
 ## Ordem recomendada de execução
 
 1. **Fases 1–7:** concluídas conforme o estado documentado. O domínio próprio permanece opcional e não bloqueia o uso atual.
-2. **Prioridades 1 e 2:** concluídas; a Prioridade 1 foi verificada em Chromium remoto com viewports emulados.
-3. **Próxima priorização:** modelos frequentes, projeção de fluxo de caixa, importação CSV/OFX, sugestões de categoria/conta, painel personalizável e central de segurança da sincronização.
+2. **Prioridades 1–4:** concluídas em código e documentação; a Prioridade 1 foi verificada em Chromium remoto com viewports emulados.
+3. **Próxima priorização:** importação CSV/OFX, sugestões de categoria/conta, painel inicial personalizável e central de segurança da sincronização.
 4. **A cada release:** abrir PR, confirmar CI verde, confirmar o job `deploy` verde e verificar a versão publicada. Se somente a publicação falhar por indisponibilidade ou erro de artefato, avaliar e repetir o job `deploy`; não registrar a release como publicada antes de ele concluir com sucesso.
 
