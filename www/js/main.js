@@ -53,6 +53,7 @@ function openAddSheet() {
     ['expense', 'Despesa', 'red', 'arrow-up-right'],
     ['income', 'Receita', 'green', 'arrow-down-left'],
     ['transfer', 'Transferência', 'blue', 'repeat'],
+    ...(db.accounts.some(a=>a.type==='credit') ? [['card-payment', 'Pagar cartão', 'blue', 'card']] : []),
     ['event', 'Evento', 'blue', 'calendar-plus'],
     ['task', 'Tarefa', 'amber', 'check-square'],
     ['goal', 'Meta', 'green', 'target'],
@@ -71,6 +72,7 @@ function openAddSheet() {
         if (k === 'expense') openTransactionSheet({ type: 'expense' });
         else if (k === 'income') openTransactionSheet({ type: 'income' });
         else if (k === 'transfer') openTransactionSheet({ type: 'transfer' });
+        else if (k === 'card-payment') openCardPaymentSheet();
         else if (k === 'event') openEventSheet({ date: state.agDay || todayISO() });
         else if (k === 'task') openTaskSheet();
         else if (k === 'goal') openGoalSheet();
