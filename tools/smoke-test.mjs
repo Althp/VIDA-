@@ -632,6 +632,15 @@ checkAsync('Drive rejeita snapshot futuro antes de aplicar ou fazer upload', asy
 });
 
 
+checkAsync('Drive bloqueia V5 em memória mesmo sem snapshot local', async () => {
+  let requests=0;
+  const c=makeSyncContext(async()=>{requests++;throw Error('unexpected network');});
+  c.run("db={...defaultDB('V5'),version:5,cardProfiles:[]}; localStorage.removeItem(STORAGE_KEY);");
+  let rejected=false;
+  try { await c.run("driveSyncWithToken('fake-token')"); } catch(e) { rejected=/mais recente/.test(e.message); }
+  assert(rejected && requests===0 && !c.store['vidaplus.v2'], 'V5 iniciou rede ou foi persistido em V4');
+});
+
 checkAsync('Drive mescla modelo v4 e snapshot v3, propaga edição e exclusão', async () => {
   const drive=makeFakeDrive(), a=makeSyncContext(drive.fetch), b=makeSyncContext(drive.fetch);
   a.run("db=defaultDB('A'); db.transactionTemplates=[{id:'model',type:'income',amount:1000,description:'Salário',categoryId:'cat-salary',accountId:'acc-bank'}]; saveDB();");

@@ -244,6 +244,9 @@ function driveCompareVersions(a,b) {
   return 0;
 }
 function driveAssertCurrentLocal() {
+  // Mesmo sem snapshot persistido (storage apagado ou indisponível), uma
+  // base de schema futuro em memória não pode iniciar sincronização V4.
+  assertCompatibleDB(db);
   const raw=localStorage.getItem(STORAGE_KEY);
   if(!raw)return;
   let stored;try{stored=JSON.parse(raw);}catch(e){return;}

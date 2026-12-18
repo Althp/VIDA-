@@ -467,6 +467,8 @@ Campos calculados (total de fatura, pago, restante, limite usado/disponível, es
 
 ### C7.8 — Entregas controladas / plano de PRs futuros
 
+**Etapa 7A — implementação isolada proposta:** contratos V5, prévia/migrador, backup verificado, classificação de snapshots, prévia de conflitos e preparação de rollback em ambiente sintético. Schema operacional 4 e ativação desativada; sem integração do V5 às rotas produtivas até os gates posteriores. Detalhes e limitações em [docs/CICLO-7A.md](docs/CICLO-7A.md). Testes locais: 86 núcleo + 28 interface + 18 V5 = 132 aprovados; PR/CI a validar.
+
 | PR proposto | Escopo | Gate de avanço |
 | --- | --- | --- |
 | 7A | Fundação V4/V5, migração explícita e backup, contratos/invariantes, compatibilidade/testes sintéticos; nenhuma UI de faturas ativada | Validar promoção, falhas, rollback, snapshots antigos e sincronização antes de permitir ativação real. Revisão/CI verdes e aprovação do proprietário; não publicar schema novo isoladamente sem teste do fluxo. |
