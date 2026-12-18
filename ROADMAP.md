@@ -4,16 +4,16 @@ Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a pa
 
 ## Estado verificado em 18/12/2026
 
-- A versão 1.7.0 foi integrada (PR #27, commit `9f1df48`, deploy GitHub Pages #29 concluído em 18/12/2026). A versão **1.8.0** é a proposta das prioridades 7–9; merge e deploy pendentes.
+- A versão **1.8.0** foi integrada (PR #28, commit `48f236f`, CI #36 e deploy GitHub Pages #30 verdes em 18/12/2026). A **1.8.1** é a proposta do Ciclo 4, com merge e deploy pendentes.
 - App estático em `www/` (HTML/CSS/JS), sem servidor próprio e sem build obrigatório.
 - Dados no `localStorage` do aparelho (chave `vidaplus.v2`, schema `version: 4`), com backup automático pré-migração em `vidaplus.autobackup`.
 - PWA: `manifest.webmanifest` com caminhos relativos, ícones e `sw.js` (network-first, cache vinculado à versão).
 - A sincronização P2P foi removida; a sincronização manual pelo Google Drive foi implementada. O Client ID OAuth está configurado em `www/js/drive-config.js`; em 17/12/2026, o usuário confirmou que a sincronização está funcionando muito bem no uso real.
 - Acesso à sincronização e exibição do último horário concluído neste aparelho estão na tela inicial (PRs #9 e #10).
-- Qualidade: `npm test` roda `tools/smoke-test.mjs` (69 testes) e `tools/ui-test.mjs` (19 testes com jsdom; inclui migração, sincronização, fechamento e consistência de versão).
+- Qualidade: `npm test` roda `tools/smoke-test.mjs` (75 testes) e `tools/ui-test.mjs` (23 testes com jsdom; inclui migração, sincronização, fechamento e consistência de versão).
 - Preview local sem dependências: `npm run preview` (`tools/serve.mjs`, porta 3000).
 - CI/Deploy: `.github/workflows/ci.yml` roda `npm ci` + `npm test` em Pull Requests; `.github/workflows/pages.yml` testa e publica `www/` no GitHub Pages a cada push na `main` (URL: `https://althp.github.io/VIDA-/`).
-- Último deploy verificado: workflow #28 (`50291583449`), concluído com sucesso. O incidente de artefato do workflow #12 permanece registrado na Fase 2.
+- Último deploy verificado: workflow #30 (`50297964589`), concluído com sucesso. O incidente de artefato do workflow #12 permanece registrado na Fase 2.
 - Repositório: `https://github.com/Althp/VIDA-` (público; o código e o histórico são visíveis; os dados pessoais permanecem no aparelho, salvo quando o usuário opta por sincronizar com o Drive).
 - Headers de segurança/cache para Cloudflare Pages em `www/_headers` (ignorado pelo GitHub Pages; útil se migrar para Cloudflare).
 - iOS: workflow `.github/workflows/ios.yml` roda manualmente (`workflow_dispatch`), para não gastar minutos macOS a cada push.
@@ -231,7 +231,7 @@ Critério de aceite: importação confirmada apenas pelo usuário; repetir o mes
 
 ### Prioridade 7 — Sugestões de categoria e conta
 
-Estado: implementada na proposta 1.8.0; sugestões por descrição normalizada, tipo e frequência do par válido; empate abstém, parcelas da mesma compra contam uma vez e aplicação explícita somente ao formulário novo.
+Estado: implementada na versão integrada 1.8.0; sugestões por descrição normalizada, tipo e frequência do par válido; empate abstém, parcelas da mesma compra contam uma vez e aplicação explícita somente ao formulário novo.
 
 - [x] Usar descrições, tipos e histórico de lançamentos para sugerir categorias e contas válidas, sem alterar registros anteriores.
 - [x] Permitir revisão, alteração ou rejeição da sugestão antes de salvar; nunca gravar automaticamente.
@@ -241,7 +241,7 @@ Critério de aceite: sugestões coerentes com o histórico, editáveis, sem pers
 
 ### Prioridade 8 — Painel inicial personalizável
 
-Estado: implementada na proposta 1.8.0; seis cartões opcionais, preferências locais por aparelho em chave separada da base financeira. Alertas de backup e atalho Drive não são configuráveis.
+Estado: implementada na versão integrada 1.8.0; seis cartões opcionais, preferências locais por aparelho em chave separada da base financeira. Alertas de backup e atalho Drive não são configuráveis.
 
 - [x] Escolher, reordenar e ocultar cartões e indicadores do início; manter navegação simples no iPhone e desktop.
 - [x] Preservar visibilidade dos alertas essenciais de segurança/backup e acesso rápido à sincronização.
@@ -251,7 +251,7 @@ Critério de aceite: preferências persistem após fechar e reabrir o app, sem o
 
 ### Prioridade 9 — Controle de zoom e gestos no app
 
-Estado: mitigação implementada na proposta 1.8.0 (fontes de campos em toque e touch-action de botões; viewport mantém pinça e zoom normal). Validação física Safari/PWA permanece pendente; não afirmar conclusão integral antes dela.
+Estado: mitigação implementada na versão integrada 1.8.0 (fontes de campos em toque e touch-action de botões; viewport mantém pinça e zoom normal). Validação física Safari/PWA permanece pendente; não afirmar conclusão integral antes dela.
 
 - [ ] Reproduzir e verificar em iPhone físico as ampliações relatadas (foco, toque duplo e pinça); inspeção CSS e testes estáticos realizados.
 - [x] Corrigir ampliações acidentais no escopo necessário, mantendo o zoom intencional do navegador/sistema ou alternativa equivalente para ampliação de texto; não bloquear zoom global indiscriminadamente.
@@ -268,6 +268,32 @@ Critério de aceite: ampliação involuntária corrigida sem regressão de acess
 1. **Fases 1–7:** concluídas conforme o estado documentado. O domínio próprio permanece opcional e não bloqueia o uso atual.
 2. **Prioridades 1–4:** concluídas em código e documentação; a Prioridade 1 foi verificada em Chromium remoto com viewports emulados.
 3. **Estabilização:** concluir a etapa de estabilização, com evidências, antes de iniciar novas funcionalidades.
-4. **Prioridades 5–9:** central de segurança integrada; P6 (importação) adiada; P7–P9 propostas juntas na 1.8.0 mediante autorização explícita. Confirmar CI, merge pelo proprietário, deploy e validação física do iPhone; retomar P6 somente por nova decisão.
-5. **A cada release:** abrir PR, confirmar CI verde, confirmar o job `deploy` verde e verificar a versão publicada. Se somente a publicação falhar por indisponibilidade ou erro de artefato, avaliar e repetir o job `deploy`; não registrar a release como publicada antes de ele concluir com sucesso.
+4. **Prioridades 5–9:** central de segurança integrada; P6 (importação) adiada; P7–P9 integradas na 1.8.0, CI #36 e deploy #30 verdes; validar fisicamente no iPhone e PC; retomar P6 somente por nova decisão.
+5. **Ciclo 4:** auditoria e refinamento propostos na 1.8.1; confirmar CI, revisão/merge do proprietário e deploy.
+6. **A cada release:** abrir PR, confirmar CI verde, confirmar o job `deploy` verde e verificar a versão publicada. Se somente a publicação falhar por indisponibilidade ou erro de artefato, avaliar e repetir o job `deploy`; não registrar a release como publicada antes de ele concluir com sucesso.
 
+
+
+## Ciclo 4 — Auditoria geral e refinamento (1.8.1)
+
+Autorizado em 18/12/2026. Escopo: revisão e correção de problemas reproduzíveis em código, sem migração de schema, alteração do motor Drive, importação CSV/OFX ou dados reais.
+
+| Etapa | Evidências e estado |
+| --- | --- |
+| 1. Auditoria geral | Base local conferida com blobs do commit 48f236f; revisão de lógica financeira, persistência, navegação e aparência. Correções de falhas de gravação em lançamentos e fechamentos; sem promessa de auditoria exaustiva de segurança. |
+| 2. Integridade | Validação estrita de campos monetários; diagnóstico somente leitura de transações com valores, datas, IDs, tipos e referências problemáticos. Não corrige nem exclui histórico. |
+| 3. Cálculos | Conservação de transferências, previsão sem contas inexistentes, comparação de meses completos, limite de orçamento por centavos e ordenação por data/criação. Saldo total mantém semântica de incluir lançamentos futuros; fechamento e projeção usam data de corte. |
+| 4. Desempenho | Agregação dos saldos de todas as contas em uma passagem; teste de 40 contas/4.000 lançamentos, sem medir ganho em milissegundos. Indexação das recorrências previstas; sem cache persistente novo. |
+| 5. Visual e responsividade | Tratamento de valores longos, grades estreitas, foco visível e aviso de integridade. Inspeção CSS e testes DOM; Chromium local indisponível, renderização visual real pendente. |
+| 6. iPhone e usabilidade | Abas de finanças com seleção visível e navegação por teclado, estado aria-current das abas, mensagens de erro de saldo. Validação física Safari/PWA, zoom e OAuth permanece pendente. |
+| 7. Documentação | Atualizado estado de release, roadmap, README e changelog. P6 continua adiada. |
+
+Validação local: 98 testes aprovados (75 núcleo, 23 interface com jsdom), incluindo 10 novos testes. O schema v4 e o arquivo de sincronização permanecem inalterados. Dados reais não foram acessados nem modificados. Casos de corrupção histórica permanecem sujeitos à revisão do proprietário a partir de backup; o diagnóstico não substitui uma conciliação bancária. Sem alteração automática de registros.
+
+### Pendências de aceite
+
+- [ ] CI e revisão do PR 1.8.1; merge exclusivamente pelo proprietário.
+- [ ] Confirmar deploy após merge e versão publicada.
+- [ ] Validar layout em navegador real, Safari/iPhone e PWA instalada (campos, foco, rolagem, zoom e leitura).
+- [ ] Validar primeira sincronização em navegador novo e recuperação seletiva com backup de teste, sem modificar dados reais por engano.
+- [ ] Revisar futuramente a tolerância a falhas de gravação de outros formulários e mecanismos de recorrência concorrente; este ciclo não mudou o protocolo de mesclagem.
