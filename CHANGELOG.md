@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.0 — 2026-12-17
+
+- Adiciona modelos reutilizáveis de despesas e receitas; usar um modelo abre o lançamento preenchido para revisão, sem gravar automaticamente.
+- Inclui modelos na sincronização pelo Google Drive e protege contas/categorias associadas contra exclusão.
+- Adiciona projeção de caixa de 30 e 90 dias por conta, usando saldos conferidos, lançamentos futuros e contas fixas ativas.
+- Projeção é somente leitura: exibe saldos estimados e movimentos considerados, sem criar lançamentos.
+- Migra o armazenamento local para schema v4 com backup automático prévio e atualiza o cache da PWA para 1.6.0.
+
 ## 1.5.8 — 2026-12-17
 
 - Adiciona fechamento diário por conta, com comparação do saldo informado contra o saldo calculado até a data escolhida.
