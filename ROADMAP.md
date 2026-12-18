@@ -4,7 +4,7 @@ Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a pa
 
 ## Estado verificado em 18/12/2026
 
-- A versão **1.8.0** foi integrada (PR #28, commit `48f236f`, CI #36 e deploy GitHub Pages #30 verdes em 18/12/2026). A **1.8.1** é a proposta do Ciclo 4, com merge e deploy pendentes.
+- A versão **1.8.0** foi integrada (PR #28, commit `48f236f`, CI #36 e deploy GitHub Pages #30 verdes em 18/12/2026). A **1.8.1** foi integrada (PR #29, commit `2bc5747`, CI #37 verde); deploy #31 em andamento no momento desta atualização.
 - App estático em `www/` (HTML/CSS/JS), sem servidor próprio e sem build obrigatório.
 - Dados no `localStorage` do aparelho (chave `vidaplus.v2`, schema `version: 4`), com backup automático pré-migração em `vidaplus.autobackup`.
 - PWA: `manifest.webmanifest` com caminhos relativos, ícones e `sw.js` (network-first, cache vinculado à versão).
@@ -259,6 +259,35 @@ Estado: mitigação implementada na versão integrada 1.8.0 (fontes de campos em
 
 Critério de aceite: ampliação involuntária corrigida sem regressão de acessibilidade ou perda de funcionalidade.
 
+### Prioridade 10 — Visual premium e layouts adaptativos por dispositivo (VIDA+ Glass)
+
+Estado: **planejada, não implementada**. Incluída por solicitação do proprietário em 18/12/2026. Inspirar-se nos princípios de vidro translúcido, profundidade e materiais fluidos do ecossistema Apple, com identidade visual própria VIDA+, sem copiar interfaces proprietárias, ícones ou ativos Apple. Preservar a experiência e o motor de dados existentes.
+
+#### P10.1 — Sistema visual premium
+- [ ] Definir design tokens para superfícies translúcidas, bordas luminosas discretas, sombras suaves, hierarquia tipográfica, cores semânticas e espaçamentos; temas claro e escuro coerentes.
+- [ ] Criar componentes originais e reutilizáveis para cartões, navegação, botões, formulários, gráficos, modais, calendários, alertas e estados de carregamento/erro/vazio; priorizar leitura de saldos, valores e avisos.
+- [ ] Usar transparência e desfoque somente onde agregam valor; fallback sólido quando o navegador não suporta o efeito, contraste acessível (WCAG 2.2 AA como meta), foco visível e respeito a preferências de movimento reduzido. Não bloquear zoom intencional.
+
+#### P10.2 — Layout celular (mobile-first)
+- [ ] Barra inferior de navegação, ações rápidas alcançáveis pelo polegar, cartões em coluna, formulários e modais ajustados à tela e áreas seguras do iPhone/PWA, calendário legível e sincronização sempre acessível.
+- [ ] Garantir leitura e ações sem rolagem horizontal involuntária, com alvos de toque adequados; teclado virtual e orientação retrato/paisagem testados.
+
+#### P10.3 — Layout tablet
+- [ ] Navegação lateral compacta ou adaptativa conforme largura e orientação; grades de dois painéis quando houver espaço, podendo exibir resumo + agenda ou lista + detalhe, sem sacrificar a ergonomia por toque.
+- [ ] Validar retrato e paisagem, inclusive iPad em janela dividida; manter teclado, toque e acessibilidade.
+
+#### P10.4 — Layout PC
+- [ ] Navegação lateral persistente quando houver espaço, cabeçalho com busca e sincronização, painéis de múltiplas colunas, tabelas e gráficos aproveitando a largura, listas e detalhes lado a lado onde fizer sentido.
+- [ ] Suporte a mouse, teclado, redimensionamento da janela, foco e zoom; não ampliar artificialmente o layout de celular.
+
+#### P10.5 — Implementação e validação
+- [ ] Uma única aplicação responsiva, com layouts definidos por espaço disponível (CSS media/container queries), sem duplicar lógica financeira nem armazenamento; pontos de quebra iniciais < 768 px, 768–1199 px e >= 1200 px, ajustáveis após protótipo.
+- [ ] Prototipar e aprovar a identidade e os três layouts antes da implementação. Aplicar por PRs controlados: fundação visual → celular → tablet/PC → auditoria final; cada PR isolado com testes.
+- [ ] Preservar schema v4, dados financeiros, histórico, funcionamento offline, configurações locais, sincronização Drive, recuperação, alertas críticos e todas as funções. Não alterar fórmulas ou regras de negócio nesta prioridade.
+- [ ] Validar em larguras 320, 375/390, 768, 1024, 1280, 1440 e 1920 px; testar Safari/iPhone físico e iPad quando disponível, Chrome/Edge desktop, tema claro/escuro, teclado, toque, zoom, contraste, desempenho e carregamento offline. Não declarar validação física sem evidência.
+
+Critério de aceite: três experiências visuais realmente adequadas a celular, tablet e PC, mantendo identidade VIDA+ consistente, sem regressões funcionais, perda de dados, ocultação de segurança ou custo externo. CI verde, revisão visual do proprietário antes do merge e deploy verde após a aprovação. Versão-alvo a definir após aprovação dos protótipos; não implementar sem autorização específica.
+
 ## Entregas adicionais já realizadas
 
 - [x] **Busca global (1.5.6):** pesquisar transações, compromissos e tarefas em uma única interface e abrir o item selecionado.
@@ -269,8 +298,9 @@ Critério de aceite: ampliação involuntária corrigida sem regressão de acess
 2. **Prioridades 1–4:** concluídas em código e documentação; a Prioridade 1 foi verificada em Chromium remoto com viewports emulados.
 3. **Estabilização:** concluir a etapa de estabilização, com evidências, antes de iniciar novas funcionalidades.
 4. **Prioridades 5–9:** central de segurança integrada; P6 (importação) adiada; P7–P9 integradas na 1.8.0, CI #36 e deploy #30 verdes; validar fisicamente no iPhone e PC; retomar P6 somente por nova decisão.
-5. **Ciclo 4:** auditoria e refinamento propostos na 1.8.1; confirmar CI, revisão/merge do proprietário e deploy.
-6. **A cada release:** abrir PR, confirmar CI verde, confirmar o job `deploy` verde e verificar a versão publicada. Se somente a publicação falhar por indisponibilidade ou erro de artefato, avaliar e repetir o job `deploy`; não registrar a release como publicada antes de ele concluir com sucesso.
+5. **Ciclo 4:** auditoria e refinamento integrados na 1.8.1, CI #37 verde; confirmar deploy #31 e testes físicos pendentes.
+6. **P10:** prototipar e aprovar o visual premium e os três layouts; implementar somente com nova autorização, em etapas isoladas.
+7. **A cada release:** abrir PR, confirmar CI verde, confirmar o job `deploy` verde e verificar a versão publicada. Se somente a publicação falhar por indisponibilidade ou erro de artefato, avaliar e repetir o job `deploy`; não registrar a release como publicada antes de ele concluir com sucesso.
 
 
 
@@ -292,7 +322,7 @@ Validação local: 98 testes aprovados (75 núcleo, 23 interface com jsdom), inc
 
 ### Pendências de aceite
 
-- [ ] CI e revisão do PR 1.8.1; merge exclusivamente pelo proprietário.
+- [x] CI #37 aprovado e PR #29 integrado pelo proprietário.
 - [ ] Confirmar deploy após merge e versão publicada.
 - [ ] Validar layout em navegador real, Safari/iPhone e PWA instalada (campos, foco, rolagem, zoom e leitura).
 - [ ] Validar primeira sincronização em navegador novo e recuperação seletiva com backup de teste, sem modificar dados reais por engano.
