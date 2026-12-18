@@ -4,9 +4,9 @@
    Vida+ — núcleo: utilitários, armazenamento, cálculos, UI base
    ============================================================ */
 
-const APP_VERSION = '1.5.8';
+const APP_VERSION = '1.6.0';
 const STORAGE_KEY = 'vidaplus.v2';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 const AUTOBACKUP_KEY = 'vidaplus.autobackup';
 const CORRUPT_KEY = 'vidaplus.corrupt';
 
@@ -180,6 +180,7 @@ function defaultDB(name = '') {
     tasks: [],
     goals: [],
     rules: [],
+    transactionTemplates: [],
     chat: [],
     accountClosings: [],
     meta: { lastBriefing: '', createdAt: Date.now() },
@@ -196,7 +197,7 @@ function normalizeDB(raw) {
   out.categories = Array.isArray(raw.categories) && raw.categories.length
     ? raw.categories.map((c) => ({ budget: 0, color: '#8e8e93', icon: 'layers', type: 'expense', ...c }))
     : d.categories;
-  for (const k of ['transactions', 'events', 'tasks', 'goals', 'rules', 'chat', 'accountClosings']) {
+  for (const k of ['transactions', 'events', 'tasks', 'goals', 'rules', 'transactionTemplates', 'chat', 'accountClosings']) {
     out[k] = Array.isArray(raw[k]) ? raw[k] : [];
   }
   out.version = DB_VERSION;
@@ -255,7 +256,7 @@ function backupStale() {
   if (!last) return 'never';
   return dayDiff(todayISO(), last) > 7 ? 'old' : '';
 }
-const SYNC_COLLECTIONS = ['accounts', 'categories', 'transactions', 'events', 'tasks', 'goals', 'rules', 'chat', 'accountClosings'];
+const SYNC_COLLECTIONS = ['accounts', 'categories', 'transactions', 'events', 'tasks', 'goals', 'rules', 'transactionTemplates', 'chat', 'accountClosings'];
 let SYNC_APPLYING_REMOTE = false;
 
 function syncMeta(dbValue) {
@@ -1086,8 +1087,8 @@ function openCategorySheet() {
 function deleteCategory(id) {
   const cat = getCategory(id);
   if (!cat) return;
-  const used = db.transactions.some((t) => t.categoryId === id) || db.rules.some((r) => r.categoryId === id);
-  if (used) { toast('Categoria em uso — troque os lançamentos antes de excluir'); return; }
+  const used = db.transactions.some((t) => t.categoryId === id) || db.rules.some((r) => r.categoryId === id) || db.transactionTemplates.some((t) => t.categoryId === id);
+  if (used) { toast('Categoria em uso — troque os lançamentos, regras ou modelos antes de excluir'); return; }
   const sameType = db.categories.filter((c) => c.type === cat.type);
   if (sameType.length <= 1) { toast('Mantenha pelo menos uma categoria deste tipo'); return; }
   confirmSheet({

@@ -37,7 +37,7 @@ function materializeRules() {
 function renderFinance() {
   const el = document.getElementById('view-finance');
   if (!el) return;
-  const tabs = [['resumo', 'Resumo'], ['transacoes', 'Transações'], ['orcamentos', 'Orçamentos'], ['metas', 'Metas'], ['fechamentos', 'Fechamentos']];
+  const tabs = [['resumo', 'Resumo'], ['transacoes', 'Transações'], ['orcamentos', 'Orçamentos'], ['metas', 'Metas'], ['fechamentos', 'Fechamentos'], ['projecao', 'Projeção']];
   el.innerHTML = `
     <div class="page-head">
       <div>
@@ -77,6 +77,7 @@ function renderFinBody() {
   else if (state.finTab === 'transacoes') body.innerHTML = finTransacoesHTML();
   else if (state.finTab === 'orcamentos') body.innerHTML = finOrcamentosHTML();
   else if (state.finTab === 'metas') body.innerHTML = finMetasHTML();
+  else if (state.finTab === 'projecao') body.innerHTML = finCashProjectionHTML();
   else body.innerHTML = finClosingsHTML();
 }
 
@@ -85,6 +86,13 @@ function onFinanceClick(e) {
   if (tabBtn) { state.finTab = tabBtn.dataset.fintab; renderFinance(); return; }
   const closeSave = e.target.closest('[data-close-save]');
   if (closeSave) { saveDailyClosing(); return; }
+
+  const horizon = e.target.closest('[data-projection-days]');
+  if (horizon) {
+    state.projectionDays = Number(horizon.dataset.projectionDays) === 90 ? 90 : 30;
+    renderFinBody();
+    return;
+  }
 
   const filterBtn = e.target.closest('[data-txn-filter]');
   if (filterBtn) {
@@ -110,6 +118,18 @@ function onFinanceClick(e) {
   const accBtn = e.target.closest('[data-acc-edit]');
   if (accBtn) { openAccountSheet(accBtn.dataset.accEdit); return; }
 
+  const templateUse = e.target.closest('[data-template-use]');
+  if (templateUse) {
+    const templateId = templateUse.dataset.templateUse;
+    closeSheet(true);
+    openTransactionSheet({ templateId });
+    return;
+  }
+  const templateEdit = e.target.closest('[data-template-edit]');
+  if (templateEdit) { openTransactionTemplateSheet(templateEdit.dataset.templateEdit); return; }
+  const templateDelete = e.target.closest('[data-template-delete]');
+  if (templateDelete) { deleteTransactionTemplate(templateDelete.dataset.templateDelete); return; }
+
   const actBtn = e.target.closest('[data-fin-act]');
   if (!actBtn) return;
   const act = actBtn.dataset.finAct;
@@ -119,6 +139,7 @@ function onFinanceClick(e) {
   else if (act === 'month-today') { state.finMonth = currentMonth(); renderFinance(); }
   else if (act === 'accounts') openAccountsSheet();
   else if (act === 'rules') openRulesSheet();
+  else if (act === 'templates') openTransactionTemplatesSheet();
   else if (act === 'new-tx') openTransactionSheet({ type: actBtn.dataset.type || 'expense', date: state.finMonth === currentMonth() ? todayISO() : `${state.finMonth}-01` });
   else if (act === 'new-goal') openGoalSheet();
   else if (act === 'see-tx') { state.finTab = 'transacoes'; renderFinance(); }
@@ -172,6 +193,159 @@ function finClosingsHTML() {
     ${finMonthNavHTML()}
     ${monthlyComparisonHTML(mk)}
   </section>`;
+}
+
+function projectionOpeningBalance(account, today) {
+  const latest = db.accountClosings
+    .filter((c) => c.accountId === account.id && c.date && c.date <= today)
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+  if (!latest) return accountBalanceAt(account, today);
+  let balance = Number(latest.balance) || 0;
+  for (const tx of db.transactions) {
+    if (!tx.date || tx.date <= latest.date || tx.date > today) continue;
+    if (tx.type === 'income' && tx.accountId === account.id) balance += Number(tx.amount) || 0;
+    else if (tx.type === 'expense' && tx.accountId === account.id) balance -= Number(tx.amount) || 0;
+    else if (tx.type === 'transfer') {
+      if (tx.accountId === account.id) balance -= Number(tx.amount) || 0;
+      if (tx.toAccountId === account.id) balance += Number(tx.amount) || 0;
+    }
+  }
+  return balance;
+}
+
+function projectionEvents(startDate, endDate) {
+  const events = [];
+  for (const tx of db.transactions) {
+    if (!isValidDateISO(tx.date) || tx.date <= startDate || tx.date > endDate) continue;
+    if (tx.type === 'transfer') {
+      events.push({ id: `tx:${tx.id}`, date: tx.date, type: 'transfer', amount: Number(tx.amount) || 0, accountId: tx.accountId, toAccountId: tx.toAccountId, description: tx.note || 'Transferência', source: 'Lançamento futuro' });
+    } else if (tx.type === 'income' || tx.type === 'expense') {
+      events.push({ id: `tx:${tx.id}`, date: tx.date, type: tx.type, amount: Number(tx.amount) || 0, accountId: tx.accountId, description: tx.note || catDisplay(tx.categoryId, tx.type).name, source: 'Lançamento futuro' });
+    }
+  }
+
+  for (const rule of db.rules) {
+    if (!rule.active || !getAccount(rule.accountId)) continue;
+    const firstMonth = monthKey(addDays(startDate, 1));
+    const lastMonth = monthKey(endDate);
+    let month = firstMonth;
+    while (month <= lastMonth) {
+      const day = Math.min(31, Math.max(1, Number(rule.day) || 1));
+      const date = clampDay(month, day);
+      const materialized = db.transactions.some((tx) => tx.ruleId === rule.id && monthKey(tx.date) === month);
+      if (date > startDate && date <= endDate && !materialized) {
+        events.push({ id: `rule:${rule.id}:${month}`, date, type: rule.type === 'income' ? 'income' : 'expense', amount: Number(rule.amount) || 0, accountId: rule.accountId, description: rule.description || 'Recorrência', source: 'Conta fixa prevista' });
+      }
+      month = monthAdd(month, 1);
+    }
+  }
+  return events.sort((a, b) => a.date.localeCompare(b.date) || a.description.localeCompare(b.description, 'pt-BR'));
+}
+
+function cashProjection(days) {
+  const startDate = todayISO();
+  const endDate = addDays(startDate, days);
+  const balances = Object.fromEntries(db.accounts.map((account) => [account.id, projectionOpeningBalance(account, startDate)]));
+  const startBalances = { ...balances };
+  const events = projectionEvents(startDate, endDate);
+  const eventsByDate = new Map();
+  for (const event of events) {
+    if (!eventsByDate.has(event.date)) eventsByDate.set(event.date, []);
+    eventsByDate.get(event.date).push(event);
+  }
+  const total = () => Object.values(balances).reduce((sum, amount) => sum + amount, 0);
+  const points = [{ date: startDate, total: total() }];
+  let lowest = { date: startDate, total: total() };
+  for (let offset = 1; offset <= days; offset++) {
+    const date = addDays(startDate, offset);
+    for (const event of eventsByDate.get(date) || []) {
+      const amount = Math.abs(event.amount);
+      if (event.type === 'income') balances[event.accountId] = (balances[event.accountId] || 0) + amount;
+      else if (event.type === 'expense') balances[event.accountId] = (balances[event.accountId] || 0) - amount;
+      else if (event.type === 'transfer') {
+        balances[event.accountId] = (balances[event.accountId] || 0) - amount;
+        balances[event.toAccountId] = (balances[event.toAccountId] || 0) + amount;
+      }
+    }
+    const point = { date, total: total() };
+    points.push(point);
+    if (point.total < lowest.total) lowest = point;
+  }
+  return { startDate, endDate, days, events, points, startBalances, endBalances: balances, startingTotal: points[0].total, endingTotal: points[points.length - 1].total, lowest };
+}
+
+function projectionChart(data) {
+  const width = 320;
+  const height = 116;
+  const pad = 8;
+  const values = data.points.map((point) => point.total);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = Math.max(1, max - min);
+  const points = values.map((value, index) => {
+    const x = pad + (index / Math.max(1, values.length - 1)) * (width - pad * 2);
+    const y = height - pad - ((value - min) / span) * (height - pad * 2);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  return `<svg class="projection-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Projeção do saldo total nos próximos ${data.days} dias">
+    <line x1="${pad}" y1="${height - pad}" x2="${width - pad}" y2="${height - pad}" class="projection-axis"></line>
+    <polyline points="${points.join(' ')}" class="projection-line"></polyline>
+    <circle cx="${points[0].split(',')[0]}" cy="${points[0].split(',')[1]}" r="3" class="projection-dot"></circle>
+    <circle cx="${points[points.length - 1].split(',')[0]}" cy="${points[points.length - 1].split(',')[1]}" r="3" class="projection-dot"></circle>
+  </svg>`;
+}
+
+function finCashProjectionHTML() {
+  const days = state.projectionDays === 90 ? 90 : 30;
+  const data = cashProjection(days);
+  const accountRows = db.accounts.map((account) => {
+    const start = data.startBalances[account.id] || 0;
+    const end = data.endBalances[account.id] || 0;
+    const diff = end - start;
+    return `<div class="projection-account">
+      <span class="acc-dot" style="background:${esc(account.color)}"></span>
+      <span class="projection-account-name">${esc(account.name)}</span>
+      <span class="projection-account-values"><b>${esc(fmtMoney(end))}</b><small>${diff >= 0 ? '+' : '−'} ${esc(fmtMoney(Math.abs(diff)))}</small></span>
+    </div>`;
+  }).join('');
+  const eventRows = data.events.map((event) => {
+    const isIncome = event.type === 'income';
+    const isTransfer = event.type === 'transfer';
+    const className = isIncome ? 'in' : isTransfer ? 'transfer' : 'out';
+    const detail = isTransfer ? `${accountLabel(event.accountId)} → ${accountLabel(event.toAccountId)}` : `${accountLabel(event.accountId)} · ${event.source}`;
+    const amount = isTransfer ? fmtMoney(event.amount) : `${isIncome ? '+' : '−'} ${fmtMoney(event.amount)}`;
+    return `<div class="projection-event">
+      <span class="projection-event-icon ${className}">${icon(isIncome ? 'trending-up' : isTransfer ? 'repeat' : 'trending-down')}</span>
+      <span class="projection-event-main"><b>${esc(event.description)}</b><small>${esc(humanDate(event.date))} · ${esc(detail)}</small></span>
+      <strong class="${className}">${esc(amount)}</strong>
+    </div>`;
+  }).join('');
+  const delta = data.endingTotal - data.startingTotal;
+  return `<section class="card projection-hero">
+      <div class="section-head"><div><p class="eyebrow">Estimativa de caixa</p><h2>Projeção financeira</h2></div>${icon('trending-up')}</div>
+      <p class="hint">Simulação de lançamentos futuros cadastrados e contas fixas ativas previstas; não cria nem altera lançamentos.</p>
+      <div class="chips projection-horizons" role="group" aria-label="Período da projeção">
+        <button class="chip ${days === 30 ? 'active' : ''}" type="button" data-projection-days="30" aria-pressed="${days === 30}">30 dias</button>
+        <button class="chip ${days === 90 ? 'active' : ''}" type="button" data-projection-days="90" aria-pressed="${days === 90}">90 dias</button>
+      </div>
+      <div class="projection-metrics">
+        <div><span>Saldo atual</span><b>${esc(fmtMoney(data.startingTotal))}</b></div>
+        <div><span>Saldo em ${days} dias</span><b class="${delta < 0 ? 'neg' : 'pos'}">${esc(fmtMoney(data.endingTotal))}</b></div>
+        <div><span>Menor saldo previsto</span><b class="${data.lowest.total < 0 ? 'neg' : ''}">${esc(fmtMoney(data.lowest.total))}</b><small>${esc(humanDate(data.lowest.date))}</small></div>
+      </div>
+      ${projectionChart(data)}
+      <div class="projection-chart-labels"><span>Hoje</span><span>${esc(humanDate(data.endDate))}</span></div>
+    </section>
+    <section class="card projection-accounts-card">
+      <div class="section-head"><h3 class="section-title">${icon('wallet')}Saldo estimado por conta</h3></div>
+      <p class="hint">Saldo atual → saldo estimado ao final do período.</p>
+      <div class="projection-account-list">${accountRows}</div>
+    </section>
+    <section class="card projection-events-card">
+      <div class="section-head"><h3 class="section-title">${icon('calendar')}Movimentos considerados</h3><span class="badge">${data.events.length}</span></div>
+      <p class="hint">Lançamentos futuros e recorrências previstas até ${esc(humanDate(data.endDate))}.</p>
+      ${eventRows ? `<div class="projection-event-list">${eventRows}</div>` : `<div class="empty compact">${icon('calendar')}<p>Nenhum movimento previsto nesse período. Cadastre lançamentos futuros ou contas fixas para alimentar a projeção.</p></div>`}
+    </section>`;
 }
 
 function updateClosingDifference(input) {
@@ -500,7 +674,7 @@ function finTransacoesHTML() {
     <div class="chips no-scrollbar" id="txn-filters">
       ${filters.map(([k, l]) => `<button class="chip ${state.txnFilter === k ? 'active' : ''}" type="button" data-txn-filter="${k}">${l}</button>`).join('')}
     </div>
-    <div class="txn-tools"><button class="link-btn" type="button" data-fin-act="export-csv">${icon('download')}Exportar CSV</button></div>
+    <div class="txn-tools"><button class="link-btn" type="button" data-fin-act="templates">${icon('layers')}Modelos</button><button class="link-btn" type="button" data-fin-act="export-csv">${icon('download')}Exportar CSV</button></div>
     <div id="txn-list">${txnListHTML()}</div>`;
 }
 
@@ -613,15 +787,17 @@ function stripInstallmentSuffix(note, t) {
 
 function openTransactionSheet(opts = {}) {
   const existing = opts.id ? db.transactions.find((t) => t.id === opts.id) : null;
+  const template = !existing && opts.templateId ? db.transactionTemplates.find((t) => t.id === opts.templateId) : null;
   const form = {
-    type: existing ? existing.type : (opts.type || 'expense'),
+    type: existing ? existing.type : (template ? template.type : (opts.type || 'expense')),
     categoryId: null,
-    accountId: existing ? existing.accountId : (db.accounts[0] ? db.accounts[0].id : ''),
+    accountId: existing ? existing.accountId : (template ? template.accountId : (db.accounts[0] ? db.accounts[0].id : '')),
     toAccountId: existing ? (existing.toAccountId || (db.accounts[1] ? db.accounts[1].id : '')) : (db.accounts[1] ? db.accounts[1].id : (db.accounts[0] ? db.accounts[0].id : '')),
     date: existing ? existing.date : (opts.date && isValidDateISO(opts.date) ? opts.date : todayISO()),
   };
   if (form.type !== 'transfer') {
-    const cur = existing && existing.categoryId ? getCategory(existing.categoryId) : null;
+    const categoryId = existing ? existing.categoryId : (template ? template.categoryId : null);
+    const cur = categoryId ? getCategory(categoryId) : null;
     const fb = fallbackCategory(form.type);
     form.categoryId = cur && cur.type === form.type ? cur.id : (fb ? fb.id : null);
   }
@@ -629,7 +805,8 @@ function openTransactionSheet(opts = {}) {
   const instInfo = existing && existing.installment ? existing.installment : null;
 
   const sheet = openSheet(`
-    ${sheetHead(existing ? (instInfo ? `Editar parcela ${instInfo.index}/${instInfo.total}` : 'Editar lançamento') : 'Novo lançamento')}
+    ${sheetHead(existing ? (instInfo ? `Editar parcela ${instInfo.index}/${instInfo.total}` : 'Editar lançamento') : template ? 'Usar modelo de lançamento' : 'Novo lançamento')}
+    ${template ? '<p class="hint">Confira e ajuste os dados antes de salvar. O modelo continuará disponível.</p>' : ''}
     ${instInfo ? `<p class="hint" id="tx-inst-hint" style="margin:-4px 2px 10px">Alterações e exclusão valem para todas as ${instInfo.total} parcelas da compra.</p>` : ''}
     <div class="type-seg" id="tx-type">
       <button class="type-btn ${form.type === 'expense' ? 'active' : ''}" type="button" data-type="expense">Despesa</button>
@@ -638,7 +815,7 @@ function openTransactionSheet(opts = {}) {
     </div>
     <div class="amount-field ${form.type}" id="tx-amount-wrap">
       <span class="cur">R$</span>
-      <input id="tx-amount" inputmode="decimal" placeholder="0,00" autocomplete="off" value="${existing ? esc(amountToInput(existing.amount)) : ''}">
+      <input id="tx-amount" inputmode="decimal" placeholder="0,00" autocomplete="off" value="${existing ? esc(amountToInput(existing.amount)) : template ? esc(amountToInput(template.amount)) : ''}">
     </div>
     <div class="form-row" id="tx-cat-row">
       <span class="field-label">Categoria</span>
@@ -665,7 +842,7 @@ function openTransactionSheet(opts = {}) {
     </div>
     <div class="form-row">
       <label class="field-label" for="tx-note">Descrição</label>
-      <input class="input" id="tx-note" placeholder="Opcional" maxlength="60" value="${existing ? esc(stripInstallmentSuffix(existing.note, existing) || '') : ''}" autocomplete="off">
+      <input class="input" id="tx-note" placeholder="Opcional" maxlength="60" value="${existing ? esc(stripInstallmentSuffix(existing.note, existing) || '') : template ? esc(template.description || '') : ''}" autocomplete="off">
     </div>
     <div class="form-actions">
       ${existing ? `<button class="btn danger" type="button" id="tx-del" aria-label="Excluir">${icon('trash')}</button>` : ''}
@@ -1016,8 +1193,9 @@ function openAccountSheet(id) {
           if (db.accounts.length <= 1) { toast('Mantenha pelo menos uma conta'); return; }
           const used = db.transactions.some((t) => t.accountId === existing.id || t.toAccountId === existing.id)
             || db.rules.some((r) => r.accountId === existing.id)
+            || db.transactionTemplates.some((t) => t.accountId === existing.id)
             || db.accountClosings.some((c) => c.accountId === existing.id);
-          if (used) { toast('Conta vinculada a lançamentos ou fechamentos — não é possível excluir'); return; }
+          if (used) { toast('Conta vinculada a lançamentos, modelos ou fechamentos — não é possível excluir'); return; }
           confirmSheet({
             title: 'Excluir conta',
             message: `Excluir "${existing.name}"?`,
@@ -1038,6 +1216,142 @@ function openAccountSheet(id) {
 }
 
 /* ---------- recorrências ---------- */
+
+function openTransactionTemplatesSheet() {
+  const templates = db.transactionTemplates.slice().sort((a, b) => String(a.description || '').localeCompare(String(b.description || ''), 'pt-BR'));
+  const rows = templates.map((template) => {
+    const category = catDisplay(template.categoryId, template.type);
+    const title = template.description || category.name;
+    return `<div class="row-btn template-row">
+      <span class="row-ic" style="background:${hexToRgba(category.color, 0.16)};color:${category.color}">${icon(category.icon || 'layers')}</span>
+      <button class="row-main" type="button" data-template-use="${esc(template.id)}" style="text-align:left">
+        <span class="row-title">${esc(title)}</span>
+        <span class="row-sub">${template.type === 'income' ? 'Receita' : 'Despesa'} · ${esc(category.name)} · ${esc(accountLabel(template.accountId))} · ${esc(fmtMoney(template.amount))}</span>
+      </button>
+      <button class="icon-btn template-action" type="button" data-template-edit="${esc(template.id)}" aria-label="Editar modelo ${esc(title)}">${icon('edit')}</button>
+      <button class="icon-btn template-action danger" type="button" data-template-delete="${esc(template.id)}" aria-label="Excluir modelo ${esc(title)}">${icon('trash')}</button>
+    </div>`;
+  }).join('');
+
+  openSheet(`
+    ${sheetHead('Modelos de lançamento')}
+    <p class="sheet-lead">Use um modelo para preencher um novo lançamento. Confira os dados e confirme antes de salvar.</p>
+    ${rows ? `<div class="list-card">${rows}</div>` : `<div class="empty compact">${icon('layers')}<p>Nenhum modelo salvo. Crie um para agilizar despesas ou receitas frequentes.</p></div>`}
+    <button class="btn primary block" type="button" id="template-new">${icon('plus')}Criar modelo</button>
+    <p class="hint">Modelos apenas preenchem o formulário. Eles não lançam valores automaticamente.</p>`, {
+    onMount(sh) {
+      sh.addEventListener('click', (e) => {
+        const use = e.target.closest('[data-template-use]');
+        if (use) {
+          const templateId = use.dataset.templateUse;
+          closeSheet(true);
+          openTransactionSheet({ templateId });
+          return;
+        }
+        const edit = e.target.closest('[data-template-edit]');
+        if (edit) { openTransactionTemplateSheet(edit.dataset.templateEdit); return; }
+        const remove = e.target.closest('[data-template-delete]');
+        if (remove) { deleteTransactionTemplate(remove.dataset.templateDelete); return; }
+        if (e.target.closest('#template-new')) openTransactionTemplateSheet();
+      });
+    },
+  });
+}
+
+function openTransactionTemplateSheet(id) {
+  const existing = id ? db.transactionTemplates.find((template) => template.id === id) : null;
+  const form = {
+    type: existing && existing.type === 'income' ? 'income' : 'expense',
+    categoryId: existing ? existing.categoryId : null,
+  };
+  const fallback = fallbackCategory(form.type);
+  const selectedCategory = form.categoryId ? getCategory(form.categoryId) : null;
+  form.categoryId = selectedCategory && selectedCategory.type === form.type ? selectedCategory.id : (fallback ? fallback.id : '');
+  const categoryOptions = (type, selectedId) => db.categories.filter((category) => category.type === type)
+    .map((category) => `<option value="${esc(category.id)}" ${category.id === selectedId ? 'selected' : ''}>${esc(category.name)}</option>`).join('');
+  const accountId = existing && getAccount(existing.accountId) ? existing.accountId : (db.accounts[0] ? db.accounts[0].id : '');
+
+  openSheet(`
+    ${sheetHead(existing ? 'Editar modelo' : 'Novo modelo')}
+    <p class="sheet-lead">Salve uma descrição, valor, categoria e conta como sugestão reutilizável.</p>
+    <div class="type-seg" id="template-type">
+      <button class="type-btn ${form.type === 'expense' ? 'active' : ''}" type="button" data-type="expense">Despesa</button>
+      <button class="type-btn ${form.type === 'income' ? 'active' : ''}" type="button" data-type="income">Receita</button>
+    </div>
+    <div class="amount-field ${form.type}" id="template-amount-wrap">
+      <span class="cur">R$</span>
+      <input id="template-amount" inputmode="decimal" placeholder="0,00" autocomplete="off" value="${existing ? esc(amountToInput(existing.amount)) : ''}">
+    </div>
+    <div class="form-row">
+      <label class="field-label" for="template-description">Descrição sugerida</label>
+      <input class="input" id="template-description" maxlength="60" placeholder="Ex.: Mercado, salário, internet" value="${existing ? esc(existing.description || '') : ''}" autocomplete="off">
+    </div>
+    <div class="form-row">
+      <label class="field-label" for="template-category">Categoria</label>
+      <div class="select-wrap"><select class="input" id="template-category">${categoryOptions(form.type, form.categoryId)}</select></div>
+    </div>
+    <div class="form-row">
+      <label class="field-label" for="template-account">Conta</label>
+      <div class="select-wrap"><select class="input" id="template-account">${accountOptionsHTML(accountId)}</select></div>
+    </div>
+    <div class="form-actions">
+      <button class="btn ghost" type="button" data-close="1">Cancelar</button>
+      <button class="btn primary" type="button" id="template-save">Salvar modelo</button>
+    </div>`, {
+    onMount(sh) {
+      const categorySelect = sh.querySelector('#template-category');
+      sh.querySelector('#template-type').addEventListener('click', (e) => {
+        const button = e.target.closest('[data-type]');
+        if (!button) return;
+        form.type = button.dataset.type === 'income' ? 'income' : 'expense';
+        $$('#template-type .type-btn', sh).forEach((candidate) => candidate.classList.toggle('active', candidate === button));
+        const wrap = sh.querySelector('#template-amount-wrap');
+        wrap.classList.remove('expense', 'income');
+        wrap.classList.add(form.type);
+        const defaultCategory = fallbackCategory(form.type);
+        form.categoryId = defaultCategory ? defaultCategory.id : '';
+        categorySelect.innerHTML = categoryOptions(form.type, form.categoryId);
+      });
+      sh.querySelector('#template-save').addEventListener('click', () => {
+        const amount = parseMoney(sh.querySelector('#template-amount').value);
+        if (amount <= 0) { toast('Informe um valor maior que zero'); sh.querySelector('#template-amount').focus(); return; }
+        const description = sh.querySelector('#template-description').value.trim();
+        const category = getCategory(categorySelect.value);
+        if (!category || category.type !== form.type) { toast('Escolha uma categoria válida'); return; }
+        const selectedAccount = sh.querySelector('#template-account').value;
+        if (!selectedAccount || !getAccount(selectedAccount)) { toast('Escolha uma conta'); return; }
+        const data = { type: form.type, amount, description, categoryId: category.id, accountId: selectedAccount, updatedAt: Date.now() };
+        if (existing) Object.assign(existing, data);
+        else db.transactionTemplates.push({ id: uid(), ...data, createdAt: Date.now() });
+        saveDB();
+        closeSheet(true);
+        refresh();
+        openTransactionTemplatesSheet();
+        toast(existing ? 'Modelo atualizado' : 'Modelo salvo');
+      });
+    },
+  });
+}
+
+function deleteTransactionTemplate(id) {
+  const template = db.transactionTemplates.find((item) => item.id === id);
+  if (!template) return;
+  const title = template.description || catDisplay(template.categoryId, template.type).name;
+  confirmSheet({
+    title: 'Excluir modelo',
+    message: `Excluir o modelo "${title}"? Os lançamentos já criados permanecem no histórico.`,
+    confirmLabel: 'Excluir modelo',
+    danger: true,
+    onConfirm() {
+      db.transactionTemplates = db.transactionTemplates.filter((item) => item.id !== id);
+      saveDB();
+      closeSheet(true);
+      refresh();
+      openTransactionTemplatesSheet();
+      toast('Modelo excluído');
+    },
+  });
+}
 
 function openRulesSheet() {
   const rules = db.rules.slice().sort((a, b) => (Number(a.day) || 1) - (Number(b.day) || 1));

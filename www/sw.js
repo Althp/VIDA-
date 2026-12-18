@@ -1,4 +1,4 @@
-const CACHE = 'vidaplus-1.5.8';
+const CACHE = 'vidaplus-1.6.0';
 const ASSETS = [
   './',
   './index.html',
