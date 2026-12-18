@@ -27,6 +27,12 @@ sincronização automática exige que o chamador confirme elegibilidade e usa
 o mesmo guard da sincronização manual; o agendador de produção ainda não foi
 conectado.
 
+A tela **Lançamentos** do laboratório permite criar, editar e excluir
+movimentações fictícias, revisar a operação antes de gravar e desfazer a
+última alteração somente se a revisão não mudou. Ela usa o mesmo controlador
+persistente das faturas e bloqueia edições que violem vínculos financeiros.
+Não substitui os formulários do aplicativo publicado, que ainda usam V4.
+
 ## Ainda necessário para conectar o app e homologar
 
 1. Encaminhar todos os pontos reais de escrita do aplicativo V5 (incluindo

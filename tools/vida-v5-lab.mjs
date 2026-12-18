@@ -12,7 +12,7 @@ export function syntheticV4(){
 }
 export async function mountIntegratedLab(doc,{storage,exclusive,cryptoProvider=globalThis.crypto,now=()=>new Date().toISOString(),driveTransport=null}={}){
   const $=id=>doc.getElementById(id),stage=$('stage'),asOf='2026-12-18';
-  let runtime,routes,device='a',tab='cards',busy=false,transport=createLabTransport(storage),legacyTransport=null;
+  let runtime,routes,device='a',tab='cards',busy=false,undo=null,transport=createLabTransport(storage),legacyTransport=null;
   const raw=JSON.stringify(syntheticV4()),status=s=>{$('lab-status').textContent=s};
   const el=(tag,txt)=>{const n=doc.createElement(tag);n.textContent=txt;return n};
   const button=(label,fn)=>{const b=el('button',label);b.type='button';b.onclick=()=>run(fn);return b};
@@ -23,9 +23,9 @@ export async function mountIntegratedLab(doc,{storage,exclusive,cryptoProvider=g
     try{await fn()}catch(e){status(e.message)}finally{busy=false;$('device').disabled=false;controls()}
   }
   function controls(){const s=runtime.get();$('start').disabled=busy||s.db.version===5;$('sync').disabled=busy||s.db.version!==5;
-    for(const k of ['cards','invoices','assistant','security']){$('nav-'+k).disabled=busy||s.db.version!==5;$('nav-'+k).setAttribute('aria-pressed',String(tab===k))}}
+    for(const k of ['cards','invoices','ledger','assistant','security']){$('nav-'+k).disabled=busy||s.db.version!==5;$('nav-'+k).setAttribute('aria-pressed',String(tab===k))}}
   async function openDevice(){
-    runtime=createV5LabRuntime({storage,device,exclusive,cryptoProvider,now});routes=createV5OperationalRoutes(runtime,driveTransport);await runtime.initialize(raw);render();
+    undo=null;runtime=createV5LabRuntime({storage,device,exclusive,cryptoProvider,now});routes=createV5OperationalRoutes(runtime,driveTransport);await runtime.initialize(raw);render();
   }
   async function sync(options={}){
     const result=driveTransport?await routes.sync(options):await runtime.sync(legacyTransport||transport,options);
@@ -51,6 +51,54 @@ export async function mountIntegratedLab(doc,{storage,exclusive,cryptoProvider=g
       };
       if(tab==='cards')mountCardsLab(local('cards-lab'),{initial:s.db,now,onCommit});
       else mountInvoicesLab(local('invoices-lab'),{initial:s.db,now,onCommit});
+    }else if(tab==='ledger'){
+      let proposal=null,reverse=null;
+      const record=local('ledger-record'),action=local('ledger-action'),account=local('ledger-account'),target=local('ledger-target'),category=local('ledger-category');
+      record.replaceChildren(...s.db.transactions.map(t=>option(t.id,t.id+' · '+(t.amount/100).toFixed(2))));
+      account.replaceChildren(...s.db.accounts.map(a=>option(a.id,a.name)));
+      target.replaceChildren(...s.db.accounts.filter(a=>a.id!==account.value).map(a=>option(a.id,a.name)));
+      category.replaceChildren(option('','Sem categoria'),...s.db.categories.map(c=>option(c.id,c.name)));
+      const review=local('ledger-review'),message=local('ledger-message'),undoButton=local('ledger-undo');
+      undoButton.disabled=!undo||undo.revision!==s.revision;
+      const discard=()=>{proposal=null;review.hidden=true};
+      local('ledger-form').oninput=discard;record.onchange=discard;action.onchange=discard;
+      account.onchange=()=>{const previous=target.value;target.replaceChildren(...s.db.accounts.filter(a=>a.id!==account.value).map(a=>option(a.id,a.name)));
+        if([...target.options].some(o=>o.value===previous))target.value=previous;discard()};
+      local('ledger-form').onsubmit=e=>{
+        e.preventDefault();discard();
+        try{
+          const type=local('ledger-type').value,kind=action.value,id=kind==='create'?null:record.value;
+          const before=s.db.transactions.find(t=>t.id===id)||null;
+          if(kind!=='create'&&!before)throw Error('Selecione um lançamento existente');
+          let item=null;
+          if(kind!=='delete'){
+            const amount=parseCardMoney(local('ledger-amount').value),date=local('ledger-date').value;
+            if(!Number.isSafeInteger(amount)||amount<=0||!/^\d{4}-\d{2}-\d{2}$/.test(date))throw Error('Valor ou data inválidos');
+            if(type==='transfer'&&account.value===target.value)throw Error('Escolha contas diferentes');
+            item={...(before||{}),id:before?.id||'lab-'+cryptoProvider.randomUUID(),type,accountId:account.value,
+              amount,date,description:local('ledger-description').value.trim()};
+            delete item.toAccountId;delete item.categoryId;
+            if(type==='transfer')item.toAccountId=target.value;
+            else if(category.value)item.categoryId=category.value;
+          }
+          const preview=routes.previewChange('transactions',{action:kind,id,record:item});
+          proposal=preview;
+          reverse={action:kind==='create'?'delete':kind==='delete'?'undo':'edit',id:item?.id||id,record:before};
+          local('ledger-preview').textContent=kind+' · '+(item?.id||id)+' · '+(item?.amount??before?.amount)/100+'\nRevisão '+preview.revision+' · Confirme antes de gravar.';
+          review.hidden=false;message.textContent='';
+        }catch(error){message.textContent=error.message}
+      };
+      local('ledger-cancel').onclick=()=>{discard();message.textContent='Cancelado'};
+      local('ledger-confirm').onclick=()=>run(async()=>{
+        if(!proposal)throw Error('Prévia ausente');
+        const result=await routes.confirm(proposal,true);
+        undo={revision:result.revision,...reverse};render();status('Lançamento fictício gravado com backup e guard V5.');
+      });
+      undoButton.onclick=()=>run(async()=>{
+        if(!undo||runtime.get().revision!==undo.revision)throw Error('Base alterada; desfazer exige nova revisão');
+        const p=routes.previewChange('transactions',{action:undo.action,id:undo.id,record:undo.record});
+        await routes.confirm(p,true);undo=null;render();status('Alteração desfeita no candidato.');
+      });
     }else if(tab==='assistant'){
       let p=null;const transfers=s.db.transactions.filter(t=>t.type==='transfer');
       local('as-transfer').replaceChildren(...transfers.map(t=>option(t.id,t.id+' · '+(t.amount/100).toFixed(2))));
@@ -109,7 +157,7 @@ export async function mountIntegratedLab(doc,{storage,exclusive,cryptoProvider=g
     await exclusive('vidaplus.homologacao.v5.exclusive',()=>transport.initialize(JSON.stringify(runtime.get().db)));render();status('Migração fictícia concluída; configure as regras do cartão.');
   });
   $('sync').onclick=()=>run(()=>sync());
-  for(const k of ['cards','invoices','assistant','security'])$('nav-'+k).onclick=()=>{if(!busy){tab=k;render()}};
+  for(const k of ['cards','invoices','ledger','assistant','security'])$('nav-'+k).onclick=()=>{if(!busy){tab=k;render()}};
   await openDevice();return {get:()=>runtime.get()};
 }
 if(typeof document!=='undefined'&&document.getElementById('stage')){

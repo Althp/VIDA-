@@ -210,6 +210,25 @@ test('candidate UI can use injected Drive V5 transport without touching V4 produ
   assert.ok(app.get().lastSync);assert.equal(remote.length,1);
   assert.equal(storage.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED');
 });
+test('candidate ledger UI creates, confirms and undoes without changing V4 production',async()=>{
+  const {JSDOM}=await import('jsdom');const {readFileSync}=await import('node:fs');
+  const {mountIntegratedLab}=await import('./vida-v5-lab.mjs');
+  const html=readFileSync(new URL('./vida-v5-lab.html',import.meta.url),'utf8');
+  const dom=new JSDOM(html,{url:'http://localhost/tools/vida-v5-lab.html'}),doc=dom.window.document;
+  const storage=memory(),app=await mountIntegratedLab(doc,{storage,exclusive:exclusive(),cryptoProvider:webcrypto,now});
+  const wait=async(check)=>{for(let i=0;i<100;i++){if(check())return;await new Promise(r=>setTimeout(r,5))}throw Error('UI timeout')};
+  doc.getElementById('start').click();await wait(()=>app.get().db.version===5);
+  doc.getElementById('nav-ledger').click();
+  doc.getElementById('ledger-account').value='demo-bank';
+  doc.getElementById('ledger-amount').value='12,34';
+  doc.getElementById('ledger-form').dispatchEvent(new dom.window.Event('submit',{cancelable:true}));
+  assert.equal(doc.getElementById('ledger-review').hidden,false);
+  doc.getElementById('ledger-confirm').click();await wait(()=>app.get().db.transactions.length===8);
+  assert.equal(app.get().db.transactions.at(-1).amount,1234);
+  doc.getElementById('nav-ledger').click();doc.getElementById('ledger-undo').click();
+  await wait(()=>app.get().db.transactions.length===7);
+  assert.equal(storage.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED');
+});
 test('production entrypoints never import V5 runtime',async()=>{
   const {readFileSync}=await import('node:fs');
   for(const f of ['www/index.html','www/sw.js','www/js/core.js','www/js/sync.js','www/js/main.js','www/js/assistant.js'])assert.doesNotMatch(readFileSync(new URL('../'+f,import.meta.url),'utf8'),/vida-v5-runtime\.mjs|vida-v5-lab/);
