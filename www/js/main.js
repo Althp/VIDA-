@@ -196,6 +196,7 @@ function init() {
   maybeOnboarding();
   checkReminders();
   setInterval(checkReminders, 30000);
+  if (typeof driveInitAutomatic === 'function') driveInitAutomatic();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkReminders(); });
   registerServiceWorker();
 }

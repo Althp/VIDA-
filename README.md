@@ -40,7 +40,7 @@ www/                 app web (arquivos carregados pelo Capacitor e pelo GitHub P
   js/tasks.js        tarefas
   js/home.js         tela inicial
   js/assistant.js    processamento de linguagem natural do assessor
-  js/sync.js         sincronização manual no Google Drive
+  js/sync.js         central de segurança e sincronização no Google Drive
   js/drive-config.js Client ID OAuth público (configuração do app)
   js/main.js         estado global, navegação, FAB, lembretes e atualização da PWA
   icons/             ícones gerados
@@ -76,8 +76,8 @@ npm test
 
 Executa duas suítes:
 
-- `tools/smoke-test.mjs` (55 testes) — carrega os módulos em `vm` e valida lançamentos, CSV, backups, versão, mesclagem Drive simulada entre aparelhos, conflitos, exclusões, modelos, projeções, migração v3 → v4 e bloqueio de snapshots de schema futuro e regressões de primeira sincronização.
-- `tools/ui-test.mjs` (16 testes) — monta o app no jsdom e simula navegação, lançamentos, calendário, backup, modelos (criação/edição/uso/exclusão), projeção 30/90 dias e painel Drive.
+- `tools/smoke-test.mjs` (65 testes) — carrega os módulos em `vm` e valida lançamentos, CSV, backups, versão, mesclagem Drive simulada entre aparelhos, conflitos, exclusões, modelos, projeções, migração v3 → v4 e bloqueio de snapshots de schema futuro e regressões de primeira sincronização.
+- `tools/ui-test.mjs` (17 testes) — monta o app no jsdom e simula navegação, lançamentos, calendário, backup, modelos (criação/edição/uso/exclusão), projeção 30/90 dias e painel Drive.
 
 Individualmente: `npm run test:smoke` e `npm run test:ui`. O GitHub Actions roda `npm test` em Pull Requests (`.github/workflows/ci.yml`) e antes de cada deploy no Pages (`.github/workflows/pages.yml`).
 
@@ -111,7 +111,16 @@ Observações:
 
 Depois de configurar o Client ID OAuth do app, abra **Ajustes → Sincronizar no Google Drive** e toque em **Entrar no Google e sincronizar** nos aparelhos. Use a mesma conta Google em todos. Na primeira conexão, o Vida+ cria a pasta **Vida+** no Drive; cada aparelho mantém seu próprio arquivo JSON nessa pasta. Ao sincronizar, os arquivos são mesclados por registro, conflitos usam carimbos de edição, exclusões são propagadas e um backup local é salvo antes da aplicação.
 
-A sincronização é iniciada manualmente e precisa de internet. O botão **Sincronizar agora** mostra a data e hora da última sincronização concluída com sucesso neste aparelho; o horário é local e não indica sincronização ao vivo. O login usa o escopo `drive.file`, que limita o acesso aos arquivos criados pelo Vida+; o token de acesso fica apenas em memória e não é salvo no armazenamento do app. Os dados continuam também no aparelho. A API do Drive mantém histórico de revisões do arquivo. Atualize todos os aparelhos antes de usar novos formatos: clientes antigos não conhecem coleções introduzidas posteriormente. O schema atual é v4; a versão atualizada recusa snapshots de schema futuro e protege a gravação local quando não consegue confirmar backup de migração. A compatibilidade simulada v3/v4 não garante o comportamento de uma PWA antiga instalada. Desde a versão 1.6.3, contas e categorias padrão não editadas são tratadas como inicialização, não como alteração recente; os valores personalizados existentes prevalecem, e lançamentos locais são mesclados. Na primeira sincronização de um cliente legado ainda sem arquivo próprio, padrões idênticos aos iniciais de origem ambígua cedem aos dados remotos; alterações explícitas da versão nova são preservadas. Se um registro local usa uma conta/categoria padrão excluída no Drive, a sincronização é interrompida sem substituir dados, para revisão do vínculo. Atualize todos os aparelhos: clientes antigos ainda podem reproduzir a falha e backups já sobrescritos não são restaurados automaticamente.
+A sincronização manual continua disponível e precisa de internet. A opção automática a cada minuto é desativada por padrão e só executa com o app aberto, conexão e token válido em memória; após recarregar/expirar, autorize manualmente. Sem execução confiável em segundo plano. O botão **Sincronizar agora** mostra a data e hora da última sincronização concluída com sucesso neste aparelho; o horário é local e não indica sincronização ao vivo. O login usa o escopo `drive.file`, que limita o acesso aos arquivos criados pelo Vida+; o token de acesso fica apenas em memória e não é salvo no armazenamento do app. Os dados continuam também no aparelho. A API do Drive mantém histórico de revisões do arquivo. Atualize todos os aparelhos antes de usar novos formatos: clientes antigos não conhecem coleções introduzidas posteriormente. O schema atual é v4; a versão atualizada recusa snapshots de schema futuro e protege a gravação local quando não consegue confirmar backup de migração. A compatibilidade simulada v3/v4 não garante o comportamento de uma PWA antiga instalada. Desde a versão 1.6.3, contas e categorias padrão não editadas são tratadas como inicialização, não como alteração recente; os valores personalizados existentes prevalecem, e lançamentos locais são mesclados. Na primeira sincronização de um cliente legado ainda sem arquivo próprio, padrões idênticos aos iniciais de origem ambígua cedem aos dados remotos; alterações explícitas da versão nova são preservadas. Se um registro local usa uma conta/categoria padrão excluída no Drive, a sincronização é interrompida sem substituir dados, para revisão do vínculo. Atualize todos os aparelhos: clientes antigos ainda podem reproduzir a falha e backups já sobrescritos não são restaurados automaticamente.
+
+### Central de segurança (1.7.0)
+
+- Abra **Início → Sincronizar no Google Drive**, ou Ajustes → Sincronizar agora.
+- Diagnóstico de envio confirmado, autorização, alterações locais, versão/schema e data do arquivo observado de cada aparelho; versões antigas sem metadados aparecem como desconhecidas, nunca como status ao vivo.
+- Histórico local das últimas 30 operações e resumo das cinco operações anteriores compartilhado no snapshot privado de cada aparelho; contagens de recebidos/enviados, falhas e divergências. Uma diferença não comprova edição concorrente: a regra existente por carimbo é mantida.
+- Até três backups locais rotativos, além do backup automático anterior. Faça backup manual, exporte arquivos importantes ou compare registros atuais e do backup, selecione e confirme recuperação sem substituir os demais. Dependências e prévia obsoleta são validadas; se o armazenamento não confirmar o backup, a operação é interrompida.
+- Após falha no upload, a mesclagem local pode ter sido aplicada e o histórico indica envio não confirmado. Repetir sincronização preserva registros. Proteção de operações sobrepostas na mesma instância e Web Locks entre abas quando disponível; alterações de outra aba detectadas antes da aplicação bloqueiam a sincronização.
+- O token fica exclusivamente em memória e pode ser descartado nesta sessão. Nenhum teste simulado garante funcionamento físico/OAuth real; atualize todos os aparelhos, valide no iPhone e mantenha backups externos.
 
 ### Configuração única do Google
 

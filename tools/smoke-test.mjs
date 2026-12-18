@@ -720,6 +720,123 @@ check('padrão inicial não vence registro legado personalizado sem carimbo', ()
       syncMergeDatabases(original,fresh).accounts.find(a=>a.id==='acc-bank').name==='Legado'; })()`),'padrão venceu legado');
 });
 
+
+checkAsync('central registra dispositivos, versões, alterações e divergências confirmadas', async () => {
+  const drive=makeFakeDrive(), a=makeSyncContext(drive.fetch), b=makeSyncContext(drive.fetch);
+  a.run("db=defaultDB('A'); getAccount('acc-bank').name='Banco A'; db.transactions=[{id:'a',type:'income',amount:100,accountId:'acc-bank',categoryId:'cat-salary',date:todayISO()}]; saveDB();");
+  await a.run("driveSyncWithToken('fake-token')");
+  b.run("db=defaultDB('B'); saveDB();");
+  await b.run("driveSyncWithToken('fake-token')");
+  const first=JSON.parse(b.store['vidaplus.drive.security.v1']);
+  assert(first.history[0].status==='success' && first.history[0].received.added===1 && first.devices.length===2 && first.devices.every(d=>d.appVersion===b.run('APP_VERSION')),'histórico inicial/dispositivos');
+  b.run("getAccount('acc-bank').name='Banco B'; saveDB();"); await b.run("driveSyncWithToken('fake-token')");
+  await a.run("driveSyncWithToken('fake-token')");
+  const state=JSON.parse(a.store['vidaplus.drive.security.v1']);
+  assert(state.history[0].received.updated===1 && state.history[0].divergences.count>=1 && state.devices.some(d=>!d.own&&d.history.length),'diferenças ou histórico remoto ausentes');
+  assert(!JSON.stringify(state).includes('fake-token'),'token vazou para histórico');
+});
+
+checkAsync('erro no upload mantém dados locais e horário anterior; nova tentativa converge', async () => {
+  const drive=makeFakeDrive();let fail=false;
+  const a=makeSyncContext(drive.fetch), b=makeSyncContext(async(url,options)=>{
+    if(fail && String(url).includes('/upload/'))throw new Error('offline');
+    return drive.fetch(url,options);
+  });
+  a.run("db=defaultDB('A'); saveDB();"); b.run("db=defaultDB('B'); saveDB();");
+  await a.run("driveSyncWithToken('fake-token')"); await b.run("driveSyncWithToken('fake-token')");
+  const previous=b.store['vidaplus.drive.lastSyncAt'];
+  a.run("db.transactions=[{id:'network',type:'income',amount:100,accountId:'acc-bank',date:todayISO()}];saveDB();");
+  await a.run("driveSyncWithToken('fake-token')");
+  fail=true; let failed=false; try{await b.run("driveSyncWithToken('fake-token')");}catch(e){failed=true;}
+  const history=JSON.parse(b.store['vidaplus.drive.security.v1']).history;
+  assert(failed && history[0].status==='error' && history[0].localApplied && b.store['vidaplus.drive.lastSyncAt']===previous && b.run("db.transactions.some(t=>t.id==='network')"),'falso sucesso ou perda de dados');
+  fail=false;await b.run("driveSyncWithToken('fake-token')");
+  assert(JSON.parse(b.store['vidaplus.drive.security.v1']).history[0].status==='success','retry falhou');
+});
+
+checkAsync('falha ao guardar backup versionado aborta aplicação e upload', async()=>{
+  const drive=makeFakeDrive(),a=makeSyncContext(drive.fetch),b=makeSyncContext(drive.fetch);
+  a.run("db=defaultDB('A');db.transactions=[{id:'receive',type:'income',amount:99,accountId:'acc-bank',date:todayISO()}];saveDB();");
+  await a.run("driveSyncWithToken('fake-token')");
+  b.run("db=defaultDB('B');saveDB();globalThis.origSet=localStorage.setItem;localStorage.setItem=(k,v)=>{if(k===DRIVE_RECOVERY_KEY)throw new Error('quota');origSet(k,v)}");
+  const before=b.store['vidaplus.v2'];let rejected=false;try{await b.run("driveSyncWithToken('fake-token')");}catch(e){rejected=true;}
+  assert(rejected && b.store['vidaplus.v2']===before && drive.files.size===2 && !b.store['vidaplus.drive.lastSyncAt'],'aplicou sem proteção');
+});
+
+check('backup seletivo restaura só selecionados, preserva demais e marca edição', ()=>{
+  const c=makeSyncContext(async()=>{});
+  c.run(`db=defaultDB('A');getAccount('acc-bank').name='Nome antigo';db.transactions=[{id:'old',type:'income',amount:100,accountId:'acc-bank',date:todayISO()}];saveDB();
+    globalThis.saved=driveSaveRecovery(db,'Manual');getAccount('acc-bank').name='Nome atual';db.transactions.push({id:'new',type:'expense',amount:50,accountId:'acc-bank',date:todayISO()});saveDB();globalThis.expected=JSON.stringify(db);`);
+  assert(c.run("driveRecoveryCandidates(saved).some(x=>x.key==='accounts'&&x.id==='acc-bank')"),'prévia ausente');
+  assert(c.run("driveRestoreSelected(saved.id,[{key:'accounts',id:'acc-bank'}],expected,saved.raw)===1 && getAccount('acc-bank').name==='Nome antigo' && db.transactions.length===2 && getAccount('acc-bank')._sync.seed===false"),'recuperação perdeu registros');
+  assert(c.run("driveRecoveryEntries().some(e=>e.reason==='Antes da recuperação seletiva') && driveSecurityState().history[0].mode==='recovery'"),'backup/registro de recuperação ausente');
+  assert(c.run("(()=>{try{driveRestoreSelected(saved.id,[{key:'accounts',id:'acc-bank'}],expected,saved.raw);return false;}catch(e){return /mudaram/.test(e.message)}})()"),'prévia obsoleta aceita');
+});
+
+check('backup seletivo verifica dependências e mantém base em caso de falha', ()=>{
+  const c=makeSyncContext(async()=>{});
+  c.run(`db=defaultDB();db.accounts.push({id:'extra',name:'Extra',initial:0});db.transactions=[{id:'restore',type:'income',amount:100,accountId:'extra',date:todayISO()}];saveDB();globalThis.saved=driveSaveRecovery(db,'Manual');
+    db.transactions=[];db.accounts=db.accounts.filter(a=>a.id!=='extra');saveDB();globalThis.before=JSON.stringify(db);`);
+  assert(c.run("(()=>{try{driveRestoreSelected(saved.id,[{key:'transactions',id:'restore'}],before);return false}catch(e){return /depende/.test(e.message)&&JSON.stringify(db)===before}})()"),'vínculo inválido salvo');
+  assert(c.run("driveRestoreSelected(saved.id,[{key:'accounts',id:'extra'},{key:'transactions',id:'restore'}],before)===2 && db.transactions[0].accountId==='extra'"),'dependência não recuperada');
+});
+
+check('retenção de backups e histórico é limitada e deduplicada', ()=>{
+  const c=makeSyncContext(async()=>{});
+  c.run(`db=defaultDB();saveDB();driveSaveRecovery(db,'Manual');driveSaveRecovery(db,'Manual');globalThis.dedup=driveRecoveryList().length;
+    for(let i=0;i<5;i++){getAccount('acc-bank').name='Banco '+i;saveDB();driveSaveRecovery(db,'Manual');}
+    for(let i=0;i<35;i++)driveHistory({at:new Date().toISOString(),mode:'manual',status:'success'});`);
+  assert(c.run("dedup===1 && driveRecoveryList().length===3 && driveSecurityState().history.length===30"),'retencão incorreta');
+});
+
+checkAsync('automática é opt-in, token em memória, pausa offline/oculta/ocupada, expiração e retomada manual', async()=>{
+  const drive=makeFakeDrive(),c=makeSyncContext(drive.fetch);
+  c.run("db=defaultDB();saveDB();driveRememberToken({access_token:'secret-in-memory',expires_in:3600});");
+  assert(await c.run("driveAutoTick()")===false,'automática ligada por padrão');
+  c.run("driveSetAutoEnabled(true);globalThis.navigator={onLine:false};");
+  assert(await c.run("driveAutoTick()")===false,'sincronizou offline');
+  c.run("navigator.onLine=true;globalThis.document={hidden:true,getElementById:()=>null};");
+  assert(await c.run("driveAutoTick()")===false,'sincronizou oculta');
+  c.run("delete globalThis.document;driveSyncBusy=true;");
+  assert(await c.run("driveAutoTick()")===false,'sobrepôs operação');
+  c.run("driveSyncBusy=false;driveAccess.expiresAt=Date.now()-1;");
+  assert(await c.run("driveAutoTick()")===false,'usou autorização expirada');
+  c.run("driveRememberToken({access_token:'secret-in-memory',expires_in:3600});");
+  assert(await c.run("driveAutoTick()")===true,'não sincronizou habilitada/online');
+  assert(!JSON.stringify(c.store).includes('secret-in-memory')&&JSON.parse(c.store['vidaplus.drive.security.v1']).history[0].mode==='automatic','token persistido ou modo incorreto');
+  c.run("driveForgetAuthorization();");
+  assert(await c.run("driveAutoTick()")===false,'não encerrou autorização');
+});
+
+checkAsync('Drive 401 pausa automática e não avança último envio',async()=>{
+  const c=makeSyncContext(async()=>({ok:false,status:401,json:async()=>({error:{message:'expired'}})}));
+  c.run("db=defaultDB();saveDB();driveSetAutoEnabled(true);driveRememberToken({access_token:'expired',expires_in:3600});");
+  assert(await c.run("driveAutoTick()")===false && !c.run('driveTokenValid()') && !c.store['vidaplus.drive.lastSyncAt'],'falso sucesso após 401');
+  assert(JSON.parse(c.store['vidaplus.drive.security.v1']).history[0].status==='error','erro ausente do histórico');
+});
+
+checkAsync('sincronização sobreposta e alteração em outra aba são bloqueadas',async()=>{
+  const drive=makeFakeDrive();let unblock;const gate=new Promise(r=>unblock=r);
+  const c=makeSyncContext(async(...args)=>{await gate;return drive.fetch(...args);});
+  c.run("db=defaultDB();saveDB();");
+  const first=c.run("driveSyncWithToken('fake-token')");
+  let blocked=false;try{await c.run("driveSyncWithToken('fake-token')");}catch(e){blocked=/andamento/.test(e.message);}
+  unblock();await first;assert(blocked,'permitiu operações sobrepostas');
+  c.run("globalThis.other=JSON.parse(localStorage.getItem(STORAGE_KEY)); other.accounts[0].name='Outra aba';localStorage.setItem(STORAGE_KEY,JSON.stringify(other));");
+  blocked=false;try{await c.run("driveSyncWithToken('fake-token')");}catch(e){blocked=/outra aba/.test(e.message);}
+  assert(blocked && JSON.parse(c.store['vidaplus.v2']).accounts[0].name==='Outra aba','sobrescreveu outra aba');
+});
+
+checkAsync('lista de arquivos paginada não ignora snapshots',async()=>{
+  const c=makeSyncContext(async(input)=>{
+    const url=new URL(input),page=url.searchParams.get('pageToken');
+    const data=page?{files:[{id:'last'}]}:{files:[{id:'first'}],nextPageToken:'next'};
+    return {ok:true,status:200,headers:{get:()=> 'application/json'},json:async()=>data};
+  });
+  const files=await c.run("driveListFiles('query','fake-token')");
+  assert(files.length===2 && files[1].id==='last','ignorou segunda página');
+});
+
 await Promise.all(pending);
 let fail = 0;
 for (const r of results) {
