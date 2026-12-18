@@ -34,12 +34,26 @@ function materializeRules() {
 
 /* ---------- render ---------- */
 
+// Detecta candidatos legados; não prova duplicidade nem reclassifica dados.
+function possibleLegacyCardPayments() {
+  const cards = db.accounts.filter(a=>a.type==='credit');
+  return db.transactions.filter(t=>{
+    if (t.type !== 'expense' || getAccount(t.accountId)?.type === 'credit') return false;
+    const note = normalizeText(t.note);
+    return /\bfaturas?\b/.test(note) && (/\b(cartao|cartoes|credito)\b/.test(note) || assistantAccountMatches(note,cards).length > 0);
+  }).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+}
+
 function renderFinance() {
   const el = document.getElementById('view-finance');
   if (!el) return;
   const integrity = financeIntegrityReport();
   const hasIssues = Object.values(integrity).some((count) => count > 0);
   const warning = hasIssues ? '<div class="card finance-integrity" role="status"><strong>Há lançamentos que precisam de revisão.</strong><p>Verifique valores, datas, contas e categorias. Nenhum histórico foi alterado automaticamente. Saldos e projeções podem estar incompletos.</p></div>' : '';
+  const legacy = possibleLegacyCardPayments();
+  const legacyWarning = legacy.length ? `<div class="card finance-integrity" role="status"><strong>${legacy.length} possível(is) pagamento(s) de cartão registrado(s) como despesa</strong><p>Confira os candidatos abaixo antes de corrigir. O texto não comprova duplicidade e nenhum registro foi modificado.</p>
+    ${legacy.slice(0,5).map(t=>`<button class="list-row-btn" type="button" data-tx-id="${esc(t.id)}"><span class="list-row-main"><span class="list-row-title">${esc(t.note || 'Pagamento')}</span><span class="list-row-sub">${esc(humanDate(t.date))} · ${esc(fmtMoney(t.amount))}</span></span>${icon('chevron-right')}</button>`).join('')}
+    ${legacy.length>5 ? '<p>Há outros candidatos no histórico de transações.</p>' : ''}</div>` : '';
   const tabs = [['resumo', 'Resumo'], ['transacoes', 'Transações'], ['orcamentos', 'Orçamentos'], ['metas', 'Metas'], ['fechamentos', 'Fechamentos'], ['projecao', 'Projeção']];
   el.innerHTML = `
     <div class="page-head">
@@ -50,6 +64,7 @@ function renderFinance() {
       <button class="icon-btn" type="button" data-fin-act="settings" aria-label="Ajustes">${icon('settings')}</button>
     </div>
     ${warning}
+    ${legacyWarning}
     <div class="seg" id="fin-seg" role="tablist" aria-label="Seções financeiras">
       ${tabs.map(([k, l]) => `<button class="seg-btn ${state.finTab === k ? 'active' : ''}" id="fin-tab-${k}" role="tab" aria-selected="${state.finTab === k}" aria-controls="fin-body" tabindex="${state.finTab === k ? '0' : '-1'}" type="button" data-fintab="${k}">${l}</button>`).join('')}
     </div>
@@ -857,6 +872,15 @@ function suggestTransaction(note, type) {
 }
 
 // Se a gravação falhar, restaurar também os carimbos e tombstones em memória.
+// Todos os valores em centavos; a soma das parcelas deve ser exata.
+function splitInstallmentAmounts(amount, count, totalMode = false) {
+  if (!Number.isSafeInteger(amount) || amount <= 0 || !Number.isInteger(count) || count < 1 || count > 24) return null;
+  if (!totalMode) return Number.isSafeInteger(amount * count) ? Array(count).fill(amount) : null;
+  if (amount < count) return null;
+  const base = Math.floor(amount / count), remainder = amount % count;
+  return Array.from({ length: count }, (_, i) => base + (i < remainder ? 1 : 0));
+}
+
 function saveFinanceChange(before) {
   if (saveDB()) return true;
   db = JSON.parse(before);
@@ -885,7 +909,7 @@ function openTransactionSheet(opts = {}) {
   const sheet = openSheet(`
     ${sheetHead(existing ? (instInfo ? `Editar parcela ${instInfo.index}/${instInfo.total}` : 'Editar lançamento') : template ? 'Usar modelo de lançamento' : 'Novo lançamento')}
     ${template ? '<p class="hint">Confira e ajuste os dados antes de salvar. O modelo continuará disponível.</p>' : ''}
-    ${instInfo ? `<p class="hint" id="tx-inst-hint" style="margin:-4px 2px 10px">Alterações e exclusão valem para todas as ${instInfo.total} parcelas da compra.</p>` : ''}
+    ${instInfo ? `<p class="hint" id="tx-inst-hint" style="margin:-4px 2px 10px">Alterações e exclusão valem para todas as ${instInfo.total} parcelas da compra. Mantenha o valor para preservar a divisão original; alterar o valor aplica o novo valor a todas.</p>` : ''}
     <div class="type-seg" id="tx-type">
       <button class="type-btn ${form.type === 'expense' ? 'active' : ''}" type="button" data-type="expense">Despesa</button>
       <button class="type-btn ${form.type === 'income' ? 'active' : ''}" type="button" data-type="income">Receita</button>
@@ -917,6 +941,11 @@ function openTransactionSheet(opts = {}) {
       <div class="select-wrap"><select class="input" id="tx-inst">
         ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 18, 24].map((n) => `<option value="${n}">${n === 1 ? 'À vista' : n + 'x'}</option>`).join('')}
       </select></div>
+      <div id="tx-inst-mode-row" hidden>
+        <label class="field-label" for="tx-inst-mode">O valor informado é</label>
+        <select class="input" id="tx-inst-mode"><option value="unit">Valor de cada parcela</option><option value="total">Total da compra</option></select>
+        <p class="hint" id="tx-inst-preview" aria-live="polite"></p>
+      </div>
     </div>
     <div class="form-row">
       <label class="field-label" for="tx-note">Descrição</label>
@@ -951,6 +980,17 @@ function openTransactionSheet(opts = {}) {
           suggestionBox.hidden = true;
         });
       }
+      const updateInstallmentPreview = () => {
+        const count = Number(sh.querySelector('#tx-inst').value), mode = sh.querySelector('#tx-inst-mode').value;
+        const visible = !existing && form.type !== 'transfer' && count > 1;
+        sh.querySelector('#tx-inst-mode-row').hidden = !visible;
+        if (!visible) return;
+        const amounts = splitInstallmentAmounts(parseMoneyField(sh.querySelector('#tx-amount').value),count,mode==='total');
+        sh.querySelector('#tx-inst-preview').textContent = amounts ? 'Total: ' + fmtMoney(amounts.reduce((sum,a)=>sum+a,0)) + ' · Parcelas: ' + amounts.map(fmtMoney).join(' / ') : 'Informe um valor válido.';
+      };
+      sh.querySelector('#tx-inst').addEventListener('change', updateInstallmentPreview);
+      sh.querySelector('#tx-inst-mode').addEventListener('change', updateInstallmentPreview);
+      sh.querySelector('#tx-amount').addEventListener('input', updateInstallmentPreview);
       const setType = (type) => {
         form.type = type;
         $$('#tx-type .type-btn', sh).forEach((b) => b.classList.toggle('active', b.dataset.type === type));
@@ -975,6 +1015,7 @@ function openTransactionSheet(opts = {}) {
           $$('.cat-opt', grid).forEach((o) => o.classList.toggle('active', o.dataset.catId === form.categoryId));
         }
         updateSuggestion();
+        updateInstallmentPreview();
       };
       setType(form.type);
       sh.querySelector('#tx-type').addEventListener('click', (e) => {
@@ -989,6 +1030,7 @@ function openTransactionSheet(opts = {}) {
         $$('.cat-opt', grid).forEach((o) => o.classList.toggle('active', o === b));
       });
       sh.querySelector('#tx-save').addEventListener('click', () => {
+        if (sh.querySelector('#tx-save').disabled) return;
         const amount = parseMoneyField(sh.querySelector('#tx-amount').value);
         if (amount === null || amount <= 0) { toast('Informe um valor maior que zero'); sh.querySelector('#tx-amount').focus(); return; }
         const dateVal = sh.querySelector('#tx-date').value;
@@ -1002,6 +1044,11 @@ function openTransactionSheet(opts = {}) {
           const toAccountId = sh.querySelector('#tx-toacc').value;
           if (!toAccountId || !getAccount(toAccountId)) { toast('Escolha a conta de destino'); return; }
           if (toAccountId === accountId) { toast('Escolha contas diferentes'); return; }
+          if (!existing && getAccount(accountId).type !== 'credit' && getAccount(toAccountId).type === 'credit' && date <= todayISO()) {
+            closeSheet(true);
+            openAssistantFinanceReview({ id:uid(), kind:'payment', date, accountId,toAccountId,amount,note:note || 'Pagamento de cartão',parts:1 },false);
+            return;
+          }
           data = { type: 'transfer', amount, categoryId: null, accountId, toAccountId, date, note: note || 'Transferência' };
         } else {
           if (!form.categoryId || !getCategory(form.categoryId)) {
@@ -1012,7 +1059,7 @@ function openTransactionSheet(opts = {}) {
         }
         const before = JSON.stringify(db);
         const persist = () => {
-          if (saveFinanceChange(before)) return true;
+          if (saveFinanceChange(before)) { sh.querySelector('#tx-save').disabled = true; return true; }
           if (opts.id) existing = db.transactions.find((t) => t.id === opts.id);
           return false;
         };
@@ -1022,10 +1069,11 @@ function openTransactionSheet(opts = {}) {
           if (group && group.length > 1) {
             const idx = instInfo.index || 1;
             const baseDay = Number(date.slice(8, 10));
+            const changeAmount = Number(existing.amount) !== data.amount;
             for (const tx of group) {
               const i = tx.installment ? tx.installment.index : 1;
               tx.type = data.type;
-              tx.amount = data.amount;
+              if (changeAmount) tx.amount = data.amount;
               tx.categoryId = data.categoryId;
               tx.accountId = data.accountId;
               tx.toAccountId = null;
@@ -1052,13 +1100,15 @@ function openTransactionSheet(opts = {}) {
         } else {
           const nEl = sh.querySelector('#tx-inst');
           const parts = (form.type !== 'transfer' && nEl) ? Math.min(24, Math.max(1, parseInt(nEl.value, 10) || 1)) : 1;
+          const amounts = splitInstallmentAmounts(amount,parts,parts>1 && sh.querySelector('#tx-inst-mode').value === 'total');
+          if (!amounts) { toast('Informe um valor que permita dividir as parcelas.'); return; }
           const created = [];
           if (parts > 1) {
             const group = uid();
             const baseDay = Number(date.slice(8, 10));
             for (let i = 0; i < parts; i++) {
               const d = i === 0 ? date : clampDay(monthAdd(monthKey(date), i), baseDay);
-              const tx = { id: uid(), ...data, date: d, note, installment: { group, index: i + 1, total: parts }, createdAt: Date.now() };
+              const tx = { id: uid(), ...data, amount: amounts[i], date: d, note, installment: { group, index: i + 1, total: parts }, createdAt: Date.now() };
               db.transactions.push(tx);
               created.push(tx.id);
             }
@@ -1070,7 +1120,7 @@ function openTransactionSheet(opts = {}) {
           if (!persist()) return;
           closeSheet();
           refresh();
-          toast(parts > 1 ? `Compra salva em ${parts}x de ${fmtMoney(amount)}` : 'Lançamento salvo', {
+          toast(parts > 1 ? `Compra salva em ${parts}x${amounts.every(a=>a===amounts[0]) ? ' de ' + fmtMoney(amounts[0]) : ''}, total ${fmtMoney(amounts.reduce((sum,a)=>sum+a,0))}` : 'Lançamento salvo', {
             action: {
               label: 'Desfazer',
               fn() {
@@ -1092,7 +1142,7 @@ function openTransactionSheet(opts = {}) {
           confirmSheet({
             title: total > 1 ? 'Excluir compra parcelada' : 'Excluir lançamento',
             message: total > 1
-              ? `Excluir as ${total} parcelas de "${label}" (${fmtMoney(existing.amount)} cada, total ${fmtMoney(existing.amount * total)})?`
+              ? `Excluir as ${total} parcelas de "${label}" (total ${fmtMoney(group.reduce((sum,t)=>sum+Number(t.amount),0))})?`
               : `Excluir "${label}" de ${fmtMoney(existing.amount)}?`,
             confirmLabel: total > 1 ? `Excluir ${total} parcelas` : 'Excluir',
             danger: true,
@@ -1221,10 +1271,12 @@ function openAccountsSheet() {
         ${icon('chevron-right', 'chev')}
       </button>`).join('')}
     </div>
+    ${db.accounts.some(a=>a.type==='credit') ? '<button class="btn primary block" type="button" data-card-payment>Registrar pagamento de cartão</button>' : ''}
     <button class="btn ghost block" type="button" data-acc-edit="__new">${icon('plus')}Nova conta</button>
     <p class="hint">O saldo de cada conta inclui todos os lançamentos, inclusive futuros. Transferências saem da origem e entram no destino.</p>`, {
     onMount(sh) {
       sh.addEventListener('click', (e) => {
+        if (e.target.closest('[data-card-payment]')) { closeSheet(true); openCardPaymentSheet(); return; }
         const b = e.target.closest('[data-acc-edit]');
         if (!b) return;
         const id = b.getAttribute('data-acc-edit');

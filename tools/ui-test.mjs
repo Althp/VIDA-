@@ -533,6 +533,70 @@ await check('Ciclo 4: edição de conta e orçamento rejeita valores inválidos;
   run("switchTab('home')");assert($('.tab[data-tab="home"]').getAttribute('aria-current')==='page' && !$('.tab[data-tab="finance"]').hasAttribute('aria-current'),'estado de navegação incorreto');
 });
 
+await check('P11.1: confirmação visual, cancelamento e compra total no cartão correto', async()=>{
+  run("closeSheet(true);db=defaultDB();db.accounts.push({id:'visa',name:'Visa Teste',type:'credit',initial:0});saveDB();switchTab('assistant');sendChat('comprei tenis por 100 reais em 3x no cartão Visa Teste')");
+  assert($('#afr-origin').value==='visa' && $('#afr-mode').value==='total' && $('#afr-parts').value==='3','preenchimento');
+  assert(/100,00/.test($('#afr-preview').textContent) && run('db.transactions.length===0'),'prévia alterou dados');
+  $('.sheet [data-close]').click();run('closeSheet(true)');
+  assert(run('db.transactions.length===0'),'cancelou mas gravou');
+  run("sendChat('comprei tenis por 100 reais em 3x no cartão Visa Teste')");
+  $('#afr-confirm').click();
+  assert(run("db.transactions.length===3 && db.transactions.every(t=>t.accountId==='visa') && db.transactions.reduce((s,t)=>s+t.amount,0)===10000"),'compra não registrada corretamente');
+});
+await check('P11.1: baixa pelo Assessor requer origem, permite duas iguais com confirmação e desfazer', async()=>{
+  run("closeSheet(true);db=defaultDB();db.accounts[0].initial=100000;db.accounts.push({id:'visa',name:'Visa Teste',type:'credit',initial:-50000});saveDB();switchTab('assistant');sendChat('paguei R$ 100 da fatura do cartão Visa Teste')");
+  assert($('#afr-confirm').disabled && $('#afr-dest').value==='visa','origem não exigida');
+  const origin=$('#afr-origin');origin.value='acc-bank';origin.dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert(!$('#afr-confirm').disabled && /Sem nova despesa/.test($('#afr-preview').textContent),'prévia pagamento');
+  const btn=$('#afr-confirm');btn.click();btn.click();
+  assert(run("db.transactions.length===1 && db.transactions[0].type==='transfer' && accountBalance(getAccount('visa'))===-40000"),'duplo toque');
+  run("sendChat('paguei R$ 100 da fatura do cartão Visa Teste com Conta principal')");
+  assert($('#afr-confirm').disabled && !$('#afr-similar-row').hidden,'baixa semelhante não exigiu confirmação');
+  const box=$('#afr-similar');box.checked=true;box.dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert(!$('#afr-confirm').disabled,'segunda baixa legítima bloqueada');
+  $('#afr-confirm').click();
+  assert(run("db.transactions.length===2 && accountBalance(getAccount('visa'))===-30000"),'segunda baixa');
+  const buttons=$$('#view-assistant .msg-undo');buttons[buttons.length-1].click();
+  assert(run("db.transactions.length===1 && accountBalance(getAccount('visa'))===-40000"),'desfazer pagamento');
+});
+await check('P11.1: falha de armazenamento em pagamento permite tentar de novo sem confirmar falso',async()=>{
+  run("closeSheet(true);db=defaultDB();db.accounts.push({id:'visa',name:'Visa Teste',type:'credit',initial:-50000});saveDB();switchTab('assistant');sendChat('paguei R$ 50 da fatura do cartão Visa Teste com Conta principal')");
+  const before=run('JSON.stringify(db)'), proto=window.Storage.prototype, original=proto.setItem;
+  try {
+    proto.setItem=function(k,v){if(k==='vidaplus.v2')throw new Error('falha simulada');return original.call(this,k,v);};
+    $('#afr-confirm').click();
+    assert(run('JSON.stringify(db)')===before && /Não foi possível gravar/.test($('#afr-preview').textContent) && !$('#afr-confirm').disabled,'falha não reverteu ou bloqueou retry');
+  }finally{proto.setItem=original;}
+  $('#afr-confirm').click();
+  assert(run("db.transactions.length===1 && db.transactions[0].type==='transfer'"),'retry não gravou');
+});
+await check('P11.1: ação manual Pagar cartão e parcelamento total pelo formulário',async()=>{
+  run("closeSheet(true);db=defaultDB();db.accounts.push({id:'visa',name:'Visa Teste',type:'credit',initial:-100000});saveDB();openAddSheet()");
+  $('[data-add="card-payment"]').click();
+  const origin=$('#afr-origin'),dest=$('#afr-dest'),amount=$('#afr-amount');
+  origin.value='acc-bank';dest.value='visa';amount.value='50,00';amount.dispatchEvent(new window.Event('input',{bubbles:true}));
+  $('#afr-confirm').click();
+  assert(run("db.transactions.length===1 && db.transactions[0].type==='transfer'"),'pagamento manual');
+  run("closeSheet(true);openTransactionSheet({type:'expense'})");
+  $('#tx-acc').value='visa';$('#tx-amount').value='100,00';$('#tx-inst').value='3';$('#tx-inst').dispatchEvent(new window.Event('change',{bubbles:true}));
+  $('#tx-inst-mode').value='total';$('#tx-inst-mode').dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert(/100,00/.test($('#tx-inst-preview').textContent),'prévia total');
+  $('#tx-save').click();
+  assert(run("db.transactions.filter(t=>t.type==='expense').map(t=>t.amount).join(',')==='3334,3333,3333'"),'parcelamento total manual');
+  run("closeSheet(true);openTransactionSheet({id:db.transactions.find(t=>t.type==='expense').id})");
+  $('#tx-note').value='Atualizado';$('#tx-save').click();
+  assert(run("db.transactions.filter(t=>t.type==='expense').map(t=>t.amount).join(',')==='3334,3333,3333'"),'edição de descrição perdeu distribuição de centavos');
+});
+
+await check('P11.1: nova transferência manual para crédito também abre revisão; aviso legado abre registro',async()=>{
+  run("closeSheet(true);db=defaultDB();db.accounts.push({id:'visa',name:'Visa Teste',type:'credit',initial:-10000});db.transactions.push({id:'oldbill',type:'expense',accountId:'acc-bank',categoryId:'cat-bills',amount:1200,date:todayISO(),note:'Fatura do cartão Visa Teste'});saveDB();switchTab('finance');state.finTab='resumo';renderFinance()");
+  assert($('.finance-integrity [data-tx-id="oldbill"]'),'candidato antigo não visível');
+  $('.finance-integrity [data-tx-id="oldbill"]').click();assert($('#tx-del'),'não abriu edição existente');
+  run("closeSheet(true);openTransactionSheet({type:'transfer'})");$('#tx-acc').value='acc-bank';$('#tx-toacc').value='visa';$('#tx-amount').value='100,00';$('#tx-note').value='Baixa manual';$('#tx-save').click();
+  assert($('#afr-confirm') && run('db.transactions.length===1'),'transferência de cartão foi gravada sem revisão');
+  $('#afr-confirm').click();
+  assert(run("db.transactions.length===2 && db.transactions[1].type==='transfer' && db.transactions[1].note==='Baixa manual'"),'nota ou baixa incorreta');
+});
 let fail = 0;
 for (const r of results) {
   if (!r.ok) fail++;

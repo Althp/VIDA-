@@ -76,8 +76,8 @@ npm test
 
 Executa duas suítes:
 
-- `tools/smoke-test.mjs` (75 testes) — carrega os módulos em `vm` e valida lançamentos, CSV, backups, versão, mesclagem Drive simulada entre aparelhos, conflitos, exclusões, modelos, projeções, migração v3 → v4 e bloqueio de snapshots de schema futuro e regressões de primeira sincronização.
-- `tools/ui-test.mjs` (23 testes) — monta o app no jsdom e simula navegação, lançamentos, calendário, backup, modelos (criação/edição/uso/exclusão), projeção 30/90 dias e painel Drive.
+- `tools/smoke-test.mjs` (85 testes) — carrega os módulos em `vm` e valida lançamentos, CSV, backups, versão, mesclagem Drive simulada entre aparelhos, conflitos, exclusões, modelos, projeções, migração v3 → v4 e bloqueio de snapshots de schema futuro e regressões de primeira sincronização.
+- `tools/ui-test.mjs` (28 testes) — monta o app no jsdom e simula navegação, lançamentos, calendário, backup, modelos (criação/edição/uso/exclusão), projeção 30/90 dias e painel Drive.
 
 Individualmente: `npm run test:smoke` e `npm run test:ui`. O GitHub Actions roda `npm test` em Pull Requests (`.github/workflows/ci.yml`) e antes de cada deploy no Pages (`.github/workflows/pages.yml`).
 
@@ -173,7 +173,7 @@ Observações:
 - 88 testes aprovados localmente (69 de núcleo e 19 de interface); sem alteração do schema v4.
 
 
-### Auditoria geral e refinamento (1.8.1 — proposta)
+### Auditoria geral e refinamento (1.8.1)
 
 - Campos monetários distinguem valor inválido de zero; fechamento diário valida todas as contas antes de alterar qualquer saldo.
 - Criação, edição, exclusão/desfazer de lançamentos e fechamento diário restauram a base em memória se a gravação local falhar; criação/edição e fechamento preservam o formulário para nova tentativa.
@@ -181,3 +181,13 @@ Observações:
 - Saldos em lote com uma passagem pelo histórico; comparação de meses encerrados completos, limites de orçamento em centavos e ordenação por data/criação. Saldo total continua incluindo lançamentos futuros.
 - Layout estreito, valores longos, foco e navegação acessível refinados. Renderização de navegador real e testes físicos Safari/PWA pendentes.
 - 98 testes locais aprovados (75 núcleo e 23 interface). Schema v4 e sincronização Drive não alterados. P6 CSV/OFX permanece adiada.
+
+
+### Correções de cartão (1.8.2 — proposta)
+
+- No Assessor, compras com cartão/conta nomeados, pagamentos de cartão e parcelamentos ambíguos passam por revisão explícita. Confirme conta, categoria, data, valor e total ou valor por parcela. Para pagar, diga “paguei R$ 300 da fatura do cartão Nubank” e escolha a conta pagadora.
+- Em Adicionar → Pagar cartão, ou Finanças → Contas, registre pagamentos já realizados, inclusive parciais/antecipados. Transferências de banco para cartão até hoje também abrem revisão; cada baixa reduz caixa e dívida, sem nova despesa. Não efetua pagamento bancário. Duas baixas semelhantes podem ser registradas com confirmação adicional.
+- Parcelas em centavos exatos: informe total ou valor unitário. As datas ainda são estimativas mensais, não vinculadas ao fechamento real. Compra e pagamento não são contabilizados duas vezes.
+- Candidatos antigos a pagamento de fatura registrado como despesa aparecem para revisão, sem alteração automática do histórico; não demonstram duplicidade por si só.
+- A 1.8.2 não implementa ciclos, limite, status de fatura, vínculo de pagamentos por vencimento, conciliação real ou liberação de limite. A projeção não passou a prever vencimentos. Schema v4 e sync.js inalterados; testes físicos e concorrência entre dispositivos distintos pendentes.
+- 113/113 testes locais (85 núcleo, 28 interface), incluindo pagamento de R$ 300 + R$ 200 + R$ 500, confirmação, parcelas, repetição, falha de armazenamento e mesclagem de cópia com ID igual.

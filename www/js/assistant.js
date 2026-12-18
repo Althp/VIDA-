@@ -167,12 +167,14 @@ function sendChat(text) {
   saveDB();
   renderAssistant();
   if (reply.action) refresh();
+  if (reply.financeDraft) openAssistantFinanceReview(reply.financeDraft);
 }
 
 function undoAssistantAction(msgId) {
   const msg = db.chat.find((m) => m.id === msgId);
   if (!msg || !msg.action || msg.action.undone) return;
   const a = msg.action;
+  const before = JSON.stringify(db);
   if (a.entity === 'transaction') {
     db.transactions = db.transactions.filter((t) => t.id !== a.entityId);
   } else if (a.entity === 'transaction-group') {
@@ -198,7 +200,7 @@ function undoAssistantAction(msgId) {
     if (a.txIds && a.txIds.length) db.transactions = db.transactions.filter((t) => !a.txIds.includes(t.id));
   }
   a.undone = true;
-  saveDB();
+  if (!saveFinanceChange(before)) return;
   renderAssistant();
   refresh();
   toast('Ação desfeita');
@@ -522,7 +524,8 @@ function helpText() {
   return [
     '**O que eu sei fazer:**',
     '- Registrar despesas e receitas: "gastei 45,90 no mercado", "recebi 3.000 de salário".',
-    '- Compra parcelada: "comprei o tênis em 3x de 100".',
+    '- Compra parcelada: "comprei o tênis por 100 em 3x no cartão" (confirme o total).',
+    '- Pagamento parcial ou antecipado: "paguei R$ 300 da fatura do cartão Nubank"; escolha a conta pagadora e confirme.',
     '- Apagar o último lançamento: "apaga o último gasto".',
     '- Agendar eventos: "reunião amanhã às 15h", "consulta dia 20 às 10h".',
     '- Criar tarefas: "lembrar de pagar aluguel dia 5".',
@@ -759,6 +762,181 @@ function createGoalFromText(raw, q, amount) {
   };
 }
 
+// Revisão explícita de operações sensíveis. Rascunhos são apenas locais em memória.
+const assistantFinanceCompleted = new Set();
+
+function assistantAccountMatches(q, accounts) {
+  const names = accounts.filter((a) => normalizeText(a.name).length >= 2 && hasWord(q, normalizeText(a.name)));
+  // Nomes mais específicos prevalecem somente se o nome menor estiver contido no maior.
+  return names.filter((a) => !names.some((b) => a.id !== b.id && normalizeText(b.name).length > normalizeText(a.name).length && hasWord(normalizeText(b.name), normalizeText(a.name))));
+}
+function assistantReviewAmount(q, accounts) {
+  let text = q;
+  for (const a of accounts) {
+    const name = normalizeText(a.name);
+    if (name) text = text.replace(new RegExp('(?:^|[^a-z0-9])' + escapeRe(name) + '(?=$|[^a-z0-9])', 'g'), ' ');
+  }
+  text = text.replace(/\b\d{1,2}\s*(?:x|vezes|parcelas?)\b/g, ' ')
+    .replace(/\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b|\bdia\s+\d{1,2}\b/gi, ' ');
+  const tokens = [...text.matchAll(/(?:^|[^a-z0-9.,-])(?:r\$\s*)?(-?\d[\d.,]*)(?=$|[^a-z0-9.,])/gi)]
+    .map((m) => parseMoneyField(m[1]));
+  return tokens.length === 1 && tokens[0] !== null && tokens[0] > 0 ? tokens[0] : null;
+}
+function assistantFinanceDraft(raw, q) {
+  const matches = assistantAccountMatches(q, db.accounts);
+  const credit = db.accounts.filter((a) => a.type === 'credit');
+  const cardMatches = assistantAccountMatches(q, credit);
+  const bankMatches = assistantAccountMatches(q, db.accounts.filter((a) => a.type !== 'credit'));
+  const paymentVerb = /\b(paguei|pago|pagar|pague|pagamento|pagamentos|adiantei|antecipei|quitei|quite|quite(i)?|amortizei|baixa|baixei)\b/.test(q);
+  const bill = /\b(faturas?|cartao|cartoes)\b/.test(q) || cardMatches.length > 0;
+  const reminder = /^(?:me\s+)?(?:lembrar|lembre|lembra|lembrete|preciso|tenho que|devo|nao esquecer)\b/.test(q);
+  const cardMention = /\b(cartao|cartoes|credito)\b/.test(q) || cardMatches.length > 0;
+  const moneyIntent = /\b(gastei|comprei|paguei|recebi|ganhei|entrou|caiu|vendi|torrei|saiu|registrar|registre|anote|despesa|receita|pagamento|antecipei|adiantei)\b/.test(q);
+  const installment = q.match(/\b(\d{1,2})\s*(?:x|vezes|parcelas?)\b/);
+  const explicitUnit = /\b\d{1,2}\s*(?:x|vezes|parcelas?)\s+de\s+(?:r\$\s*)?\d/.test(q);
+  const ambiguousInstallment = (!!installment && (!explicitUnit || assistantReviewAmount(q,matches) === null || Number(installment[1]) > 24)) || /\bparcelad[oa]\b/.test(q);
+  if (reminder) return null;
+  const paymentExplicit = /\bfaturas?\b/.test(q) || /\b(paguei|pagar|pague|pagamento|quitei|quite|adiantei|antecipei|baixei)\s+(?:o\s+|do\s+|de\s+)?(?:cartao|cartoes)\b/.test(q) ||
+    /\b(?:do|para o|para|ao)\s+cartao\b/.test(q) || /\b(parcialmente|antecipei|adiantei|quitei|amortizei)\b/.test(q);
+  const isPayment = paymentVerb && bill && paymentExplicit;
+  const ambiguous = paymentVerb && cardMention && !isPayment && !/\b(no|com o|pelo|na)\s+cartao\b/.test(q);
+  // Frases como "paguei no cartão" são compras, mas "paguei Visa 100" é ambígua.
+  if (ambiguous) return { ambiguousPayment: true };
+  if (!isPayment && !moneyIntent && !((cardMention || matches.length) && /\d/.test(q))) return null;
+  if (!isPayment && !cardMention && !matches.length && !ambiguousInstallment && db.accounts[0]?.type !== 'credit') return null;
+  const type = /\b(recebi|ganhei|entrou|caiu|vendi|receita)\b/.test(q) && !/\b(gastei|comprei|paguei)\b/.test(q) ? 'income' : 'expense';
+  const dt = parseDateTime(raw, { past: true });
+  const category = getCategory(guessCategory(raw, type)) || fallbackCategory(type);
+  return {
+    id: uid(), kind: isPayment ? 'payment' : 'purchase', type,
+    cardOnly: cardMention, accountId: isPayment ? (bankMatches.length === 1 ? bankMatches[0].id : '') :
+      cardMention ? (cardMatches.length === 1 ? cardMatches[0].id : '') : (matches.length === 1 ? matches[0].id : ''),
+    toAccountId: isPayment && cardMatches.length === 1 ? cardMatches[0].id : '',
+    date: dt.hasDate ? dt.date : todayISO(), categoryId: category?.id || '',
+    amount: assistantReviewAmount(q, [...matches, ...cardMatches, ...bankMatches]),
+    parts: !isPayment && type === 'expense' ? (installment ? Number(installment[1]) : ambiguousInstallment ? 0 : 1) : 1,
+    amountMode: explicitUnit ? 'unit' : /\b(total|por)\b/.test(q) ? 'total' : '',
+    note: isPayment ? 'Pagamento de cartão' : (cleanTitle(raw, type) || category?.name || '').slice(0, 60),
+  };
+}
+function assistantFinanceRows(draft) {
+  if (!draft || typeof draft.id !== 'string' || !draft.id || !['payment', 'purchase'].includes(draft.kind)) return { error: 'Operação inválida.' };
+  const origin = getAccount(draft.accountId);
+  const dest = getAccount(draft.toAccountId);
+  if (!origin) return { error: 'Escolha a conta de origem.' };
+  if (!isValidDateISO(draft.date)) return { error: 'Informe uma data válida.' };
+  if (!Number.isSafeInteger(draft.amount) || draft.amount <= 0) return { error: 'Informe um valor válido maior que zero.' };
+  if (draft.kind === 'payment') {
+    if (origin.type === 'credit' || !dest || dest.type !== 'credit' || origin.id === dest.id) return { error: 'Escolha uma conta pagadora e um cartão diferentes.' };
+    if (draft.date > todayISO()) return { error: 'Registre apenas pagamentos já realizados (até hoje).' };
+    return { rows: [{ id: draft.id + ':1', type: 'transfer', accountId: origin.id, toAccountId: dest.id, categoryId: null, amount: draft.amount, date: draft.date, note: String(draft.note || 'Pagamento de cartão').slice(0,60) }], total: draft.amount };
+  }
+  if (draft.cardOnly && origin.type !== 'credit') return { error: 'Escolha o cartão de crédito.' };
+  if (!['expense','income'].includes(draft.type)) return { error: 'Tipo de lançamento inválido.' };
+  const cat = getCategory(draft.categoryId);
+  if (!cat || cat.type !== draft.type) return { error: 'Escolha uma categoria válida.' };
+  const n = draft.type === 'expense' ? draft.parts : 1;
+  if (!Number.isInteger(n) || n < 1 || n > 24) return { error: 'Informe entre 1 e 24 parcelas.' };
+  if (n > 1 && !['total','unit'].includes(draft.amountMode)) return { error: 'Indique se o valor informado é o total ou o valor de cada parcela.' };
+  const amounts = splitInstallmentAmounts(draft.amount, n, n > 1 && draft.amountMode === 'total');
+  if (!amounts) return { error: 'O valor não pode ser dividido em parcelas válidas.' };
+  const rows = amounts.map((amount, i) => ({
+    id: draft.id + ':' + (i + 1), type: draft.type, accountId: origin.id, toAccountId: null, categoryId: cat.id,
+    amount, date: i === 0 ? draft.date : clampDay(monthAdd(monthKey(draft.date), i), Number(draft.date.slice(8,10))),
+    note: String(draft.note || cat.name).slice(0,60),
+    ...(n > 1 ? { installment: { group: draft.id, index: i + 1, total: n } } : {}),
+  }));
+  return { rows, total: amounts.reduce((sum, a) => sum + a, 0) };
+}
+function assistantFinanceSimilar(rows) {
+  const first = rows[0];
+  // Pagamentos distintos de mesmo valor/data são permitidos após confirmação adicional.
+  return db.transactions.some((t) => t.id !== first.id && t.type === first.type && t.date === first.date &&
+    t.accountId === first.accountId && Number(t.amount) === first.amount &&
+    (first.type === 'transfer' ? t.toAccountId === first.toAccountId :
+      t.categoryId === first.categoryId && normalizeText(t.note) === normalizeText(first.note)));
+}
+function commitAssistantFinance(draft, allowSimilar = false) {
+  const preview = assistantFinanceRows(draft);
+  if (preview.error) return preview;
+  if (assistantFinanceCompleted.has(draft.id) || preview.rows.some((row) => db.transactions.some((t) => t.id === row.id))) return { error: 'Esta operação já foi registrada. Não foi repetida.' };
+  if (!allowSimilar && assistantFinanceSimilar(preview.rows)) return { error: 'Já existe um lançamento semelhante. Confirme se é uma nova operação.' };
+  const before = JSON.stringify(db);
+  const rows = preview.rows.map((row) => ({ ...row, createdAt: Date.now() }));
+  db.transactions.push(...rows);
+  if (!saveFinanceChange(before)) return { error: 'Não foi possível gravar. Nenhum lançamento foi confirmado; tente novamente.' };
+  assistantFinanceCompleted.add(draft.id);
+  const single = rows.length === 1;
+  return { ok: true, text: draft.kind === 'payment' ?
+    'Pagamento de cartão registrado: **' + fmtMoney(preview.total) + '** de **' + accountLabel(draft.accountId) + '** para **' + accountLabel(draft.toAccountId) + '**. É uma transferência, não outra despesa. O vínculo com a fatura ainda não está disponível.' :
+    'Lançamento registrado: **' + fmtMoney(preview.total) + '** em **' + accountLabel(draft.accountId) + '**' + (single ? '.' : ' · ' + rows.length + ' parcelas.'),
+    action: single ? { label:'Desfazer', undone:false, entity:'transaction', entityId:rows[0].id } :
+      { label:'Desfazer', undone:false, entity:'transaction-group', txIds:rows.map((r)=>r.id) } };
+}
+function openAssistantFinanceReview(draft, fromChat = true) {
+  const payment = draft.kind === 'payment';
+  const options = (accounts, selected) => '<option value="">Escolher...</option>' + accounts.map((a) => '<option value="' + esc(a.id) + '"' + (a.id === selected ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('');
+  const originAccounts = db.accounts.filter((a) => payment ? a.type !== 'credit' : !draft.cardOnly || a.type === 'credit');
+  const creditAccounts = db.accounts.filter((a) => a.type === 'credit');
+  openSheet(`
+    ${sheetHead(payment ? 'Registrar pagamento de cartão' : 'Revisar lançamento')}
+    <p class="sheet-lead">${payment ? 'Registre um pagamento já realizado, integral ou parcial, inclusive antecipado. Não faremos pagamentos bancários nem marcaremos faturas como quitadas.' : 'Confira os dados antes de confirmar. Nenhum lançamento foi criado.'}</p>
+    <div class="form-row"><label class="field-label" for="afr-origin">${payment ? 'Conta pagadora' : 'Conta ou cartão'}</label><select class="input" id="afr-origin">${options(originAccounts,draft.accountId)}</select></div>
+    ${payment ? '<div class="form-row"><label class="field-label" for="afr-dest">Cartão de destino</label><select class="input" id="afr-dest">' + options(creditAccounts,draft.toAccountId) + '</select></div>' : '<div class="form-row"><label class="field-label" for="afr-cat">Categoria</label><select class="input" id="afr-cat">' + options(db.categories.filter(c=>c.type===draft.type),draft.categoryId) + '</select></div><div class="form-row"><label class="field-label" for="afr-note">Descrição</label><input class="input" id="afr-note" maxlength="60" value="' + esc(draft.note) + '"></div>'}
+    <div class="form-row"><label class="field-label" for="afr-date">Data do ${payment ? 'pagamento' : 'lançamento'}</label><input class="input" id="afr-date" type="date" value="${esc(draft.date)}" ${payment ? 'max="'+todayISO()+'"' : ''}></div>
+    <div class="form-row"><label class="field-label" for="afr-amount">Valor (R$)</label><input class="input" id="afr-amount" inputmode="decimal" value="${draft.amount == null ? '' : esc(amountToInput(draft.amount))}"></div>
+    ${!payment && draft.type === 'expense' ? '<div class="form-row"><label class="field-label" for="afr-parts">Parcelas (1 a 24)</label><input class="input" id="afr-parts" type="number" min="1" max="24" step="1" value="' + (draft.parts || '') + '"></div><div class="form-row" id="afr-mode-row"><label class="field-label" for="afr-mode">O valor informado é</label><select class="input" id="afr-mode"><option value="">Escolher...</option><option value="total" ' + (draft.amountMode==='total'?'selected':'') + '>Total da compra</option><option value="unit" ' + (draft.amountMode==='unit'?'selected':'') + '>Valor de cada parcela</option></select></div>' : ''}
+    <div class="card finance-review-summary" id="afr-preview" aria-live="polite"></div>
+    <label id="afr-similar-row" class="finance-review-duplicate" hidden><input type="checkbox" id="afr-similar"> Confirmo que este é outro lançamento, mesmo que seja parecido com um anterior.</label>
+    <div class="form-actions"><button class="btn ghost" type="button" data-close="1">Cancelar</button><button class="btn primary" type="button" id="afr-confirm">Confirmar registro</button></div>
+  `, { onMount(sh) {
+    const el = (id) => sh.querySelector('#afr-' + id);
+    let busy = false;
+    const read = () => ({ ...draft, accountId:el('origin').value, toAccountId:el('dest')?.value || '', categoryId:el('cat')?.value || '',
+      note:el('note')?.value || draft.note, date:el('date').value, amount:parseMoneyField(el('amount').value),
+      parts:el('parts') ? Number(el('parts').value) : 1, amountMode:el('mode')?.value || '' });
+    const render = () => {
+      const data = read(), result = assistantFinanceRows(data);
+      if (el('mode-row')) el('mode-row').hidden = !(data.parts > 1);
+      const similar = !result.error && assistantFinanceSimilar(result.rows);
+      el('similar-row').hidden = !similar;
+      if (result.error) el('preview').textContent = result.error;
+      else if (payment) {
+        const cash = accountBalanceAt(getAccount(data.accountId),data.date);
+        const card = accountBalanceAt(getAccount(data.toAccountId),data.date);
+        el('preview').textContent = 'Saída da conta: ' + fmtMoney(result.total) + ' · Saldo registrado da conta após esta baixa: ' + fmtMoney(cash-result.total) +
+          ' · Saldo registrado do cartão na data após a baixa: ' + fmtMoney(card+result.total) +
+          (cash < result.total ? ' · Atenção: o saldo registrado é insuficiente; confira a conta.' : '') +
+          (card+result.total > 0 ? ' · Atenção: a baixa pode gerar crédito ou refletir dívida ainda não registrada.' : '') + ' · Sem nova despesa.';
+      } else {
+        el('preview').textContent = 'Total: ' + fmtMoney(result.total) + (result.rows.length > 1 ? ' · ' + result.rows.map(r=>fmtMoney(r.amount)+' ('+humanDate(r.date)+')').join(' · ') + (getAccount(data.accountId)?.type==='credit' ? ' · Datas mensais estimadas, ainda não vinculadas ao fechamento de fatura.' : '') : '');
+      }
+      el('confirm').disabled = busy || !!result.error || (similar && !el('similar').checked);
+    };
+    sh.addEventListener('input', (e) => { if (e.target !== el('similar')) el('similar').checked = false; render(); });
+    sh.addEventListener('change', (e) => { if (e.target !== el('similar')) el('similar').checked = false; render(); });
+    el('confirm').onclick = () => {
+      if (busy || el('confirm').disabled) return;
+      busy = true; render();
+      const result = commitAssistantFinance(read(), el('similar').checked);
+      if (!result.ok) { busy = false; render(); el('preview').textContent = result.error; return; }
+      closeSheet(true);
+      if (fromChat) assistantPush('bot', result.text, result.action);
+      else toast('Pagamento de cartão registrado', { action: { label: 'Desfazer', fn() {
+        const before = JSON.stringify(db);
+        db.transactions = db.transactions.filter(t=>t.id!==result.action.entityId);
+        if (saveFinanceChange(before)) { refresh(); toast('Pagamento desfeito'); }
+      } } });
+      refresh();
+    };
+    render();
+  } });
+}
+
+function openCardPaymentSheet() {
+  openAssistantFinanceReview({ id:uid(),kind:'payment',date:todayISO(),accountId:'',toAccountId:'',amount:null,note:'Pagamento de cartão',parts:1 },false);
+}
+
 function addTransactionFromText(raw, q, amount) {
   const incomeRe = /\b(recebi|recebo|receber|ganhei|ganho|ganhar|entrou|entra|entrar|caiu|cai|vendi|venda|vender|pagaram|receita|entrada)\b/;
   const expenseRe = /\b(gastei|gaste|gasto|gastar|comprei|compre|compro|comprar|paguei|pague|pago|pagar|torrei|saiu|sai)\b/;
@@ -771,9 +949,15 @@ function addTransactionFromText(raw, q, amount) {
   const title = cleanTitle(raw, type) || (cat ? cat.name : '');
   const catName = cat ? cat.name : 'Outros';
   const showNote = title && normalizeText(title) !== normalizeText(catName);
-  const im = q.match(/\b(\d{1,2})\s*(?:x|vezes)\b/);
+  const im = q.match(/\b(\d{1,2})\s*(?:x|vezes|parcelas?)\b/);
+  if (im && type === 'expense' && /\b\d{1,2}\s*(?:x|vezes|parcelas?)\s+de\s+(?:r\$\s*)?\d/.test(q)) {
+    amount = assistantReviewAmount(q, []);
+    if (amount === null) return { text: 'Confirme o valor de cada parcela. Nada foi lançado.' };
+  }
   const parts = im ? Math.min(24, Number(im[1])) : 0;
+  const before = JSON.stringify(db);
   if (type === 'expense' && parts >= 2) {
+    if (!splitInstallmentAmounts(amount,parts)) return { text:'Valor parcelado inválido. Nada foi lançado.' };
     const group = uid();
     const txIds = [];
     const baseDay = Number(date.slice(8, 10));
@@ -786,7 +970,7 @@ function addTransactionFromText(raw, q, amount) {
       db.transactions.push(tx);
       txIds.push(tx.id);
     }
-    saveDB();
+    if (!saveFinanceChange(before)) return { text: 'Não consegui salvar o lançamento. Nenhum registro foi confirmado.' };
     let text = `Anotei a compra parcelada: **${parts}x de ${fmtMoney(amount)}** em **${catName}**${showNote ? ` (${title})` : ''} — total **${fmtMoney(amount * parts)}**.`;
     if (cat) {
       const b = budgetStatus(monthKey(date)).find((r) => r.cat.id === cat.id);
@@ -797,7 +981,7 @@ function addTransactionFromText(raw, q, amount) {
   }
   const tx = { id: uid(), type, amount, categoryId: cat ? cat.id : '', accountId: defaultAccountId(), toAccountId: null, date, note: title, createdAt: Date.now() };
   db.transactions.push(tx);
-  saveDB();
+  if (!saveFinanceChange(before)) return { text: 'Não consegui salvar o lançamento. Nenhum registro foi confirmado.' };
   let text = `Anotei a ${type === 'income' ? 'receita' : 'despesa'}: **${fmtMoney(amount)}** em **${catName}**${showNote ? ` (${title})` : ''} — ${humanDate(date)}.`;
   if (type === 'expense' && cat) {
     const b = budgetStatus(monthKey(date)).find((r) => r.cat.id === cat.id);
@@ -860,15 +1044,16 @@ function deleteLastTransactionFromText(q) {
     ? db.transactions.filter((t) => t.installment && t.installment.group === inst.group).sort((a, b) => (a.installment.index || 0) - (b.installment.index || 0))
     : [tx];
   const ids = group.map((t) => t.id);
+  const before = JSON.stringify(db);
   db.transactions = db.transactions.filter((t) => !ids.includes(t.id));
-  saveDB();
+  if (!saveFinanceChange(before)) return { text: 'Não consegui excluir. Os dados foram preservados.' };
   const kind = tx.type === 'income' ? 'receita' : tx.type === 'transfer' ? 'transferência' : 'despesa';
   const catName = tx.categoryId ? catDisplay(tx.categoryId, tx.type).name : kind === 'transferência' ? 'Transferência' : 'Outros';
   const cleanNote = String(tx.note || '').replace(/\s*\(\d+\/\d+\)\s*$/, '').trim();
   const showNote = cleanNote && normalizeText(cleanNote) !== normalizeText(catName);
   let text;
   if (group.length > 1) {
-    text = `Apaguei a compra parcelada: **${group.length}x de ${fmtMoney(tx.amount)}** em **${catName}**${showNote ? ` (${cleanNote})` : ''} — total **${fmtMoney(tx.amount * group.length)}**.`;
+    text = `Apaguei a compra parcelada: **${group.length}x${group.every(t=>t.amount===tx.amount) ? ' de ' + fmtMoney(tx.amount) : ''}** em **${catName}**${showNote ? ` (${cleanNote})` : ''} — total **${fmtMoney(group.reduce((sum,t)=>sum+Number(t.amount),0))}**.`;
   } else {
     text = `Apaguei o último lançamento: **${fmtMoney(tx.amount)}** em **${catName}**${cleanNote ? ` (${cleanNote})` : ''} — ${humanDate(tx.date)}.`;
   }
@@ -899,6 +1084,10 @@ function assistantReply(text) {
     return { text: 'Não entendi essa pergunta. Tente "quanto gastei este mês?", "qual meu saldo?" ou digite "ajuda".' };
   }
 
+  if (/^(?:me\s+)?(?:lembrar|lembre|lembra|lembrete|preciso|tenho que|devo|nao esquecer)\b/.test(q) && /\b(faturas?|cartao|cartoes)\b/.test(q)) return createTaskFromText(raw, parseDateTime(raw, { future: true }));
+  const financeDraft = assistantFinanceDraft(raw, q);
+  if (financeDraft?.ambiguousPayment) return { text: 'Você pagou uma compra no cartão ou pagou a fatura? Escreva “comprei ... no cartão” ou “paguei a fatura do cartão ...”. Nada foi lançado.' };
+  if (financeDraft) return { text: 'Confira os dados e confirme o registro. Nada foi lançado ainda.', financeDraft };
   const amount = pickAmount(raw);
   const dt = parseDateTime(raw, { future: true });
 

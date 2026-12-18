@@ -872,3 +872,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .finance-integrity { margin-bottom: 12px; border: 1px solid var(--orange); }
 .finance-integrity p { font-size: 13px; margin-top: 6px; color: var(--text-2); }
+
+.finance-review-summary { margin: 10px 0; overflow-wrap: anywhere; padding: 12px; }
+.finance-review-duplicate { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0; }
+.finance-review-duplicate input { width: 20px; height: 20px; flex: 0 0 20px; accent-color: var(--accent); }
+.finance-review-duplicate[hidden], #afr-mode-row[hidden], #tx-inst-mode-row[hidden] { display: none; }

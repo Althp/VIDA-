@@ -903,6 +903,88 @@ check('Ciclo 4: diagnóstico de referências e valores não modifica dados, proj
   assert(run('JSON.stringify(db)')===before,'diagnóstico alterou registros');
 });
 
+check('P11.1: compra por cartão nomeado não é gravada até revisão; total em 3x exato',()=>{
+  run("db=defaultDB();db.accounts=[{id:'bank',name:'Banco Teste',type:'checking',initial:200000},{id:'visa',name:'Visa Teste',type:'credit',initial:0}];saveDB()");
+  const before=run('JSON.stringify(db)');
+  const draft=run("assistantReply('comprei tênis por 100 reais em 3x no cartão Visa Teste').financeDraft");
+  assert(draft && draft.accountId==='visa' && draft.amount===10000 && draft.parts===3 && draft.amountMode==='total','rascunho ou valor total');
+  assert(run('JSON.stringify(db)')===before,'gravou antes da confirmação');
+  const result=run('commitAssistantFinance('+JSON.stringify(draft)+')');
+  assert(result.ok && run("db.transactions.every(t=>t.accountId==='visa') && db.transactions.map(t=>t.amount).join(',')==='3334,3333,3333' && totalBalance()===190000"),'divisão ou conta incorreta');
+  assert(!run('commitAssistantFinance('+JSON.stringify(draft)+').ok') && run('db.transactions.length===3'),'retry criou duplicata');
+});
+check('P11.1: pagamentos parciais antecipados 300+200+500, sem duplicação da despesa',()=>{
+  run("db=defaultDB();db.accounts=[{id:'bank',name:'Banco Teste',type:'checking',initial:200000},{id:'visa',name:'Visa Teste',type:'credit',initial:0}];db.transactions=[{id:'original',type:'expense',amount:100000,categoryId:'cat-shop',accountId:'visa',date:todayISO()}];saveDB()");
+  for (const [amount,remaining] of [[300,700],[200,500],[500,0]]) {
+    const draft=run('assistantReply('+JSON.stringify('paguei R$ '+amount+' da fatura do cartão Visa Teste com Banco Teste')+').financeDraft');
+    assert(draft?.kind==='payment' && draft.accountId==='bank' && draft.toAccountId==='visa' && draft.amount===amount*100,'rascunho parcial');
+    assert(run('commitAssistantFinance('+JSON.stringify(draft)+').ok'),'pagamento falhou');
+    assert(run("accountBalance(getAccount('visa'))")===-(remaining*100),'dívida incorreta');
+    assert(run("monthTotals(currentMonth()).expense===100000 && totalBalance()===100000"),'duplicou despesa ou mudou saldo líquido');
+  }
+  assert(run("accountBalance(getAccount('bank'))===100000 && db.transactions.filter(t=>t.type==='transfer').length===3"),'caixa ou baixas');
+});
+check('P11.1: duas baixas legítimas idênticas exigem confirmação, retry da mesma operação não duplica',()=>{
+  run("db=defaultDB();db.accounts=[{id:'bank',name:'Banco Teste',type:'checking',initial:100000},{id:'visa',name:'Visa Teste',type:'credit',initial:-80000}];saveDB()");
+  const cmd="paguei R$ 200 da fatura do cartão Visa Teste com Banco Teste";
+  const d1=run('assistantReply('+JSON.stringify(cmd)+').financeDraft'),d2=run('assistantReply('+JSON.stringify(cmd)+').financeDraft');
+  const commit=(d,allow=false)=>run('commitAssistantFinance('+JSON.stringify(d)+','+allow+')');
+  assert(commit(d1).ok && !commit(d1,true).ok,'retry mesma operação');
+  assert(!commit(d2).ok && run('db.transactions.length===1'),'duplicata sem revisão');
+  assert(commit(d2,true).ok && run('db.transactions.length===2 && accountBalance(getAccount("visa"))===-40000'),'pagamento legítimo foi bloqueado');
+});
+check('P11.1: nomes ambíguos e cartão inexistente não selecionam primeira conta',()=>{
+  run("db=defaultDB();db.accounts=[{id:'bank',name:'Banco Teste',type:'checking',initial:0},{id:'visa1',name:'Visa Teste',type:'credit',initial:0},{id:'visa2',name:'Visa Teste',type:'credit',initial:0}];saveDB()");
+  for(const phrase of ['comprei sapato por 200 no cartão Visa Teste','comprei sapato por 200 no cartão Desconhecido','200 no cartão Desconhecido']){
+    const d=run('assistantReply('+JSON.stringify(phrase)+').financeDraft');
+    assert(d && !d.accountId && !run('commitAssistantFinance('+JSON.stringify(d)+').ok'),'escolheu conta implicitamente');
+  }
+  assert(run('db.transactions.length===0'),'gravou sem escolha');
+});
+check('P11.1: pagar NO cartão é compra; pagar fatura sem origem exige escolha; ambiguidade não grava',()=>{
+  run("db=defaultDB();db.accounts=[{id:'bank',name:'Banco Teste',type:'checking',initial:0},{id:'visa',name:'Visa Teste',type:'credit',initial:0}];saveDB()");
+  assert(run("assistantReply('paguei almoço 50 no cartão Visa Teste').financeDraft.kind")==='purchase','compra virou pagamento');
+  assert(run("assistantReply('paguei R$ 1000 da fatura do cartão Visa Teste').financeDraft.amount")===100000,'valor de quatro dígitos truncado');
+  assert(run("assistantReply('paguei R$ 200 da fatura do cartão Visa Teste').financeDraft.accountId") === '','origem escolhida sem confirmação');
+  assert(/Nada foi lançado/.test(run("assistantReply('paguei 100 Visa Teste').text")) && run('db.transactions.length===0'),'ambiguidade gravada');
+  run("assistantReply('lembrar de pagar a fatura do cartão Visa Teste 100 amanhã')");
+  assert(run('db.transactions.length===0'),'lembrete virou despesa');
+});
+check('P11.1: parcela unitária, modo indefinido, valor inválido, data e limite de centavos',()=>{
+  run("db=defaultDB();db.accounts.push({id:'visa',name:'Visa Teste',type:'credit',initial:0});saveDB()");
+  const d=run("assistantReply('comprei tênis no cartão Visa Teste em 3x de 100').financeDraft");
+  assert(d.amountMode==='unit' && run('assistantFinanceRows('+JSON.stringify(d)+').total')===30000,'modo unitário');
+  assert(run('assistantFinanceRows('+JSON.stringify({...d,amountMode:''})+').error'),'modo ambíguo aceito');
+  assert(run('assistantFinanceRows('+JSON.stringify({...d,amount:1,amountMode:'total'})+').error'),'parcelas zero aceitas');
+  assert(run('assistantFinanceRows('+JSON.stringify({...d,date:'2026-02-31'})+').error'),'data inválida');
+  assert(run('splitInstallmentAmounts(10000,3,true).join(",")==="3334,3333,3333"'),'centavos');
+});
+check('P11.1: commit rejeita origem crédito, cartão inexistente, valor inválido e data futura',()=>{
+  run("db=defaultDB();db.accounts.push({id:'visa',name:'Visa Teste',type:'credit',initial:0});saveDB()");
+  const d=run("assistantReply('paguei R$ 100 da fatura do cartão Visa Teste com Conta principal').financeDraft");
+  const errors=[{accountId:'visa'},{toAccountId:'missing'},{amount:-1},{date:'2099-01-01'},{amount:1.2}];
+  for(const patch of errors) assert(!run('commitAssistantFinance('+JSON.stringify({...d,...patch})+').ok'),'aceitou '+JSON.stringify(patch));
+  assert(run('db.transactions.length===0'),'dados alterados');
+});
+
+check('P11.1: candidatos legados são sinalizados sem alterações; transferência não é candidata',()=>{
+  run("db=defaultDB();db.accounts.push({id:'visa',name:'Visa Teste',type:'credit',initial:0});db.transactions=[{id:'old',type:'expense',accountId:'acc-bank',amount:100,date:todayISO(),note:'Fatura do cartão Visa Teste'},{id:'purchase',type:'expense',accountId:'visa',amount:100,date:todayISO(),note:'Fatura do cartão Visa Teste'},{id:'proper',type:'transfer',accountId:'acc-bank',toAccountId:'visa',amount:100,date:todayISO(),note:'Fatura do cartão Visa Teste'},{id:'energy',type:'expense',accountId:'acc-bank',amount:100,date:todayISO(),note:'Fatura energia'}];");
+  const before=run('JSON.stringify(db)');
+  assert(run("possibleLegacyCardPayments().map(t=>t.id).join(',')==='old'"),'sinalizou movimento incorreto');
+  assert(run('JSON.stringify(db)')===before,'diagnóstico alterou dados');
+});
+check('P11.1: merge de duas cópias da mesma operação estável preserva apenas uma baixa',()=>{
+  run("db=defaultDB();db.accounts.push({id:'visa',name:'Visa Teste',type:'credit',initial:-50000});saveDB();globalThis.cardDraft=assistantReply('paguei R$ 100 da fatura do cartão Visa Teste com Conta principal').financeDraft;commitAssistantFinance(cardDraft);globalThis.cardCopy=JSON.parse(JSON.stringify(db))");
+  assert(run("syncMergeDatabases(db,cardCopy).transactions.filter(t=>t.type==='transfer').length===1"),'duplicou operação estável na mesclagem');
+});
+
+check('P11.1: parcelamento unitário com espaços e valores ambíguos não multiplica número errado',()=>{
+  run("db=defaultDB();saveDB();assistantReply('comprei sapato em 3 x de 100')");
+  assert(run("db.transactions.length===3 && db.transactions.every(t=>t.amount===10000)"),'contador de parcelas confundido com valor');
+  const before=run('db.transactions.length');
+  assert(run("!!assistantReply('comprei tênis por 100 reais em 3x de 33').financeDraft"),'dois valores não pediram revisão');
+  assert(run('db.transactions.length')===before,'ambiguidade gravada');
+});
 await Promise.all(pending);
 let fail = 0;
 for (const r of results) {
