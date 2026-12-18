@@ -177,6 +177,8 @@ Limitações atuais: sincronização manual; exige internet e autorização Goog
 
 ## Outras ideias para priorização futura
 
+- [ ] **Bloquear o zoom no app:** avaliar desativar os gestos de ampliação dentro da interface. Definir o escopo (por exemplo, pinça/toque duplo) e verificar o impacto antes de priorizar. **Atenção de acessibilidade:** não bloquear o zoom do navegador ou do sistema sem uma alternativa equivalente de ampliação de texto; a revisão da Prioridade 1 mantém o zoom disponível. Esta proposta não altera o comportamento atual.
+
 - [ ] **Projeção de fluxo de caixa:** estimar saldos para 30 e 90 dias com receitas previstas, contas fixas e lançamentos recorrentes. Distinguir valores previstos de lançamentos confirmados; editar ou pausar recorrências sem criar transações reais automaticamente.
 - [ ] **Importar extratos bancários CSV/OFX:** permitir mapear colunas, pré-visualizar lançamentos e detectar possíveis duplicatas antes da importação. Criar backup antes de aplicar e exigir confirmação final; manter o processamento no aparelho.
 - [x] **Busca global (1.5.6):** pesquisar transações, compromissos e tarefas em uma única interface e abrir o item selecionado.
