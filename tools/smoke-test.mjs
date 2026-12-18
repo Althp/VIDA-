@@ -647,6 +647,79 @@ checkAsync('Drive mescla modelo v4 e snapshot v3, propaga edição e exclusão',
   assert(b.run("db.transactionTemplates.length===0 && db.transactions.some(t=>t.id==='legacy-tx')"),'exclusão não propagou ou perdeu registro legado');
 });
 
+
+checkAsync('primeiro acesso e recarga não sobrescrevem contas/categorias personalizadas no Drive', async () => {
+  const drive=makeFakeDrive(), a=makeSyncContext(drive.fetch), b=makeSyncContext(drive.fetch);
+  a.run(`db=defaultDB('A'); Object.assign(db.accounts[0],{name:'Banco A',initial:12345,color:'#ff9500',type:'savings'});
+    db.accounts[1].name='Banco B'; Object.assign(getCategory('cat-food'),{name:'Mercado',budget:54321,color:'#5856d6',icon:'gift'});
+    db.transactions=[{id:'orig',type:'income',amount:123,accountId:'acc-bank',categoryId:'cat-salary',date:todayISO()}]; saveDB();`);
+  await a.run("driveSyncWithToken('fake-token')");
+  b.run(`db.settings.name='Novo'; db.settings.onboarded=true; saveDB();
+    db=loadDB(); db.transactions.push({id:'novo',type:'expense',amount:1,accountId:'acc-bank',categoryId:'cat-food',date:todayISO()}); saveDB();`);
+  assert(b.run("db.accounts.every(a=>a._sync.seed && a._sync.at===0) && db.categories.every(c=>c._sync.seed && c._sync.at===0)"),'padrões carimbados como edição');
+  await b.run("driveSyncWithToken('fake-token')"); await a.run("driveSyncWithToken('fake-token')");
+  for (const c of [a,b]) {
+    assert(c.run("getAccount('acc-bank').name==='Banco A' && getAccount('acc-bank').initial===12345 && getAccount('acc-bank').color==='#ff9500' && getAccount('acc-bank').type==='savings' && getAccount('acc-cash').name==='Banco B'"),'contas sobrescritas');
+    assert(c.run("getCategory('cat-food').name==='Mercado' && getCategory('cat-food').budget===54321 && getCategory('cat-food').color==='#5856d6' && getCategory('cat-food').icon==='gift'"),'categoria sobrescrita');
+    assert(c.run("db.transactions.length===2 && db.transactions.some(t=>t.id==='novo') && db.transactions.some(t=>t.id==='orig')"),'lançamentos perdidos');
+  }
+  assert(JSON.parse(b.store['vidaplus.autobackup']).transactions.some(t=>t.id==='novo'),'backup anterior perdido');
+});
+
+checkAsync('navegador legado ainda não sincronizado: carimbos padrão antigos não vencem dados reais', async () => {
+  const drive=makeFakeDrive(), a=makeSyncContext(drive.fetch), b=makeSyncContext(drive.fetch);
+  a.run("db=defaultDB('A'); db.accounts[0].name='Personalizado'; getCategory('cat-food').name='Feira'; saveDB();");
+  await a.run("driveSyncWithToken('fake-token')");
+  b.run(`db=defaultDB('B'); syncMeta(db); let legacyAt=Date.now()+100000;
+    // Simula o boot anterior à 1.6.3, em que todos os padrões ganhavam carimbo.
+    for(const x of [...db.accounts,...db.categories]) x._sync={at:++legacyAt,device:db.meta.sync.device};
+    db.meta.sync.clock=legacyAt; db.settings.onboarded=true;
+    db.transactions=[{id:'legacy-new',type:'expense',amount:100,accountId:'acc-bank',categoryId:'cat-food',date:todayISO()}];
+    localStorage.setItem(STORAGE_KEY,JSON.stringify(db)); db=loadDB();`);
+  await b.run("driveSyncWithToken('fake-token')"); await a.run("driveSyncWithToken('fake-token')");
+  assert(a.run("getAccount('acc-bank').name==='Personalizado' && getCategory('cat-food').name==='Feira' && db.transactions.some(t=>t.id==='legacy-new')"),'legado substituiu dados reais');
+  assert(JSON.parse(b.store['vidaplus.autobackup']).accounts[0]._sync.at>0,'backup original não preservado');
+});
+
+checkAsync('edições intencionais e retorno deliberado ao nome padrão continuam sincronizáveis', async () => {
+  const drive=makeFakeDrive(), a=makeSyncContext(drive.fetch), b=makeSyncContext(drive.fetch);
+  a.run("db=defaultDB('A'); getAccount('acc-bank').name='Banco A'; getAccount('acc-cash').name='Carteira A'; saveDB();");
+  await a.run("driveSyncWithToken('fake-token')");
+  b.run("db.settings.onboarded=true; saveDB(); getAccount('acc-bank').name='Banco B'; saveDB(); getAccount('acc-bank').name='Conta principal'; getAccount('acc-cash').name='Carteira B'; saveDB();");
+  assert(b.run("getAccount('acc-bank')._sync.seed===false && getAccount('acc-bank')._sync.at>0"),'retorno deliberado perdeu carimbo');
+  await b.run("driveSyncWithToken('fake-token')"); await a.run("driveSyncWithToken('fake-token')");
+  assert(a.run("getAccount('acc-bank').name==='Conta principal' && getAccount('acc-cash').name==='Carteira B'"),'edição explícita descartada');
+  b.run("db=loadDB(); getAccount('acc-bank').name='Conta renomeada'; saveDB();");
+  await b.run("driveSyncWithToken('fake-token')"); await a.run("driveSyncWithToken('fake-token')");
+  assert(a.run("getAccount('acc-bank').name==='Conta renomeada'"),'edição posterior descartada');
+});
+
+checkAsync('primeira sincronização respeita exclusões remotas de padrões', async () => {
+  const drive=makeFakeDrive(), a=makeSyncContext(drive.fetch), b=makeSyncContext(drive.fetch);
+  a.run("db=defaultDB('A'); saveDB(); db.accounts=db.accounts.filter(x=>x.id!=='acc-cash'); db.categories=db.categories.filter(x=>x.id!=='cat-food'); saveDB();");
+  await a.run("driveSyncWithToken('fake-token')");
+  b.run("db.settings.onboarded=true; saveDB();"); await b.run("driveSyncWithToken('fake-token')");
+  assert(b.run("!getAccount('acc-cash') && !getCategory('cat-food')"),'padrão excluído reapareceu');
+});
+
+checkAsync('bloqueia sincronização sem perda quando um lançamento local usa padrão excluído remotamente', async () => {
+  const drive=makeFakeDrive(), a=makeSyncContext(drive.fetch), b=makeSyncContext(drive.fetch);
+  a.run("db=defaultDB('A'); saveDB(); db.accounts=db.accounts.filter(x=>x.id!=='acc-cash'); saveDB();");
+  await a.run("driveSyncWithToken('fake-token')");
+  b.run("db.settings.onboarded=true; saveDB(); db.transactions=[{id:'local',type:'expense',amount:100,accountId:'acc-cash',categoryId:'cat-food',date:todayISO()}]; saveDB();");
+  const before=b.store['vidaplus.v2']; let rejected=false;
+  try { await b.run("driveSyncWithToken('fake-token')"); } catch(e) { rejected=/excluída em outro/.test(e.message); }
+  assert(rejected && b.store['vidaplus.v2']===before && !b.store['vidaplus.drive.lastSyncAt'] && drive.files.size===2,'vínculo perdido ou upload indevido');
+});
+
+check('padrão inicial não vence registro legado personalizado sem carimbo', () => {
+  const c=makeSyncContext(async()=>{});
+  assert(c.run(`(() => { const original=defaultDB(); const fresh=defaultDB();
+    original.accounts[0].name='Legado'; delete original.accounts[0]._sync;
+    return syncMergeDatabases(fresh,original).accounts.find(a=>a.id==='acc-bank').name==='Legado' &&
+      syncMergeDatabases(original,fresh).accounts.find(a=>a.id==='acc-bank').name==='Legado'; })()`),'padrão venceu legado');
+});
+
 await Promise.all(pending);
 let fail = 0;
 for (const r of results) {

@@ -4,7 +4,7 @@
    Vida+ — núcleo: utilitários, armazenamento, cálculos, UI base
    ============================================================ */
 
-const APP_VERSION = '1.6.2';
+const APP_VERSION = '1.6.3';
 const STORAGE_KEY = 'vidaplus.v2';
 const DB_VERSION = 4;
 const AUTOBACKUP_KEY = 'vidaplus.autobackup';
@@ -165,16 +165,22 @@ const DEFAULT_CATEGORIES = [
   { id: 'cat-other-in', name: 'Outras receitas', type: 'income', icon: 'dollar', color: '#34c759', budget: 0 },
 ];
 
+const DEFAULT_ACCOUNTS = [
+  { id: 'acc-bank', name: 'Conta principal', type: 'checking', color: '#007aff', initial: 0 },
+  { id: 'acc-cash', name: 'Dinheiro', type: 'cash', color: '#34c759', initial: 0 },
+  { id: 'acc-save', name: 'Poupança', type: 'savings', color: '#5856d6', initial: 0 },
+];
+
+function syncSeedStamp() {
+  return { at: 0, device: '', seed: true };
+}
+
 function defaultDB(name = '') {
   return {
     version: DB_VERSION,
     settings: { name: name || '', theme: 'auto', notifications: false, haptics: true, onboarded: false },
-    accounts: [
-      { id: 'acc-bank', name: 'Conta principal', type: 'checking', color: '#007aff', initial: 0 },
-      { id: 'acc-cash', name: 'Dinheiro', type: 'cash', color: '#34c759', initial: 0 },
-      { id: 'acc-save', name: 'Poupança', type: 'savings', color: '#5856d6', initial: 0 },
-    ],
-    categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
+    accounts: DEFAULT_ACCOUNTS.map((a) => ({ ...a, _sync: syncSeedStamp() })),
+    categories: DEFAULT_CATEGORIES.map((c) => ({ ...c, _sync: syncSeedStamp() })),
     transactions: [],
     events: [],
     tasks: [],
@@ -291,16 +297,57 @@ function syncRecordData(record) {
   return JSON.stringify(copy);
 }
 
+// Comparar valores (não a ordem das propriedades introduzida pela normalização).
+function syncCanonicalRecord(record) {
+  const stable = (value) => {
+    if (Array.isArray(value)) return value.map(stable);
+    if (value && typeof value === 'object') return Object.fromEntries(
+      Object.keys(value).sort().map((k) => [k, stable(value[k])]));
+    return value;
+  };
+  const copy = { ...record };
+  delete copy._sync;
+  return JSON.stringify(stable(copy));
+}
+
+function syncIsDefaultRecord(key, item) {
+  const defaults = key === 'accounts' ? DEFAULT_ACCOUNTS : key === 'categories' ? DEFAULT_CATEGORIES : [];
+  const standard = defaults.find((record) => record.id === item.id);
+  return !!standard && syncCanonicalRecord(item) === syncCanonicalRecord(standard);
+}
+
+function syncIsSeed(key, item) {
+  return syncIsDefaultRecord(key, item) && (!item._sync || item._sync.seed === true);
+}
+
+// Versões anteriores marcavam os padrões na inicialização. Em um primeiro
+// envio a uma nuvem já existente, padrões legados indistinguíveis de um
+// placeholder ficam subordinados aos registros remotos. Edições da versão
+// atual são marcadas explicitamente e não são rebaixadas.
+function syncPrepareFirstDriveDB(value) {
+  const copy = normalizeDB(JSON.parse(JSON.stringify(value)));
+  for (const key of ['accounts', 'categories']) {
+    for (const record of copy[key]) {
+      if (syncIsDefaultRecord(key, record) && (!record._sync || record._sync.seed !== false)) {
+        record._sync = syncSeedStamp();
+      }
+    }
+  }
+  return copy;
+}
+
 function syncStampLocalChanges(next, previous) {
   const state = syncMeta(next);
-  const tick = () => { state.clock = Math.max(Date.now(), state.clock + 1); return { at: state.clock, device: state.device }; };
+  const tick = () => { state.clock = Math.max(Date.now(), state.clock + 1); return { at: state.clock, device: state.device, seed: false }; };
   for (const key of SYNC_COLLECTIONS) {
     const before = new Map((Array.isArray(previous && previous[key]) ? previous[key] : []).filter((x) => x && x.id != null).map((x) => [String(x.id), x]));
     const current = new Map((Array.isArray(next[key]) ? next[key] : []).filter((x) => x && x.id != null).map((x) => [String(x.id), x]));
     for (const [id, item] of current) {
       const old = before.get(id);
-      if (!old || syncRecordData(old) !== syncRecordData(item)) item._sync = tick();
-      if (item._sync && state.tombstones[key][id]) delete state.tombstones[key][id];
+      const initializing = !old && (!previous || !Array.isArray(previous[key]) || previous[key].length === 0);
+      if (initializing && syncIsSeed(key, item)) item._sync = syncSeedStamp();
+      else if (!old || syncCanonicalRecord(old) !== syncCanonicalRecord(item)) item._sync = tick();
+      if (item._sync && !syncIsSeed(key, item) && state.tombstones[key][id]) delete state.tombstones[key][id];
     }
     for (const [id] of before) {
       if (!current.has(id)) state.tombstones[key][id] = tick();
@@ -348,13 +395,18 @@ function syncMergeDatabases(local, remote) {
       if (!item || item.id == null) continue;
       const id = String(item.id);
       const old = records.get(id);
-      const stamp = item._sync || { at: Number(item.createdAt || item.ts) || 0, device: '' };
-      if (!old || syncCompareStamp(stamp, old.stamp, syncRecordData(item), syncRecordData(old.item)) > 0) records.set(id, { item: { ...item }, stamp });
+      const seed = syncIsSeed(key, item);
+      const stamp = seed ? syncSeedStamp() : item._sync || { at: Number(item.createdAt || item.ts) || 0, device: '' };
+      const candidate = { item: { ...item, ...(seed ? { _sync: stamp } : {}) }, stamp, seed };
+      // Um placeholder nunca vence um registro efetivo, mesmo legado sem carimbo.
+      if (!old || (old.seed !== seed ? old.seed : syncCompareStamp(stamp, old.stamp, syncRecordData(item), syncRecordData(old.item)) > 0)) {
+        records.set(id, candidate);
+      }
     }
     merged[key] = [];
     for (const [id, record] of records) {
       const deleted = tombstones[id];
-      if (!deleted || syncCompareStamp(record.stamp, deleted, syncRecordData(record.item), '') > 0) merged[key].push(record.item);
+      if (!deleted || (!record.seed && syncCompareStamp(record.stamp, deleted, syncRecordData(record.item), '') > 0)) merged[key].push(record.item);
     }
     state.tombstones[key] = tombstones;
   }
