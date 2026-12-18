@@ -34,7 +34,7 @@ function agendaHTML() {
     const cls = ['cal-day'];
     if (iso === today) cls.push('today');
     if (iso === state.agDay) cls.push('selected');
-    cells += `<button class="${cls.join(' ')}" type="button" data-ag-day="${iso}" aria-label="${d} de ${MONTHS[m - 1]}">
+    cells += `<button class="${cls.join(' ')}" type="button" data-ag-day="${iso}" aria-label="${esc(fmtDateLong(iso, true))}" aria-pressed="${iso === state.agDay}"${iso === today ? ' aria-current="date"' : ''}>
       <span class="cal-num">${d}</span>
       <span class="dots">${colors.map((c) => `<span class="dot" style="background:${c}"></span>`).join('')}</span>
     </button>`;
@@ -154,8 +154,12 @@ function onAgendaClick(e) {
   const act = e.target.closest('[data-ag-act]');
   if (!act) return;
   const a = act.dataset.agAct;
-  if (a === 'prev') { state.agMonth = monthAdd(state.agMonth, -1); renderAgenda(); }
-  else if (a === 'next') { state.agMonth = monthAdd(state.agMonth, 1); renderAgenda(); }
+  if (a === 'prev' || a === 'next') {
+    const day = Number(state.agDay.slice(-2)) || 1;
+    state.agMonth = monthAdd(state.agMonth, a === 'prev' ? -1 : 1);
+    state.agDay = clampDay(state.agMonth, day);
+    renderAgenda();
+  }
   else if (a === 'today') { state.agMonth = currentMonth(); state.agDay = todayISO(); renderAgenda(); }
   else if (a === 'new') openEventSheet({ date: state.agDay });
   else if (a === 'new-day') openEventSheet({ date: state.agDay });
