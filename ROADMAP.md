@@ -4,16 +4,16 @@ Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a pa
 
 ## Estado verificado em 18/12/2026
 
-- A versão publicada e verificada é **1.6.2** (PR #25, commit `9a71e29`, CI #33 e deploy GitHub Pages #27 concluídos em 18/12/2026). A versão 1.6.3 é a correção emergencial proposta para a primeira sincronização; pendente de merge e deploy.
+- A versão publicada e verificada é **1.6.3** (PR #26, commit `6ca0ad3`, deploy GitHub Pages #28 concluído em 18/12/2026). A versão 1.7.0 é a proposta da central de segurança (Ciclo 2); pendente de CI, merge e deploy.
 - App estático em `www/` (HTML/CSS/JS), sem servidor próprio e sem build obrigatório.
 - Dados no `localStorage` do aparelho (chave `vidaplus.v2`, schema `version: 4`), com backup automático pré-migração em `vidaplus.autobackup`.
 - PWA: `manifest.webmanifest` com caminhos relativos, ícones e `sw.js` (network-first, cache vinculado à versão).
 - A sincronização P2P foi removida; a sincronização manual pelo Google Drive foi implementada. O Client ID OAuth está configurado em `www/js/drive-config.js`; em 17/12/2026, o usuário confirmou que a sincronização está funcionando muito bem no uso real.
 - Acesso à sincronização e exibição do último horário concluído neste aparelho estão na tela inicial (PRs #9 e #10).
-- Qualidade: `npm test` roda `tools/smoke-test.mjs` (55 testes) e `tools/ui-test.mjs` (16 testes com jsdom; inclui migração, sincronização, fechamento e consistência de versão).
+- Qualidade: `npm test` roda `tools/smoke-test.mjs` (65 testes) e `tools/ui-test.mjs` (17 testes com jsdom; inclui migração, sincronização, fechamento e consistência de versão).
 - Preview local sem dependências: `npm run preview` (`tools/serve.mjs`, porta 3000).
 - CI/Deploy: `.github/workflows/ci.yml` roda `npm ci` + `npm test` em Pull Requests; `.github/workflows/pages.yml` testa e publica `www/` no GitHub Pages a cada push na `main` (URL: `https://althp.github.io/VIDA-/`).
-- Último deploy verificado: workflow #27 (`50289694453`), concluído com sucesso. O incidente de artefato do workflow #12 permanece registrado na Fase 2.
+- Último deploy verificado: workflow #28 (`50291583449`), concluído com sucesso. O incidente de artefato do workflow #12 permanece registrado na Fase 2.
 - Repositório: `https://github.com/Althp/VIDA-` (público; o código e o histórico são visíveis; os dados pessoais permanecem no aparelho, salvo quando o usuário opta por sincronizar com o Drive).
 - Headers de segurança/cache para Cloudflare Pages em `www/_headers` (ignorado pelo GitHub Pages; útil se migrar para Cloudflare).
 - iOS: workflow `.github/workflows/ios.yml` roda manualmente (`workflow_dispatch`), para não gastar minutos macOS a cada push.
@@ -191,14 +191,14 @@ Limitações atuais: atualizar todos os aparelhos antes de utilizar novos format
 
 ## Etapa de estabilização — antes da Prioridade 5
 
-Estado: versão 1.6.2 integrada, CI #33 e deploy #27 verdes; validação física Safari/iPhone permanece pendente. Correção emergencial 1.6.3 proposta, validada localmente por 55 testes de núcleo e 16 de interface (jsdom).
+Estado: versão 1.6.2 integrada, CI #33 e deploy #27 verdes; validação física Safari/iPhone permanece pendente. Correção emergencial 1.6.3 publicada no deploy #28; ainda requer teste real em navegador novo. A proposta 1.7.0 possui 65 testes de núcleo e 17 de interface (jsdom) aprovados localmente.
 
 - [x] Reconciliar ROADMAP, README, CHANGELOG, schema, contagem real dos testes e versão proposta. Registrar o estado do deploy após integração.
 - [x] Adicionar testes dedicados aos modelos: criar, editar, excluir, preencher formulário sem gravar lançamento, cancelar, confirmar, persistir e mesclar entre dispositivos.
 - [x] Adicionar testes dedicados à projeção de 30/90 dias: saldo inicial com e sem fechamento, datas-limite, receitas/despesas, transferências, recorrências já materializadas, saldo mínimo e ausência de mutações nos dados.
 - [x] Validar migração v3 → v4, backup e restauração, preservação de registros e mesclagem de snapshots v3/v4 em Drive simulado. Bloquear snapshots de schema futuro e gravação quando o backup pré-migração não for confirmado. Limite: clientes antigos já instalados não recebem essa proteção até atualizar; validar em aparelhos reais antes de considerar o cenário concluído operacionalmente.
 - [x] Revisar o calendário: corrigida a seleção fora do mês exibido durante navegação, grade e cabeçalhos alinhados com colunas iguais, indicação acessível de seleção/hoje e validação de datas impossíveis. Testes jsdom verificam ano bissexto, alinhamento lógico, troca de mês, lista de eventos/tarefas e seleção. Verificação visual física no iPhone permanece pendente.
-- [x] Corrigir regressão da primeira sincronização relatada em 18/12/2026: defaults não editados de contas/categorias não vencem registros personalizados; distinguir alterações intencionais; preservar lançamentos, exclusões e backups. Testes simulados aprovados; validação real e publicação 1.6.3 pendentes. Não restaurar automaticamente valores já sobrescritos e atualizar todos os aparelhos.
+- [x] Corrigir regressão da primeira sincronização relatada em 18/12/2026: defaults não editados de contas/categorias não vencem registros personalizados; distinguir alterações intencionais; preservar lançamentos, exclusões e backups. Testes simulados aprovados; versão 1.6.3 publicada, validação real pendente. Não restaurar automaticamente valores já sobrescritos e atualizar todos os aparelhos.
 - [ ] Revalidar interface em Safari/PWA no iPhone, incluindo interação por toque e acessibilidade, e registrar navegador, versão e cenários efetivamente testados.
 
 Critério de aceite: testes dedicados aprovados, nenhuma perda ou duplicação de registros nos cenários testados, calendário verificado, documentação reconciliada, CI e deploy verdes. Não declarar testes físicos concluídos sem evidência. Preservar o funcionamento offline, o Drive e os dados existentes.
@@ -207,12 +207,16 @@ Critério de aceite: testes dedicados aprovados, nenhuma perda ou duplicação d
 
 ### Prioridade 5 — Central de segurança da sincronização
 
-- [ ] Exibir última sincronização concluída por aparelho, estados de autorização, erros e pendências efetivamente verificáveis; não inferir sucesso nem status remoto sem evidência.
-- [ ] Registrar histórico de sincronizações e identificar os backups disponíveis; oferecer prévia, confirmação explícita e recuperação segura antes de substituir dados.
-- [ ] Avaliar e implementar sincronização automática opcional a cada minuto enquanto a PWA estiver aberta, autorizada e conectada, sem sobrepor operações. Permitir desativar e preservar sincronização manual. Não prometer execução em segundo plano no iOS.
-- [ ] Proteger dados contra conflitos, falhas de autorização, falhas de rede e diferenças de schema entre aparelhos; testar interrupção e recuperação sem perdas.
+Estado: implementada na proposta 1.7.0 e validada por testes automatizados; CI, deploy e testes reais de OAuth/iPhone pendentes.
 
-Critério de aceite: dois aparelhos conseguem sincronizar, recuperar e identificar erros sem sobrescrita silenciosa; horário de sucesso só avança depois do upload concluído; controles manuais continuam funcionando.
+- [x] Central acessível pelo atalho de sincronização: último envio confirmado, autorização atual, alterações locais, arquivos dos aparelhos observados, versão/schema quando disponível, alertas e erros verificáveis.
+- [x] Histórico local limitado a 30 operações; resumo das últimas 5 anteriores no snapshot privado por aparelho, contagens recebidas/enviadas e divergências por coleção/ID. Não representar divergência como prova de concorrência simultânea.
+- [x] Backups locais versionados (até 3 rotativos + backup automático anterior), exportação, prévia comparativa e recuperação seletiva com confirmação, validação de dependências e proteção contra prévia desatualizada. Sem apagar registros não selecionados; falha de backup bloqueia aplicação.
+- [x] Sincronização automática opcional a cada minuto em primeiro plano, inicialmente desativada, com internet e token válido em memória; não solicita autorização automaticamente, pausa em formulários/recuperações, bloqueia operações sobrepostas e falhas estruturais; botão manual permanece. Web Locks entre abas quando disponível, proteção por instância e verificação de dados locais alterados em outra aba.
+- [x] Testes simulados de falha de upload/retry, backup indisponível, divergências, autorização expirada, offline/oculto/ocupado, recuperação seletiva, dependências, retenção, versões e paginação.
+- [ ] Validar em iPhone e PC reais: autorização, opção automática em primeiro plano, troca de dispositivo, falha de rede, recuperação e compatibilidade de versões.
+
+Critério de aceite: dois aparelhos conseguem sincronizar, recuperar e identificar erros sem sobrescrita silenciosa nos cenários validados; horário de sucesso só avança após upload; controles manuais funcionam; CI e deploy verdes. Divergências mantêm a regra existente de mesclagem por carimbo; recuperação de versões antigas é limitada aos backups disponíveis e exportados.
 
 ### Prioridade 6 — Importação de extratos bancários CSV/OFX
 
