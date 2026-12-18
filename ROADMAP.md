@@ -2,18 +2,18 @@
 
 Objetivo: publicar o Vida+ como site estático (PWA instalável no celular) a partir do repositório `Althp/VIDA-` (público), usando **GitHub Pages** para deploy, mantendo os dados no aparelho e permitindo sincronização opcional com uma pasta privada do Google Drive.
 
-## Estado verificado em 17/12/2026
+## Estado verificado em 18/12/2026
 
-- A versão funcional atual da `main` é **1.5.8**; o workflow #21 do GitHub Pages concluiu testes e publicação com sucesso em 17/12/2026.
+- A versão funcional publicada e verificada é **1.6.0** (PR #23, integrado em 18/12/2026; commit `c4fb5b2`, CI #31 e deploy GitHub Pages #25 concluídos com sucesso). A atualização documental propõe a versão 1.6.1; só será considerada publicada após o merge e o deploy verde.
 - App estático em `www/` (HTML/CSS/JS), sem servidor próprio e sem build obrigatório.
-- Dados no `localStorage` do aparelho (chave `vidaplus.v2`, schema `version: 3`), com backup automático pré-migração em `vidaplus.autobackup`.
+- Dados no `localStorage` do aparelho (chave `vidaplus.v2`, schema `version: 4`), com backup automático pré-migração em `vidaplus.autobackup`.
 - PWA: `manifest.webmanifest` com caminhos relativos, ícones e `sw.js` (network-first, cache vinculado à versão).
 - A sincronização P2P foi removida; a sincronização manual pelo Google Drive foi implementada. O Client ID OAuth está configurado em `www/js/drive-config.js`; em 17/12/2026, o usuário confirmou que a sincronização está funcionando muito bem no uso real.
 - Acesso à sincronização e exibição do último horário concluído neste aparelho estão na tela inicial (PRs #9 e #10).
 - Qualidade: `npm test` roda `tools/smoke-test.mjs` (41 testes) e `tools/ui-test.mjs` (13 testes com jsdom; inclui migração, sincronização, fechamento e consistência de versão).
 - Preview local sem dependências: `npm run preview` (`tools/serve.mjs`, porta 3000).
 - CI/Deploy: `.github/workflows/ci.yml` roda `npm ci` + `npm test` em Pull Requests; `.github/workflows/pages.yml` testa e publica `www/` no GitHub Pages a cada push na `main` (URL: `https://althp.github.io/VIDA-/`).
-- Estado do último deploy verificado: no workflow #12, os testes passaram; o primeiro passo de publicação falhou ao localizar o artefato do Pages. A repetição do job de deploy concluiu com sucesso. A publicação não está bloqueada neste momento.
+- Último deploy verificado: workflow #25 (`50285907728`), concluído com sucesso. O incidente de artefato do workflow #12 permanece registrado na Fase 2.
 - Repositório: `https://github.com/Althp/VIDA-` (público; o código e o histórico são visíveis; os dados pessoais permanecem no aparelho, salvo quando o usuário opta por sincronizar com o Drive).
 - Headers de segurança/cache para Cloudflare Pages em `www/_headers` (ignorado pelo GitHub Pages; útil se migrar para Cloudflare).
 - iOS: workflow `.github/workflows/ios.yml` roda manualmente (`workflow_dispatch`), para não gastar minutos macOS a cada push.
@@ -158,8 +158,6 @@ Limitações atuais: sincronização manual; exige internet e autorização Goog
 
 - [x] Corrigir o ícone de nuvem ausente no cartão de sincronização da tela inicial. O sprite agora define `i-cloud`, usado por `home.js`; regressão coberta no teste de interface.
 
-## Ideias candidatas para priorização
-
 ## Prioridades escolhidas para execução
 
 ### Prioridade 1 — Revisão responsiva e acessibilidade
@@ -191,20 +189,72 @@ Limitações atuais: sincronização manual; exige internet e autorização Goog
 - Critério de aceite implementado: horizonte de 30/90 dias, transferências refletidas nas contas de origem/destino, ausência de duplicação das contas fixas já lançadas e separação entre lançamentos futuros cadastrados e recorrências estimadas.
 - Limite funcional: a projeção só estima movimentos futuros já cadastrados como lançamentos ou recorrências; não prevê valores futuros a partir do histórico nem garante disponibilidade dos valores.
 
-## Outras ideias para priorização futura
+## Etapa de estabilização — antes da Prioridade 5
 
-- [ ] **Bloquear o zoom no app:** avaliar desativar os gestos de ampliação dentro da interface. Definir o escopo (por exemplo, pinça/toque duplo) e verificar o impacto antes de priorizar. **Atenção de acessibilidade:** não bloquear o zoom do navegador ou do sistema sem uma alternativa equivalente de ampliação de texto; a revisão da Prioridade 1 mantém o zoom disponível. Esta proposta não altera o comportamento atual.
+Estado: pendente. As prioridades 1–4 foram implementadas; o CI verde do PR #23 não comprova cobertura específica de todos os novos recursos.
 
-- [ ] **Importar extratos bancários CSV/OFX:** permitir mapear colunas, pré-visualizar lançamentos e detectar possíveis duplicatas antes da importação. Criar backup antes de aplicar e exigir confirmação final; manter o processamento no aparelho.
+- [ ] Reconciliar ROADMAP, README, CHANGELOG, versão publicada, schema, contagem real dos testes e estado do deploy. Registrar evidências e distinguir versão publicada de versão proposta.
+- [ ] Adicionar testes dedicados aos modelos: criar, editar, excluir, preencher formulário sem gravar lançamento, cancelar, confirmar, persistir e mesclar entre dispositivos.
+- [ ] Adicionar testes dedicados à projeção de 30/90 dias: saldo inicial com e sem fechamento, datas-limite, receitas/despesas, transferências, recorrências já materializadas, saldo mínimo e ausência de mutações nos dados.
+- [ ] Validar migração de schema v3 para v4 com backup verificável, restauração, preservação integral de registros e comportamento de sincronização entre dispositivos em versões diferentes; impedir perda silenciosa ou downgrade de dados novos.
+- [ ] Revisar o calendário da Agenda (alinhamento de dias, grade, seleção, navegação mensal, eventos, tarefas e responsividade); reproduzir a anomalia visual relatada pelo usuário, corrigir somente problemas confirmados e verificar no iPhone.
+- [ ] Revalidar interface em Safari/PWA no iPhone, incluindo interação por toque e acessibilidade, e registrar navegador, versão e cenários efetivamente testados.
+
+Critério de aceite: testes dedicados aprovados, nenhuma perda ou duplicação de registros nos cenários testados, calendário verificado, documentação reconciliada, CI e deploy verdes. Não declarar testes físicos concluídos sem evidência. Preservar o funcionamento offline, o Drive e os dados existentes.
+
+## Próximas prioridades aprovadas
+
+### Prioridade 5 — Central de segurança da sincronização
+
+- [ ] Exibir última sincronização concluída por aparelho, estados de autorização, erros e pendências efetivamente verificáveis; não inferir sucesso nem status remoto sem evidência.
+- [ ] Registrar histórico de sincronizações e identificar os backups disponíveis; oferecer prévia, confirmação explícita e recuperação segura antes de substituir dados.
+- [ ] Avaliar e implementar sincronização automática opcional a cada minuto enquanto a PWA estiver aberta, autorizada e conectada, sem sobrepor operações. Permitir desativar e preservar sincronização manual. Não prometer execução em segundo plano no iOS.
+- [ ] Proteger dados contra conflitos, falhas de autorização, falhas de rede e diferenças de schema entre aparelhos; testar interrupção e recuperação sem perdas.
+
+Critério de aceite: dois aparelhos conseguem sincronizar, recuperar e identificar erros sem sobrescrita silenciosa; horário de sucesso só avança depois do upload concluído; controles manuais continuam funcionando.
+
+### Prioridade 6 — Importação de extratos bancários CSV/OFX
+
+- [ ] Importar arquivos localmente, mapear colunas, datas, valores e conta bancária.
+- [ ] Pré-visualizar lançamentos, identificar possíveis duplicatas e permitir seleção/correção antes da confirmação.
+- [ ] Integrar importação à conciliação diária por conta, preservando lançamentos existentes, histórico e saldos.
+- [ ] Gerar backup antes da aplicação e disponibilizar recuperação; não transmitir extratos a servidores externos.
+
+Critério de aceite: importação confirmada apenas pelo usuário; repetir o mesmo extrato não cria duplicatas inadvertidamente; divergências são verificáveis por conta e data.
+
+### Prioridade 7 — Sugestões de categoria e conta
+
+- [ ] Usar descrições, tipos e histórico de lançamentos para sugerir categorias e contas válidas, sem alterar registros anteriores.
+- [ ] Permitir revisão, alteração ou rejeição da sugestão antes de salvar; nunca gravar automaticamente.
+- [ ] Preservar privacidade: processamento local, sem serviços externos ou custos adicionais.
+
+Critério de aceite: sugestões coerentes com o histórico, editáveis, sem persistência antes da confirmação.
+
+### Prioridade 8 — Painel inicial personalizável
+
+- [ ] Escolher, reordenar e ocultar cartões e indicadores do início; manter navegação simples no iPhone e desktop.
+- [ ] Preservar visibilidade dos alertas essenciais de segurança/backup e acesso rápido à sincronização.
+- [ ] Salvar preferências localmente e oferecer restauração do padrão.
+
+Critério de aceite: preferências persistem após fechar e reabrir o app, sem ocultar alertas críticos nem alterar dados financeiros.
+
+### Prioridade 9 — Controle de zoom e gestos no app
+
+- [ ] Reproduzir ampliações involuntárias no iPhone e identificar causas (campos de entrada, toque duplo ou pinça).
+- [ ] Corrigir ampliações acidentais no escopo necessário, mantendo o zoom intencional do navegador/sistema ou alternativa equivalente para ampliação de texto; não bloquear zoom global indiscriminadamente.
+- [ ] Validar interação por toque, leitura, acessibilidade e navegação no Safari/PWA.
+
+Critério de aceite: ampliação involuntária corrigida sem regressão de acessibilidade ou perda de funcionalidade.
+
+## Entregas adicionais já realizadas
+
 - [x] **Busca global (1.5.6):** pesquisar transações, compromissos e tarefas em uma única interface e abrir o item selecionado.
-- [ ] **Sugestões de categoria e conta:** usar lançamentos anteriores para sugerir categoria e conta ao registrar uma movimentação. A sugestão deve ser editável e exigir confirmação; nunca gravar automaticamente.
-- [ ] **Painel inicial personalizável:** permitir escolher, reordenar ou ocultar cartões e indicadores da tela inicial, mantendo alertas essenciais visíveis e oferecendo opção para restaurar o padrão. Salvar preferências localmente.
-- [ ] **Central de segurança da sincronização:** reunir por aparelho a última sincronização concluída, avisos e erros relevantes e acesso aos recursos de backup/recuperação; oferecer prévia e confirmação antes de restaurar dados, sem alterar silenciosamente registros. Exibir apenas estados que o app consiga confirmar.
 
 ## Ordem recomendada de execução
 
 1. **Fases 1–7:** concluídas conforme o estado documentado. O domínio próprio permanece opcional e não bloqueia o uso atual.
 2. **Prioridades 1–4:** concluídas em código e documentação; a Prioridade 1 foi verificada em Chromium remoto com viewports emulados.
-3. **Próxima priorização:** importação CSV/OFX, sugestões de categoria/conta, painel inicial personalizável e central de segurança da sincronização.
-4. **A cada release:** abrir PR, confirmar CI verde, confirmar o job `deploy` verde e verificar a versão publicada. Se somente a publicação falhar por indisponibilidade ou erro de artefato, avaliar e repetir o job `deploy`; não registrar a release como publicada antes de ele concluir com sucesso.
+3. **Estabilização:** concluir a etapa de estabilização, com evidências, antes de iniciar novas funcionalidades.
+4. **Prioridades 5–9:** central de segurança da sincronização → importação de extratos → sugestões de categoria/conta → painel personalizável → controle de zoom. Executar por PR separado, conforme critérios de aceite e autorização do proprietário.
+5. **A cada release:** abrir PR, confirmar CI verde, confirmar o job `deploy` verde e verificar a versão publicada. Se somente a publicação falhar por indisponibilidade ou erro de artefato, avaliar e repetir o job `deploy`; não registrar a release como publicada antes de ele concluir com sucesso.
 
