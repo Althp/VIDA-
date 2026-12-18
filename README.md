@@ -76,8 +76,8 @@ npm test
 
 Executa duas suítes:
 
-- `tools/smoke-test.mjs` (65 testes) — carrega os módulos em `vm` e valida lançamentos, CSV, backups, versão, mesclagem Drive simulada entre aparelhos, conflitos, exclusões, modelos, projeções, migração v3 → v4 e bloqueio de snapshots de schema futuro e regressões de primeira sincronização.
-- `tools/ui-test.mjs` (17 testes) — monta o app no jsdom e simula navegação, lançamentos, calendário, backup, modelos (criação/edição/uso/exclusão), projeção 30/90 dias e painel Drive.
+- `tools/smoke-test.mjs` (69 testes) — carrega os módulos em `vm` e valida lançamentos, CSV, backups, versão, mesclagem Drive simulada entre aparelhos, conflitos, exclusões, modelos, projeções, migração v3 → v4 e bloqueio de snapshots de schema futuro e regressões de primeira sincronização.
+- `tools/ui-test.mjs` (19 testes) — monta o app no jsdom e simula navegação, lançamentos, calendário, backup, modelos (criação/edição/uso/exclusão), projeção 30/90 dias e painel Drive.
 
 Individualmente: `npm run test:smoke` e `npm run test:ui`. O GitHub Actions roda `npm test` em Pull Requests (`.github/workflows/ci.yml`) e antes de cada deploy no Pages (`.github/workflows/pages.yml`).
 
@@ -162,3 +162,12 @@ Observações:
 - O app funciona offline; os dados ficam somente no dispositivo. Use **Ajustes → Exportar dados** para guardar um backup.
 - No sideload, o ícone e o nome **Vida+** são aplicados pelo Capacitor (`capacitor.config.json`).
 
+
+
+### Personalização e sugestões (1.8.0 — proposta)
+
+- Novo lançamento: descrição e tipo geram sugestões de categoria/conta baseadas exclusivamente no histórico local; a aplicação é opcional, editável e não grava dados até salvar.
+- Início → Personalizar: escolha e ordene seis cartões, restaure o padrão ou cancele. As preferências são locais por aparelho e independentes da base financeira; segurança e backup permanecem acessíveis.
+- Toque: controles de formulário com fonte adequada e botões sem ampliação por toque duplo; zoom intencional continua disponível. A validação física em Safari/PWA permanece pendente.
+- Importação CSV/OFX adiada; exportação CSV existente não foi removida.
+- 88 testes aprovados localmente (69 de núcleo e 19 de interface); sem alteração do schema v4.

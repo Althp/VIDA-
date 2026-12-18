@@ -837,6 +837,36 @@ checkAsync('lista de arquivos paginada não ignora snapshots',async()=>{
   assert(files.length===2 && files[1].id==='last','ignorou segunda página');
 });
 
+check('sugestões locais: descrição, tipo, frequência, empate e vínculos válidos',()=>{
+  run("db=defaultDB(); db.transactions=[{id:'a',type:'expense',note:'Café da manhã',categoryId:'cat-food',accountId:'acc-bank'},{id:'b',type:'expense',note:'Cafe da manha',categoryId:'cat-food',accountId:'acc-bank'},{id:'c',type:'income',note:'Café da manhã',categoryId:'cat-salary',accountId:'acc-bank'},{id:'d',type:'expense',note:'Café da manhã',categoryId:'missing',accountId:'acc-bank'},{id:'e',type:'expense',note:'Café da manhã',categoryId:'cat-food',accountId:'missing'}]");
+  const before=run('JSON.stringify(db)');
+  assert(run("suggestTransaction('CAFE DA MANHA','expense').categoryId==='cat-food' && suggestTransaction('café da manhã','expense').accountId==='acc-bank'"),'normalização e frequência');
+  assert(run("suggestTransaction('café da manhã padaria','expense').categoryId==='cat-food' && suggestTransaction('café','expense')===null"),'similaridade conservadora');
+  assert(run("suggestTransaction('Café da manhã','income').categoryId==='cat-salary' && suggestTransaction('Café da manhã','transfer')===null"),'tipo');
+  assert(run('JSON.stringify(db)')===before,'alterou a base');
+  run("db.transactions.push({type:'expense',note:'Café da manhã',categoryId:'cat-home',accountId:'acc-bank'},{type:'expense',note:'Café da manhã',categoryId:'cat-home',accountId:'acc-bank'})");
+  assert(run("suggestTransaction('Café da manhã','expense')===null"),'empate deveria abster-se');
+});
+check('sugestões: parcelas de uma compra não superam compras independentes',()=>{
+  run("db=defaultDB(); db.transactions=[...Array.from({length:12},(_,i)=>({type:'expense',note:'Loja (1/12)',categoryId:'cat-shop',accountId:'acc-bank',installment:{group:'unique',index:i+1,total:12}})),{type:'expense',note:'Loja',categoryId:'cat-home',accountId:'acc-bank'},{type:'expense',note:'Loja',categoryId:'cat-home',accountId:'acc-bank'}]");
+  assert(run("suggestTransaction('Loja','expense').categoryId==='cat-home'"),'parcelas contadas como compras distintas');
+});
+check('layout: admite somente cartões conhecidos, sem duplicatas; recupera preferências inválidas',()=>{
+  const list=run("normalizeHomeLayout([{id:'goals',visible:false},{id:'goals',visible:true},{id:'sync',visible:false},null,{id:'balance',visible:'false'}])");
+  assert(list.length===6 && list[0].id==='goals' && list[0].visible===false && list.find(x=>x.id==='balance').visible,'normalização de preferências');
+  assert(!list.some(x=>x.id==='sync'),'segurança configurável');
+  run("localStorage.setItem(HOME_LAYOUT_KEY,'{invalid')");
+  assert(run('homeLayout().every(x=>x.visible)'),'fallback');
+  run('localStorage.removeItem(HOME_LAYOUT_KEY)');
+});
+check('zoom: viewport acessível, gestos limitados e fonte de campos',()=>{
+  const html=fs.readFileSync(path.join(root,'www','index.html'),'utf8');
+  const css=fs.readFileSync(path.join(root,'www','styles.css'),'utf8');
+  assert(!/user-scalable\s*=\s*no|maximum-scale\s*=\s*1(?:[",\s]|$)/i.test(html),'viewport bloqueia zoom');
+  assert(/button\s*\{\s*touch-action:\s*manipulation/.test(css) && !/touch-action:\s*none/.test(css),'gestos bloqueados');
+  assert(/\.code-box\s*\{\s*font-size:\s*16px/.test(css) && /@media\s*\(pointer:\s*coarse\)/.test(css),'proteção de foco');
+});
+
 await Promise.all(pending);
 let fail = 0;
 for (const r of results) {

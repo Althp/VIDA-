@@ -33,10 +33,82 @@ function backupNudgeHTML() {
   </button>`;
 }
 
+const HOME_LAYOUT_KEY = 'vidaplus.home.layout.v1';
+const HOME_CARDS = [
+  ['balance', 'Saldo e resumo mensal'], ['insights', 'Indicadores financeiros'],
+  ['quick', 'Ações rápidas'], ['agenda', 'Próximos 7 dias'],
+  ['goals', 'Metas'], ['assistant', 'Assessor'],
+];
+function normalizeHomeLayout(value) {
+  const ids = new Set(HOME_CARDS.map(([id]) => id));
+  const result = [];
+  for (const entry of Array.isArray(value) ? value : []) {
+    if (!entry || !ids.has(entry.id) || typeof entry.visible !== 'boolean') continue;
+    result.push({ id: entry.id, visible: entry.visible });
+    ids.delete(entry.id);
+  }
+  for (const id of ids) result.push({ id, visible: true });
+  return result;
+}
+function homeLayout() {
+  try { return normalizeHomeLayout(JSON.parse(localStorage.getItem(HOME_LAYOUT_KEY))); }
+  catch (_) { return normalizeHomeLayout(null); }
+}
+function openHomeLayoutSheet() {
+  let draft = homeLayout();
+  openSheet(`
+    ${sheetHead('Personalizar início')}
+    <p class="sheet-lead">Escolha os cartões e a ordem. Sincronização e avisos de backup ficam sempre disponíveis.</p>
+    <div id="home-layout-list"></div>
+    <button class="btn ghost" type="button" id="home-layout-reset">Restaurar padrão</button>
+    <div class="form-actions"><button class="btn ghost" type="button" data-close="1">Cancelar</button><button class="btn primary" type="button" id="home-layout-save">Salvar</button></div>
+  `, { onMount(sh) {
+    const list = sh.querySelector('#home-layout-list');
+    const draw = () => {
+      list.innerHTML = draft.map((entry, i) => {
+        const label = HOME_CARDS.find(([id]) => id === entry.id)[1];
+        return `<div class="home-layout-row"><label><input type="checkbox" data-home-visible="${entry.id}" ${entry.visible ? 'checked' : ''}> ${esc(label)}</label>
+          <button class="btn small ghost" type="button" data-home-move="-1" data-index="${i}" aria-label="Subir ${esc(label)}" ${i === 0 ? 'disabled' : ''}>↑</button>
+          <button class="btn small ghost" type="button" data-home-move="1" data-index="${i}" aria-label="Descer ${esc(label)}" ${i === draft.length - 1 ? 'disabled' : ''}>↓</button></div>`;
+      }).join('');
+    };
+    list.addEventListener('change', (e) => {
+      const id = e.target.dataset.homeVisible;
+      if (id) draft.find((entry) => entry.id === id).visible = e.target.checked;
+    });
+    list.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-home-move]');
+      if (!b || b.disabled) return;
+      const from = Number(b.dataset.index), to = from + Number(b.dataset.homeMove);
+      if (to < 0 || to >= draft.length) return;
+      [draft[from], draft[to]] = [draft[to], draft[from]];
+      draw();
+      list.querySelector('[data-index="' + to + '"][data-home-move="' + b.dataset.homeMove + '"]')?.focus();
+    });
+    sh.querySelector('#home-layout-reset').onclick = () => { draft = normalizeHomeLayout(null); draw(); };
+    sh.querySelector('#home-layout-save').onclick = () => {
+      try { localStorage.setItem(HOME_LAYOUT_KEY, JSON.stringify(draft)); }
+      catch (_) { toast('Não foi possível salvar as preferências'); return; }
+      closeSheet(); renderHome(); toast('Início personalizado');
+    };
+    draw();
+  } });
+}
+
 function renderHome() {
   const el = document.getElementById('view-home');
   if (!el) return;
   el.innerHTML = homeHTML();
+  // Cartões fixos ficam em suas posições; os opcionais ocupam os slots
+  // existentes na ordem escolhida. Os ocultos não permanecem na árvore.
+  const cards = new Map($$('[data-home-card]', el).map((node) => [node.dataset.homeCard, node]));
+  const slots = [...cards.values()].map((node) => {
+    const slot = document.createComment('home-card');
+    node.replaceWith(slot);
+    return slot;
+  });
+  const visible = homeLayout().filter((entry) => entry.visible && cards.has(entry.id));
+  slots.forEach((slot, i) => i < visible.length ? slot.replaceWith(cards.get(visible[i].id)) : slot.remove());
   el.onclick = onHomeClick;
 }
 
@@ -57,7 +129,7 @@ function homeHTML() {
 
   const tips = insights().slice(0, 3);
   const tipHtml = tips.length
-    ? `<div class="card insight-card">
+    ? `<div class="card insight-card" data-home-card="insights">
         ${tips.map((it) => `<div class="insight-item"><span class="insight-ic">${icon(it.icon)}</span><span>${formatRich(it.text)}</span></div>`).join('')}
         <div class="insight-foot"><button class="link-btn" type="button" data-home-go="finance">Ver finanças ${icon('chevron-right')}</button></div>
       </div>`
@@ -101,10 +173,11 @@ function homeHTML() {
         <div class="home-date">${esc(capitalize(fmtDateLong(today)))}</div>
         <div class="home-title">${greet}</div>
       </div>
+      <button class="btn small ghost home-customize-btn" type="button" data-home-customize>Personalizar</button>
       <button class="icon-btn accent home-search-btn" type="button" data-home-search aria-label="Buscar no Vida+">${icon('search')}</button>
     </div>
 
-    <div class="hero">
+    <div class="hero" data-home-card="balance">
       <div class="hero-label">${icon('wallet')}Saldo total</div>
       <div class="hero-balance">${esc(fmtMoney(balance))}</div>
       <div class="hero-row">
@@ -129,7 +202,7 @@ function homeHTML() {
     ${tipHtml}
     ${backupNudgeHTML()}
 
-    <div class="section">
+    <div class="section" data-home-card="quick">
       <div class="section-head"><h3 class="section-title">${icon('zap')}Ações rápidas</h3></div>
       <div class="quick-grid">
         <button class="quick-btn" type="button" data-home-quick="expense"><span class="quick-ic red">${icon('arrow-up-right')}</span><span>Despesa</span></button>
@@ -139,7 +212,7 @@ function homeHTML() {
       </div>
     </div>
 
-    <div class="section">
+    <div class="section" data-home-card="agenda">
       <div class="section-head">
         <h3 class="section-title">${icon('calendar')}Próximos 7 dias</h3>
         <button class="link-btn" type="button" data-home-go="agenda">Agenda ${icon('chevron-right')}</button>
@@ -147,7 +220,7 @@ function homeHTML() {
       ${upHtml}
     </div>
 
-    <div class="section">
+    <div class="section" data-home-card="goals">
       <div class="section-head">
         <h3 class="section-title">${icon('target')}Metas</h3>
         <button class="link-btn" type="button" data-home-go="goals">Ver todas ${icon('chevron-right')}</button>
@@ -155,7 +228,7 @@ function homeHTML() {
       ${goalsHtml || `<div class="card"><div class="empty compact">${icon('target')}<p>Crie uma meta de economia e acompanhe o progresso.</p><button class="btn small primary" type="button" data-home-go="goals">${icon('plus')}Nova meta</button></div></div>`}
     </div>
 
-    <div class="section">
+    <div class="section" data-home-card="assistant">
       <button class="action-btn" type="button" data-home-go="assistant" style="width:100%">
         <span class="quick-ic" style="background:var(--accent-soft);color:var(--accent)">${icon('sparkles')}</span>
         <span><span style="display:block">Falar com o assessor</span><small style="display:block;font-weight:500;color:var(--muted);font-size:12px">Registre gastos e compromissos por mensagem</small></span>
@@ -164,6 +237,7 @@ function homeHTML() {
 }
 
 function onHomeClick(e) {
+  if (e.target.closest('[data-home-customize]')) { openHomeLayoutSheet(); return; }
   if (e.target.closest('[data-home-search]')) {
     openGlobalSearch();
     return;
