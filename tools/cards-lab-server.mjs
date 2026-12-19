@@ -2,6 +2,11 @@
 import http from 'node:http';
 import {readFile} from 'node:fs/promises';
 const files=new Map([
+  ['/tools/vida-v5-app.html',['../www/index.html','text/html; charset=utf-8']],
+  ['/tools/vida-v5-app-flag.js',['./vida-v5-app-flag.js','text/javascript; charset=utf-8']],
+  ['/tools/vida-v5-app.mjs',['./vida-v5-app.mjs','text/javascript; charset=utf-8']],
+  ['/www/styles.css',['../www/styles.css','text/css; charset=utf-8']],
+  ...['core','tasks','agenda','main'].map(name=>['/www/js/'+name+'.js',['../www/js/'+name+'.js','text/javascript; charset=utf-8']]),
   ['/tools/operational-lab.mjs',['./operational-lab.mjs','text/javascript; charset=utf-8']],
   ['/www/js/operational-form-plan.js',['../www/js/operational-form-plan.js','text/javascript; charset=utf-8']],['/www/js/operational-invariants.mjs',['../www/js/operational-invariants.mjs','text/javascript; charset=utf-8']],
   ['/www/js/transaction-form-plan.js',['../www/js/transaction-form-plan.js','text/javascript; charset=utf-8']],
@@ -18,6 +23,18 @@ http.createServer(async(req,res)=>{
   const f=files.get(req.url);
   if(req.method!=='GET'||!f){res.writeHead(404);res.end();return}
   try{let data=await readFile(new URL(f[0],import.meta.url));const oauth=req.url==='/tools/vida-v5-oauth.html';
+    if(req.url==='/tools/vida-v5-app.html'){
+      data=data.toString()
+        .replace(/<link rel="(?:manifest|apple-touch-icon|icon)"[^>]*>/g,'')
+        .replace('href="styles.css"','href="/www/styles.css"')
+        .replace('<div id="app">','<div id="app" inert>')
+        .replace('<main id="views">','<header style="padding:12px;text-align:center;background:#ffe6a0;color:#442d00"><strong>Homologação local — somente dados fictícios</strong><div id="actual-ui-status" role="status">Inicializando…</div></header><main id="views">')
+        .replace(/<button class="tab[^"]*" type="button" data-tab="(?:home|finance|assistant)"[^>]*>[\s\S]*?<\/button>/g,'')
+        .replace(/<script src="js\/(?!core\.js|operational-form-plan\.js|tasks\.js|agenda\.js|main\.js)[^"]+"><\/script>/g,'')
+        .replaceAll('src="js/','src="/www/js/')
+        .replace('<script src="/www/js/core.js">','<script src="/tools/vida-v5-app-flag.js"></script><script src="/www/js/core.js">')
+        .replace('</body>','<dialog id="actual-ui-review" style="width:min(90vw,420px);max-height:85vh;padding:20px;border-radius:16px;border:1px solid #aaa"><h2>Revisar alteração V5</h2><p></p><ul></ul><div class="form-actions"><button type="button" class="btn ghost" data-lab-cancel>Cancelar</button><button type="button" class="btn primary" data-lab-approve>Confirmar</button></div></dialog><script type="module" src="/tools/vida-v5-app.mjs"></script></body>');
+    }
     if(oauth)data=data.toString().replace('<body>','<body data-oauth-lab="true">').replace('</head>','<script src="https://accounts.google.com/gsi/client" async></script></head>');
     res.writeHead(200,{'Content-Type':f[1],'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':oauth?"default-src 'none'; script-src 'self' https://accounts.google.com; style-src 'unsafe-inline' https://accounts.google.com; connect-src https://accounts.google.com https://www.googleapis.com; frame-src https://accounts.google.com; form-action 'none'; base-uri 'none'":"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'" });res.end(data)}catch{res.writeHead(500);res.end()}
 }).listen(port,'127.0.0.1',()=>console.log('Homologação: http://127.0.0.1:'+port+'/tools/cards-lab.html'));

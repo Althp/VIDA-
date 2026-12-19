@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.8 — 2026-12-19 (proposta, homologação)
+
+- Formulários reais de Tarefas e Agenda conectados ao controlador assíncrono V5 em rota loopback, com revisão, backup verificado, undo e isolamento de armazenamento.
+- 211 testes locais aprovados e Chromium em três dimensões. Produção V4 mantida; restantes rotas, OAuth real e aparelhos físicos pendentes.
+
 ## 1.8.7 — 2026-12-19 (proposta, homologação)
 
 - Planejamento compartilhado de operações e ajustes, recorrência atômica, desfazer do Assessor e proteção de novas violações operacionais.

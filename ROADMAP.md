@@ -495,6 +495,8 @@ Execução em branches isoladas e PRs com revisão, sem merge pelo agente. 7A–
 
 **Continuação 7D — proposta 1.8.7:** planejadores de tarefas, agenda, contas, categorias/orçamentos, metas, modelos, recorrências, fechamentos e ajustes compartilhados entre os formulários V4 e o candidato V5; desfazer do Assessor em lote, operações fictícias revisadas, novas invariantes de referência/duplicação. 208 testes locais aprovados e Chromium em três dimensões. Persistência produtiva permanece V4 e ainda faltam adaptador assíncrono da interface operacional completa, OAuth/Drive reais e testes físicos. Ver [docs/CICLO-7D-OPERACOES.md](docs/CICLO-7D-OPERACOES.md). PR #42 continua em revisão; não promover nem ativar V5.
 
+**Continuação 7D — proposta 1.8.8:** formulários reais de Tarefas e Agenda executados em shell loopback isolado, com adaptador assíncrono V5, prévia, confirmação, backup, desfazer por recibo e rejeição de revisão obsoleta. 211 testes locais aprovados e Chromium em três dimensões. Próximo: formulários financeiros reais e demais módulos, Assessor integral, importação/recuperação e sincronização no mesmo shell; OAuth/Drive real e testes físicos permanecem gates. Ver [docs/CICLO-7D-INTERFACE-REAL.md](docs/CICLO-7D-INTERFACE-REAL.md). Sem merge ou promoção.
+
 ### C7.9 — Matriz mínima de critérios de aceite
 
 | Caso | Critério verificável |

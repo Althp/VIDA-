@@ -31,6 +31,7 @@ function refresh() {
 }
 
 function switchTab(tab) {
+  if (ISOLATED_V5_APP && !['tasks','agenda'].includes(tab)) { toast('Módulo ainda não integrado'); return; }
   if (!['home', 'finance', 'agenda', 'tasks', 'assistant'].includes(tab)) tab = 'home';
   state.tab = tab;
   haptic('light');
@@ -194,7 +195,7 @@ function init() {
   registerServiceWorker();
 }
 
-if (typeof document !== 'undefined') {
+if (typeof document !== 'undefined' && !ISOLATED_V5_APP) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 }

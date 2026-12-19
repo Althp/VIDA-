@@ -149,7 +149,7 @@ function onAgendaClick(e) {
   const evBtn = e.target.closest('[data-ev-id]');
   if (evBtn) { openEventSheet(evBtn.dataset.evId); return; }
 
-  if (e.target.closest('[data-ag-rules]')) { openRulesSheet(); return; }
+  if (e.target.closest('[data-ag-rules]')) { if (!ISOLATED_V5_APP) openRulesSheet(); else toast('Contas fixas ainda não integradas'); return; }
 
   const act = e.target.closest('[data-ag-act]');
   if (!act) return;
@@ -238,7 +238,7 @@ function openEventSheet(arg) {
           notified: false,
         };
         const eventId = existing ? existing.id : uid();
-        if (!commitOperationalRecord('events',eventId,data,!!existing)) return;
+        performOperationalRecord('events',eventId,data,!!existing, () => {
         const ev = db.events.find(x=>x.id===eventId);
         if (nativeNotifications()) {
           scheduleNativeReminder(ev).then((ok) => {
@@ -251,6 +251,7 @@ function openEventSheet(arg) {
         closeSheet(true);
         refresh();
         toast(existing ? 'Evento atualizado' : 'Evento salvo');
+        });
       });
       const del = sh.querySelector('#ev-del');
       if (del) {
@@ -261,11 +262,12 @@ function openEventSheet(arg) {
             confirmLabel: 'Excluir',
             danger: true,
             onConfirm() {
-              if (!removeOperationalRecord('events',existing.id)) return;
+              performRemoveOperationalRecord('events',existing.id, () => {
               cancelNativeReminder(existing.id);
               closeSheet(true);
               refresh();
               toast('Evento excluído');
+              });
             },
           });
         });

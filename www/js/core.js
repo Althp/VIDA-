@@ -4,7 +4,7 @@
    Vida+ — núcleo: utilitários, armazenamento, cálculos, UI base
    ============================================================ */
 
-const APP_VERSION = '1.8.7';
+const APP_VERSION = '1.8.8';
 const STORAGE_KEY = 'vidaplus.v2';
 const DB_VERSION = 4;
 const AUTOBACKUP_KEY = 'vidaplus.autobackup';
@@ -434,6 +434,7 @@ function syncMergeDatabases(local, remote) {
 }
 
 function saveDB() {
+  if (ISOLATED_V5_APP) { toast("Gravação V4 bloqueada na homologação"); return false; }
   try {
     if (typeof localStorage !== 'undefined') {
       let previous = null;
@@ -456,11 +457,49 @@ function saveDB() {
   return false;
 }
 
-let db = loadDB();
+// Only the loopback lab serves the opt-in boot script. Production never sets it.
+const ISOLATED_V5_APP = globalThis.VIDA_REAL_UI_LAB === true &&
+  typeof location !== 'undefined' && location.hostname === '127.0.0.1' &&
+  location.pathname === '/tools/vida-v5-app.html';
+let db = ISOLATED_V5_APP ? defaultDB('Homologação') : loadDB();
+let operationalAdapter = null;
+function bindOperationalLab(adapter, initial) {
+  if (!ISOLATED_V5_APP || operationalAdapter || initial.db.version !== 5) throw Error('Homologação indisponível');
+  operationalAdapter = adapter;
+  db = initial.db;
+}
+// Success effects are synchronous in V4, and occur only after verified commit in V5.
+function performOperationalPlan(commands, success) {
+  if (!ISOLATED_V5_APP) { if (commitOperationalPlan(commands)) success(null); return; }
+  if (!operationalAdapter) { toast('Controlador indisponível'); return; }
+  return operationalAdapter.commit(commands).then(result => {
+    if (!result) return;
+    db = result.state.db;
+    success(result.receipt);
+  }, e => toast(e.message));
+}
+function performOperationalRecord(collection,id,fields,edit,success) {
+  try { return performOperationalPlan(VidaOperationalPlan.upsert(db,collection,id,fields,{edit}),success); }
+  catch(e) { toast(e.message); }
+}
+function performRemoveOperationalRecord(collection,id,success) {
+  try { return performOperationalPlan(VidaOperationalPlan.remove(db,collection,id),success); }
+  catch(e) { toast(e.message); }
+}
+function performOperationalUndo(receipt, legacy, success) {
+  if (!ISOLATED_V5_APP) { legacy(); return; }
+  if (!operationalAdapter || !receipt) { toast('Desfazer indisponível'); return; }
+  return operationalAdapter.undo(receipt).then(result => {
+    if (!result) return;
+    db = result.state.db;
+    success();
+  }, e => toast(e.message));
+}
 
 // The V4 branch keeps synchronous persistence and publishes effects only after
 // a successful save. The same pure command plans are reviewed by V5 in the lab.
 function commitOperationalPlan(commands) {
+  if (ISOLATED_V5_APP) { toast("Fluxo ainda não integrado ao V5"); return false; }
   const before = db;
   try { db = VidaOperationalPlan.apply(db, commands); }
   catch (e) { toast(e.message); return false; }
@@ -847,6 +886,7 @@ function applyTheme() {
    ============================================================ */
 
 function nativeNotifications() {
+  if (ISOLATED_V5_APP) return null;
   try {
     const c = window.Capacitor;
     if (c && c.Plugins && c.Plugins.LocalNotifications) return c.Plugins.LocalNotifications;
@@ -854,6 +894,7 @@ function nativeNotifications() {
   return null;
 }
 function haptic(kind) {
+  if (ISOLATED_V5_APP) return;
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(kind === 'success' ? [12, 40, 18] : 8);
   } catch (e) { /* ignora */ }

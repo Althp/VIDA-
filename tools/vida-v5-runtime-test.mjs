@@ -398,3 +398,45 @@ test('shared settings patch preserves unknown fields, rejects metadata injection
   await forms.confirm(forms.previewUndo(result.receipt),true);
   assert.deepEqual(a.get().db.settings,s.db.settings);
 });
+
+import {createUIAdapter,isolatedStorage} from './vida-v5-app.mjs';
+import {createV5FormController} from '../www/js/vida-v5-forms.mjs';
+test('actual UI adapter cancels without persistence, publishes only after reviewed V5 commit and supports undo',async()=>{
+  const storage=memory(),{a}=await setup(storage,'actual-ui');
+  const initial=a.get(),forms=createV5FormController(a),states=[];
+  let approved=false;
+  const adapter=createUIAdapter(forms,initial,async()=>approved,s=>states.push(s));
+  const commands=globalThis.VidaOperationalPlan.upsert(initial.db,'tasks','ui-task',{title:'Teste',done:false});
+  assert.equal(await adapter.commit(commands),null);
+  assert.equal(a.get().revision,initial.revision);assert.equal(states.length,0);
+  approved=true;
+  const r=await adapter.commit(commands);
+  assert.equal(r.state.db.tasks[0].title,'Teste');assert.equal(states.length,1);
+  await adapter.undo(r.receipt);
+  assert.equal(a.get().db.tasks.length,0);assert.equal(states.length,2);
+  assert.equal(storage.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED');
+});
+test('actual UI adapter rejects double confirmation and changes from a second tab',async()=>{
+  const {a}=await setup(memory(),'actual-ui'),initial=a.get(),forms=createV5FormController(a);
+  let resolveReview;const adapter=createUIAdapter(forms,initial,()=>new Promise(r=>{resolveReview=r}));
+  const commands=globalThis.VidaOperationalPlan.upsert(initial.db,'tasks','ui-task',{title:'Teste',done:false});
+  const pending=adapter.commit(commands);
+  await assert.rejects(adapter.commit(commands),/andamento/);
+  const other=createV5FormController(a);
+  const unrelated=globalThis.VidaOperationalPlan.upsert(initial.db,'tasks','other',{title:'Outra aba',done:false});
+  await other.confirm(other.preview(initial.revision,unrelated),true);
+  resolveReview(true);
+  await assert.rejects(pending,/desatualizada/);
+  assert.equal(a.get().db.tasks.length,1);assert.equal(a.get().db.tasks[0].id,'other');
+  await assert.rejects(adapter.commit(commands),/desatualizado/);
+});
+test('actual UI storage adapter never accesses production or other lab namespaces',()=>{
+  const storage=memory(),isolated=isolatedStorage(storage),key=LAB_PREFIX+'actual-ui.state';
+  for(const wrong of ['vidaplus.v2','vidaplus.autobackup',LAB_PREFIX+'other.state']){
+    assert.throws(()=>isolated.getItem(wrong),/fora/);
+    assert.throws(()=>isolated.setItem(wrong,'broken'),/fora/);
+    assert.throws(()=>isolated.removeItem(wrong),/fora/);
+  }
+  isolated.setItem(key,'value');assert.equal(isolated.getItem(key),'value');
+  assert.equal(storage.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED');
+});
