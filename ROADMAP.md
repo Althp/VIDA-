@@ -491,6 +491,8 @@ Execução em branches isoladas e PRs com revisão, sem merge pelo agente. 7A–
 
 **Interface financeira do candidato:** lançamentos fictícios já podem ser criados, editados, excluídos e desfeitos mediante prévia, confirmação, backup e validação dos vínculos pelo controlador V5 no laboratório isolado. Isso não substitui as telas de produção V4 nem encerra o bloqueio de integração assíncrona dos demais fluxos.
 
+**Continuação 7D — proposta 1.8.6:** o formulário real de lançamentos e a revisão financeira do Assessor compartilham um planejador puro com o candidato V5; a produção continua gravando em V4. O candidato recebeu lote assíncrono protegido, desfazer por revisão, importação revisada, agendador opt-in, rota OAuth isolada com verificação da pasta e política conservadora de retenção (sem excluir snapshots). 201 testes locais aprovados e emulação Chromium de três dimensões sem overflow. Ver [docs/CICLO-7D-FORMULARIOS-OAUTH.md](docs/CICLO-7D-FORMULARIOS-OAUTH.md). **Ainda pendente:** encaminhar todos os fluxos operacionais ao V5, OAuth real, testes físicos e revisão/aprovação. Não considerar a 7D concluída nem ativar a migração.
+
 ### C7.9 — Matriz mínima de critérios de aceite
 
 | Caso | Critério verificável |

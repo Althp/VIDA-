@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.6 — 2026-12-19 (proposta, homologação)
+
+- Planejador compartilhado de lançamentos e revisão financeira do Assessor; persistência V4 mantida em produção.
+- Candidato V5 com lote confirmado, undo por revisão, importação, scheduler e rota OAuth exclusivamente de teste, pasta verificada e retenção conservadora.
+- 201 testes locais aprovados, validação Chromium em três dimensões. OAuth real, aparelhos físicos e demais rotas operacionais seguem pendentes; migração V5 desativada.
+
 ## 1.8.2 — 2026-12-18 (proposta)
 
 - Revisão explícita de compras por cartão e conta informada, pagamento integral/parcial/antecipado como transferência, sem duplicar despesa.

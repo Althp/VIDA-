@@ -238,3 +238,75 @@ test('generic save preserves unknown top-level fields and stamps settings instea
   d=a.get().db;d.settings.name='Novo';await a.saveLedger(a.previewLedger(d),true);assert.equal(a.get().db.meta.sync.settings.device,'a');
   d=a.get().db;d.transactions[0]._sync={at:99999999999999,device:'injected'};await a.saveLedger(a.previewLedger(d),true);assert.equal(a.get().db.transactions[0]._sync,undefined);
 });
+
+test('form controller applies a multi-collection mutation atomically, rejects stale and double confirms, and undoes by revision',async()=>{
+  const {createV5FormController}=await import('../www/js/vida-v5-forms.mjs');
+  const {a,storage}=await setup(),forms=createV5FormController(a);
+  const revision=a.get().revision;
+  const command=[{collection:'tasks',action:'create',id:'atomic-task',record:{id:'atomic-task',title:'Tarefa'}},
+    {collection:'chat',action:'create',id:'atomic-chat',record:{id:'atomic-chat',text:'Confirmação'}}];
+  const proposal=forms.preview(revision,command);
+  command[0].record.title='Alteração posterior';
+  await assert.rejects(forms.confirm(proposal,false),/Confirmação/);
+  const result=await forms.confirm(proposal,true);
+  assert.equal(result.state.db.tasks[0].title,'Tarefa');
+  assert.equal(result.state.db.chat[0].id,'atomic-chat');
+  await assert.rejects(forms.confirm(proposal,true),/já utilizada/);
+  assert.throws(()=>forms.preview(revision,command),/desatualizado/);
+  await forms.confirm(forms.previewUndo(result.receipt),true);
+  assert.equal(a.get().db.tasks.length,0);assert.equal(a.get().db.chat.length,0);
+  assert.equal(storage.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED');
+});
+test('form controller rejects partial batches and stale undo after unrelated changes',async()=>{
+  const {createV5FormController}=await import('../www/js/vida-v5-forms.mjs');
+  const {a}=await setup(),forms=createV5FormController(a);await charged(a);
+  const rev=a.get().revision;
+  const task={collection:'tasks',action:'create',id:'batch-task',record:{id:'batch-task',title:'Tarefa'}};
+  assert.throws(()=>forms.preview(rev,[task,{collection:'transactions',action:'delete',id:'demo-single'}]),/vinculado|fatura/);
+  assert.equal(a.get().db.tasks.length,0);assert.equal(a.get().revision,rev);
+  const result=await forms.confirm(forms.preview(rev,[task]),true);
+  await a.backup();
+  assert.throws(()=>forms.previewUndo(result.receipt),/desatualizado/);
+});
+test('auto scheduler is opt-in, foreground eligibility guarded, non-overlapping and pauses on uncertainty',async()=>{
+  const {createV5AutoSync}=await import('../www/js/vida-v5-auto.mjs');
+  let eligible=false,calls=0,callback=null,release,fail=false;
+  const routes={syncAutomatic:async ok=>{assert.equal(ok,true);calls++;if(fail)throw Error('HTTP 401');return new Promise(resolve=>release=resolve)}};
+  const scheduler=createV5AutoSync({routes,eligible:()=>eligible,schedule:fn=>{callback=fn;return 7},cancel:id=>{assert.equal(id,7);callback=null}});
+  assert.equal((await scheduler.tick()).status,'skipped');scheduler.start();assert.ok(callback);
+  assert.equal((await scheduler.tick()).status,'skipped');eligible=true;
+  const running=scheduler.tick();assert.equal((await scheduler.tick()).status,'skipped');
+  release({status:'synced'});assert.equal((await running).status,'synced');assert.equal(calls,1);
+  fail=true;assert.equal((await scheduler.tick()).status,'paused');
+  assert.equal((await scheduler.tick()).status,'skipped');assert.equal(calls,2);
+  scheduler.resumeAfterReview();assert.equal(scheduler.state().blocked,false);
+  scheduler.stop();assert.equal(callback,null);
+});
+
+test('real transaction-sheet planner also commits through V5 preserving centavo split and group atomicity',async()=>{
+  await import('../www/js/transaction-form-plan.js');
+  const {createV5FormController}=await import('../www/js/vida-v5-forms.mjs');
+  const {a}=await setup(),forms=createV5FormController(a);let i=0;
+  const state=a.get();
+  const plan=globalThis.VidaTransactionPlan.plan(state.db.transactions,{action:'create',data:{type:'expense',accountId:'demo-bank',categoryId:null,toAccountId:null,amount:10000,date:'2027-01-31',note:'Compra'},parts:3,totalMode:true,uid:()=> 'test-'+(++i),now:()=>0});
+  assert.deepEqual(plan.amounts,[3334,3333,3333]);
+  assert.deepEqual(plan.commands.map(c=>c.record.date),['2027-01-31','2027-02-28','2027-03-31']);
+  const saved=await forms.confirm(forms.preview(state.revision,plan.commands),true);
+  assert.equal(saved.state.db.transactions.filter(r=>r.note==='Compra').reduce((s,t)=>s+t.amount,0),10000);
+  const remove=globalThis.VidaTransactionPlan.plan(saved.state.db.transactions,{action:'delete',id:plan.commands[1].id});
+  assert.equal(remove.commands.length,3);
+  await forms.confirm(forms.preview(saved.state.revision,remove.commands),true);
+  assert.equal(a.get().db.transactions.filter(r=>r.note==='Compra').length,0);
+});
+test('real Assessor financial review planner can register payment through V5 without new expense or allocation',async()=>{
+  await import('../www/js/transaction-form-plan.js');
+  const {createV5FormController}=await import('../www/js/vida-v5-forms.mjs');
+  const {a}=await setup(),forms=createV5FormController(a),state=a.get();
+  const draft={id:'review-payment',kind:'payment',accountId:'demo-bank',toAccountId:'demo-card',amount:30000,date:asOf};
+  const result=globalThis.VidaTransactionPlan.assistantRows(state.db,draft,{today:asOf,validDate:d=>d===asOf});
+  assert.equal(result.total,30000);assert.equal(result.rows[0].type,'transfer');
+  const saved=await forms.confirm(forms.preview(state.revision,result.rows.map(record=>({collection:'transactions',action:'create',id:record.id,record}))),true);
+  assert.equal(saved.state.db.transactions.length,state.db.transactions.length+1);
+  assert.equal(saved.state.db.cardPaymentAllocations.length,0);
+  assert.equal(saved.state.db.transactions.filter(t=>t.type==='expense').length,state.db.transactions.filter(t=>t.type==='expense').length);
+});

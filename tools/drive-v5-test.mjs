@@ -50,3 +50,27 @@ test('duplicate or forked immutable histories block subsequent writes',async()=>
   drive.files.set('fork',{...head,id:'fork',name:'vida-plus-v5-a-fork.json',raw:JSON.stringify({...JSON.parse(head.raw),digest:'wrong'})});
   await assert.rejects(a.observe(),/inválido/);
 });
+
+test('homologation folder must be explicitly marked and token cannot be reused after expiry',async()=>{
+  const {createHomologationDrive}=await import('./vida-v5-oauth.mjs');
+  let now=1000,posts=0;
+  const fetcher=async(url,opts)=>{
+    assert.equal(opts.headers.Authorization,'Bearer test');
+    if(opts.method==='POST'){posts++;const data=JSON.parse(opts.body);assert.match(data.name,/HOMOLOGACAO V5/);assert.equal(data.appProperties.vidaEnvironment,'vida-v5-homologacao-1');return Response.json({id:'test-folder'})}
+    const id=new URL(url).pathname.split('/').at(-1);
+    return Response.json({id,name:id==='test-folder'?'VIDA+ HOMOLOGACAO V5 - abc':'Vida+',mimeType:'application/vnd.google-apps.folder',trashed:false,appProperties:{vidaEnvironment:'vida-v5-homologacao-1'}});
+  };
+  const lab=createHomologationDrive({fetcher,token:'test',expiresAt:10000,now:()=>now,cryptoProvider:webcrypto});
+  await assert.rejects(lab.verify('production-folder'),/homologação/);
+  assert.equal(await lab.createFolder(),'test-folder');assert.equal(posts,1);
+  now=9999;await assert.rejects(lab.verify('test-folder'),/expirada/);assert.equal(posts,1);
+});
+test('snapshot retention stops new uploads at policy limit without deleting history',async()=>{
+  const {V5_SNAPSHOT_LIMIT}=await import('../www/js/drive-v5.mjs');
+  const drive=fakeDrive(),p=await prepareMigration(JSON.stringify(labV4()),{cryptoProvider:webcrypto});
+  const raw=JSON.stringify(p.db),transport=createDriveV5Transport({fetcher:drive.fetcher,token:'test',folderId:'folder',device:'a',cryptoProvider:webcrypto});
+  // Use a list-only fixture to prove the retention report cannot delete.
+  for(let i=0;i<V5_SNAPSHOT_LIMIT;i++)drive.files.set('f'+i,{id:'f'+i,name:'vida-plus-v5-a-'+i+'.json',mimeType:'application/json',parents:['folder'],raw:'corrupt'});
+  assert.deepEqual(await transport.retention(),{count:500,warning:true,blocked:true,limit:500,policy:'retain-all'});
+  await assert.rejects(transport.publish(raw),/Limite de retenção/);assert.equal(drive.files.size,500);
+});

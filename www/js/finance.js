@@ -874,11 +874,7 @@ function suggestTransaction(note, type) {
 // Se a gravação falhar, restaurar também os carimbos e tombstones em memória.
 // Todos os valores em centavos; a soma das parcelas deve ser exata.
 function splitInstallmentAmounts(amount, count, totalMode = false) {
-  if (!Number.isSafeInteger(amount) || amount <= 0 || !Number.isInteger(count) || count < 1 || count > 24) return null;
-  if (!totalMode) return Number.isSafeInteger(amount * count) ? Array(count).fill(amount) : null;
-  if (amount < count) return null;
-  const base = Math.floor(amount / count), remainder = amount % count;
-  return Array.from({ length: count }, (_, i) => base + (i < remainder ? 1 : 0));
+  return VidaTransactionPlan.split(amount,count,totalMode);
 }
 
 function saveFinanceChange(before) {
@@ -1064,59 +1060,21 @@ function openTransactionSheet(opts = {}) {
           return false;
         };
         if (existing) {
-          if (instInfo && data.type === 'transfer') { toast('Escolha despesa ou receita'); return; }
-          const group = instInfo ? installmentGroup(existing) : null;
-          if (group && group.length > 1) {
-            const idx = instInfo.index || 1;
-            const baseDay = Number(date.slice(8, 10));
-            const changeAmount = Number(existing.amount) !== data.amount;
-            for (const tx of group) {
-              const i = tx.installment ? tx.installment.index : 1;
-              tx.type = data.type;
-              if (changeAmount) tx.amount = data.amount;
-              tx.categoryId = data.categoryId;
-              tx.accountId = data.accountId;
-              tx.toAccountId = null;
-              tx.date = i === idx ? date : clampDay(monthAdd(monthKey(date), i - idx), baseDay);
-              tx.note = data.note;
-            }
-            if (!persist()) return;
-            closeSheet();
-            refresh();
-            toast(`Parcelas atualizadas (${group.length}x)`);
-          } else if (instInfo) {
-            Object.assign(existing, data);
-            if (!persist()) return;
-            closeSheet();
-            refresh();
-            toast('Parcela atualizada');
-          } else {
-            Object.assign(existing, data);
-            if (!persist()) return;
-            closeSheet();
-            refresh();
-            toast('Lançamento atualizado');
-          }
+          let plan;
+          try { plan=VidaTransactionPlan.plan(db.transactions,{action:'edit',id:existing.id,data}); }
+          catch(e){toast(e.message);return;}
+          db.transactions=VidaTransactionPlan.apply(db.transactions,plan.commands);
+          if (!persist()) return;
+          closeSheet();refresh();
+          toast(plan.commands.length>1 ? `Parcelas atualizadas (${plan.commands.length}x)` : instInfo ? 'Parcela atualizada' : 'Lançamento atualizado');
         } else {
           const nEl = sh.querySelector('#tx-inst');
           const parts = (form.type !== 'transfer' && nEl) ? Math.min(24, Math.max(1, parseInt(nEl.value, 10) || 1)) : 1;
-          const amounts = splitInstallmentAmounts(amount,parts,parts>1 && sh.querySelector('#tx-inst-mode').value === 'total');
-          if (!amounts) { toast('Informe um valor que permita dividir as parcelas.'); return; }
-          const created = [];
-          if (parts > 1) {
-            const group = uid();
-            const baseDay = Number(date.slice(8, 10));
-            for (let i = 0; i < parts; i++) {
-              const d = i === 0 ? date : clampDay(monthAdd(monthKey(date), i), baseDay);
-              const tx = { id: uid(), ...data, amount: amounts[i], date: d, note, installment: { group, index: i + 1, total: parts }, createdAt: Date.now() };
-              db.transactions.push(tx);
-              created.push(tx.id);
-            }
-          } else {
-            const tx = { id: uid(), ...data, createdAt: Date.now() };
-            db.transactions.push(tx);
-            created.push(tx.id);
-          }
+          let plan;
+          try { plan=VidaTransactionPlan.plan(db.transactions,{action:'create',data,parts,totalMode:parts>1&&sh.querySelector('#tx-inst-mode').value==='total',uid}); }
+          catch(e){toast(e.message);return;}
+          const amounts=plan.amounts,created=plan.commands.map(c=>c.id);
+          db.transactions=VidaTransactionPlan.apply(db.transactions,plan.commands);
           if (!persist()) return;
           closeSheet();
           refresh();
@@ -1147,10 +1105,13 @@ function openTransactionSheet(opts = {}) {
             confirmLabel: total > 1 ? `Excluir ${total} parcelas` : 'Excluir',
             danger: true,
             onConfirm() {
-              const ids = group.map((t) => t.id);
-              const snapshot = group.map((t) => ({ ...t }));
+              let plan;
+              try { plan=VidaTransactionPlan.plan(db.transactions,{action:'delete',id:existing.id}); }
+              catch(e){toast(e.message);return;}
+              if(plan.commands.length!==group.length||plan.commands.some(c=>!group.some(t=>t.id===c.id))){toast('Lançamento alterado; reabra para confirmar');return;}
+              const snapshot=plan.snapshot;
               const beforeDelete = JSON.stringify(db);
-              db.transactions = db.transactions.filter((t) => !ids.includes(t.id));
+              db.transactions = VidaTransactionPlan.apply(db.transactions,plan.commands);
               if (!saveFinanceChange(beforeDelete)) return;
               closeSheet(true);
               refresh();

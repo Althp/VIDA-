@@ -1,10 +1,11 @@
-const CACHE = 'vidaplus-1.8.5';
+const CACHE = 'vidaplus-1.8.6';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './manifest.webmanifest',
   './js/core.js',
+  './js/transaction-form-plan.js',
   './js/finance.js',
   './js/agenda.js',
   './js/tasks.js',

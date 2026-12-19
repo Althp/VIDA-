@@ -820,33 +820,7 @@ function assistantFinanceDraft(raw, q) {
   };
 }
 function assistantFinanceRows(draft) {
-  if (!draft || typeof draft.id !== 'string' || !draft.id || !['payment', 'purchase'].includes(draft.kind)) return { error: 'Operação inválida.' };
-  const origin = getAccount(draft.accountId);
-  const dest = getAccount(draft.toAccountId);
-  if (!origin) return { error: 'Escolha a conta de origem.' };
-  if (!isValidDateISO(draft.date)) return { error: 'Informe uma data válida.' };
-  if (!Number.isSafeInteger(draft.amount) || draft.amount <= 0) return { error: 'Informe um valor válido maior que zero.' };
-  if (draft.kind === 'payment') {
-    if (origin.type === 'credit' || !dest || dest.type !== 'credit' || origin.id === dest.id) return { error: 'Escolha uma conta pagadora e um cartão diferentes.' };
-    if (draft.date > todayISO()) return { error: 'Registre apenas pagamentos já realizados (até hoje).' };
-    return { rows: [{ id: draft.id + ':1', type: 'transfer', accountId: origin.id, toAccountId: dest.id, categoryId: null, amount: draft.amount, date: draft.date, note: String(draft.note || 'Pagamento de cartão').slice(0,60) }], total: draft.amount };
-  }
-  if (draft.cardOnly && origin.type !== 'credit') return { error: 'Escolha o cartão de crédito.' };
-  if (!['expense','income'].includes(draft.type)) return { error: 'Tipo de lançamento inválido.' };
-  const cat = getCategory(draft.categoryId);
-  if (!cat || cat.type !== draft.type) return { error: 'Escolha uma categoria válida.' };
-  const n = draft.type === 'expense' ? draft.parts : 1;
-  if (!Number.isInteger(n) || n < 1 || n > 24) return { error: 'Informe entre 1 e 24 parcelas.' };
-  if (n > 1 && !['total','unit'].includes(draft.amountMode)) return { error: 'Indique se o valor informado é o total ou o valor de cada parcela.' };
-  const amounts = splitInstallmentAmounts(draft.amount, n, n > 1 && draft.amountMode === 'total');
-  if (!amounts) return { error: 'O valor não pode ser dividido em parcelas válidas.' };
-  const rows = amounts.map((amount, i) => ({
-    id: draft.id + ':' + (i + 1), type: draft.type, accountId: origin.id, toAccountId: null, categoryId: cat.id,
-    amount, date: i === 0 ? draft.date : clampDay(monthAdd(monthKey(draft.date), i), Number(draft.date.slice(8,10))),
-    note: String(draft.note || cat.name).slice(0,60),
-    ...(n > 1 ? { installment: { group: draft.id, index: i + 1, total: n } } : {}),
-  }));
-  return { rows, total: amounts.reduce((sum, a) => sum + a, 0) };
+  return VidaTransactionPlan.assistantRows(db,draft,{today:todayISO(),validDate:isValidDateISO});
 }
 function assistantFinanceSimilar(rows) {
   const first = rows[0];

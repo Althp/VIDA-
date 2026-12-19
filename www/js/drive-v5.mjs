@@ -5,6 +5,9 @@ import {digest,readSchema} from './schema-v5.mjs';
 const PREFIX='vida-plus-v5-';
 const need=(condition,message)=>{if(!condition)throw Error(message)};
 const safe=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(value);
+// Conservative retention: no deletion or chain truncation. A full chain is
+// still required by observe(); stop append until a verified checkpoint exists.
+export const V5_SNAPSHOT_LIMIT=500;
 const api='https://www.googleapis.com/drive/v3';
 const upload='https://www.googleapis.com/upload/drive/v3';
 
@@ -77,8 +80,13 @@ export function createDriveV5Transport({fetcher=globalThis.fetch,token,folderId,
     }
     return snapshots;
   }
+  async function retention(){
+    const files=await list();
+    return {count:files.length,warning:files.length>=400,blocked:files.length>=V5_SNAPSHOT_LIMIT,limit:V5_SNAPSHOT_LIMIT,policy:'retain-all'};
+  }
   async function publish(raw,expectedParent=''){
     need(readSchema(raw).version===5,'Apenas snapshots V5');
+    need(!(await retention()).blocked,'Limite de retenção V5 atingido; nenhum snapshot apagado. Exporte e revise o histórico.');
     const heads=await observe(),own=heads.find(h=>h.device===device);
     need((own?device+':'+own.fileId:'')===expectedParent,'Outra aba ou aparelho alterou este histórico; sincronize novamente');
     const hash=await digest(raw,cryptoProvider);
@@ -96,5 +104,5 @@ export function createDriveV5Transport({fetcher=globalThis.fetch,token,folderId,
     need(verified===value,'Snapshot V5 enviado não confere; revise antes de repetir');
     return {fileId:created.id,device,digest:hash,parent:expectedParent,raw};
   }
-  return {observe,observeLegacy,publish};
+  return {observe,observeLegacy,publish,retention};
 }
