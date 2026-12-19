@@ -11,19 +11,16 @@ function byDueAsc(a, b) {
 function toggleTask(id) {
   const t = db.tasks.find((x) => x.id === id);
   if (!t) return;
-  t.done = !t.done;
-  t.doneAt = t.done ? Date.now() : null;
-  saveDB();
+  const done = !t.done;
+  if (!commitOperationalPlan(VidaOperationalPlan.taskToggle(db,id,Date.now()))) return;
   refresh();
-  haptic(t.done ? 'success' : 'light');
-  if (t.done) {
+  haptic(done ? 'success' : 'light');
+  if (done) {
     toast('Tarefa concluída', {
       action: {
         label: 'Desfazer',
         fn() {
-          t.done = false;
-          t.doneAt = null;
-          saveDB();
+          if (!commitOperationalRecord('tasks',id,{done:false,doneAt:null},true)) return;
           refresh();
         },
       },
@@ -152,8 +149,7 @@ function onTasksClick(e) {
       confirmLabel: 'Excluir',
       danger: true,
       onConfirm() {
-        db.tasks = db.tasks.filter((x) => x.id !== t.id);
-        saveDB();
+        if (!removeOperationalRecord('tasks',t.id)) return;
         closeSheet(true);
         refresh();
         toast('Tarefa excluída');
@@ -180,8 +176,7 @@ function onTasksSubmit(e) {
     done: false,
     createdAt: Date.now(),
   };
-  db.tasks.push(task);
-  saveDB();
+  if (!commitOperationalRecord('tasks',task.id,task)) return;
   refresh();
   const again = document.getElementById('quick-task-input');
   if (again) again.focus();
@@ -243,23 +238,20 @@ function openTaskSheet(id) {
           priority: form.priority,
         };
         if (existing) {
-          Object.assign(existing, data);
-          saveDB();
+          if (!commitOperationalRecord('tasks',existing.id,data,true)) return;
           closeSheet(true);
           refresh();
           toast('Tarefa atualizada');
         } else {
           const task = { id: uid(), ...data, done: false, createdAt: Date.now() };
-          db.tasks.push(task);
-          saveDB();
+          if (!commitOperationalRecord('tasks',task.id,task)) return;
           closeSheet(true);
           refresh();
           toast('Tarefa salva', {
             action: {
               label: 'Desfazer',
               fn() {
-                db.tasks = db.tasks.filter((x) => x.id !== task.id);
-                saveDB();
+                if (!removeOperationalRecord('tasks',task.id)) return;
                 refresh();
               },
             },
@@ -275,8 +267,7 @@ function openTaskSheet(id) {
             confirmLabel: 'Excluir',
             danger: true,
             onConfirm() {
-              db.tasks = db.tasks.filter((x) => x.id !== existing.id);
-              saveDB();
+              if (!removeOperationalRecord('tasks',existing.id)) return;
               closeSheet(true);
               refresh();
               toast('Tarefa excluída');

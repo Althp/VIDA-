@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.7 — 2026-12-19 (proposta, homologação)
+
+- Planejamento compartilhado de operações e ajustes, recorrência atômica, desfazer do Assessor e proteção de novas violações operacionais.
+- Aba Operações em candidato V5 com prévia, confirmação, backup e undo. 208 testes locais aprovados e Chromium em três dimensões.
+- Persistência produtiva V4 mantida; integração assíncrona integral, OAuth real e testes físicos seguem pendentes.
+
 ## 1.8.6 — 2026-12-19 (proposta, homologação)
 
 - Planejador compartilhado de lançamentos e revisão financeira do Assessor; persistência V4 mantida em produção.

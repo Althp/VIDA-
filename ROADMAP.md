@@ -493,6 +493,8 @@ Execução em branches isoladas e PRs com revisão, sem merge pelo agente. 7A–
 
 **Continuação 7D — proposta 1.8.6:** o formulário real de lançamentos e a revisão financeira do Assessor compartilham um planejador puro com o candidato V5; a produção continua gravando em V4. O candidato recebeu lote assíncrono protegido, desfazer por revisão, importação revisada, agendador opt-in, rota OAuth isolada com verificação da pasta e política conservadora de retenção (sem excluir snapshots). 201 testes locais aprovados e emulação Chromium de três dimensões sem overflow. Ver [docs/CICLO-7D-FORMULARIOS-OAUTH.md](docs/CICLO-7D-FORMULARIOS-OAUTH.md). **Ainda pendente:** encaminhar todos os fluxos operacionais ao V5, OAuth real, testes físicos e revisão/aprovação. Não considerar a 7D concluída nem ativar a migração.
 
+**Continuação 7D — proposta 1.8.7:** planejadores de tarefas, agenda, contas, categorias/orçamentos, metas, modelos, recorrências, fechamentos e ajustes compartilhados entre os formulários V4 e o candidato V5; desfazer do Assessor em lote, operações fictícias revisadas, novas invariantes de referência/duplicação. 208 testes locais aprovados e Chromium em três dimensões. Persistência produtiva permanece V4 e ainda faltam adaptador assíncrono da interface operacional completa, OAuth/Drive reais e testes físicos. Ver [docs/CICLO-7D-OPERACOES.md](docs/CICLO-7D-OPERACOES.md). PR #42 continua em revisão; não promover nem ativar V5.
+
 ### C7.9 — Matriz mínima de critérios de aceite
 
 | Caso | Critério verificável |

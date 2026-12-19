@@ -18,10 +18,9 @@ const ASSISTANT_CHIPS = [
 function assistantPush(role, text, action) {
   const msg = { id: uid(), role, text, ts: Date.now() };
   if (action) msg.action = action;
-  db.chat.push(msg);
-  if (db.chat.length > 120) db.chat = db.chat.slice(-120);
-  saveDB();
-  return msg;
+  const commands=VidaOperationalPlan.upsert(db,'chat',msg.id,msg);
+  if(db.chat.length>=120)for(const old of db.chat.slice(0,db.chat.length-119))commands.push(...VidaOperationalPlan.remove(db,'chat',old.id));
+  return commitOperationalPlan(commands)?msg:null;
 }
 
 function assistantBriefingText() {
@@ -53,9 +52,8 @@ function assistantBriefingText() {
 function ensureAssistantBriefing() {
   const today = todayISO();
   if (!db.chat.length || (db.meta && db.meta.lastBriefing !== today)) {
-    if (db.chat.length && db.meta) db.meta.lastBriefing = today;
-    assistantPush('bot', assistantBriefingText());
-    if (db.meta) { db.meta.lastBriefing = today; saveDB(); }
+    if (!assistantPush('bot', assistantBriefingText())) return;
+    if (db.meta) { const before=JSON.stringify(db);db.meta.lastBriefing=today;saveFinanceChange(before); }
   }
 }
 
@@ -137,8 +135,7 @@ function onAssistantClick(e) {
       confirmLabel: 'Limpar',
       danger: true,
       onConfirm() {
-        db.chat = [];
-        saveDB();
+        if (db.chat.length&&!commitOperationalPlan(db.chat.map(m=>({collection:'chat',action:'delete',id:m.id})))) return;
         ensureAssistantBriefing();
         renderAssistant();
         toast('Conversa limpa');
@@ -161,10 +158,9 @@ function onAssistantSubmit(e) {
 function sendChat(text) {
   const clean = String(text || '').trim();
   if (!clean) return;
-  assistantPush('user', clean);
+  if (!assistantPush('user', clean)) return;
   const reply = assistantReply(clean);
   assistantPush('bot', reply.text, reply.action);
-  saveDB();
   renderAssistant();
   if (reply.action) refresh();
   if (reply.financeDraft) openAssistantFinanceReview(reply.financeDraft);
@@ -174,33 +170,9 @@ function undoAssistantAction(msgId) {
   const msg = db.chat.find((m) => m.id === msgId);
   if (!msg || !msg.action || msg.action.undone) return;
   const a = msg.action;
-  const before = JSON.stringify(db);
-  if (a.entity === 'transaction') {
-    db.transactions = db.transactions.filter((t) => t.id !== a.entityId);
-  } else if (a.entity === 'transaction-group') {
-    db.transactions = db.transactions.filter((t) => !a.txIds.includes(t.id));
-  } else if (a.entity === 'restore-transaction') {
-    if (a.tx && !db.transactions.some((t) => t.id === a.tx.id)) db.transactions.push(a.tx);
-  } else if (a.entity === 'restore-transactions') {
-    for (const tx of a.txs || []) {
-      if (tx && !db.transactions.some((t) => t.id === tx.id)) db.transactions.push(tx);
-    }
-  } else if (a.entity === 'event') {
-    db.events = db.events.filter((ev) => ev.id !== a.entityId);
-    cancelNativeReminder(a.entityId);
-  } else if (a.entity === 'task') {
-    db.tasks = db.tasks.filter((t) => t.id !== a.entityId);
-  } else if (a.entity === 'goal') {
-    db.goals = db.goals.filter((g) => g.id !== a.entityId);
-  } else if (a.entity === 'budget') {
-    const cat = getCategory(a.categoryId);
-    if (cat) cat.budget = a.prevBudget || 0;
-  } else if (a.entity === 'rule') {
-    db.rules = db.rules.filter((r) => r.id !== a.entityId);
-    if (a.txIds && a.txIds.length) db.transactions = db.transactions.filter((t) => !a.txIds.includes(t.id));
-  }
-  a.undone = true;
-  if (!saveFinanceChange(before)) return;
+  try { if (!commitOperationalPlan(VidaOperationalPlan.assistantUndo(db,msgId))) return; }
+  catch(e) { toast(e.message); return; }
+  if(a.entity==='event') cancelNativeReminder(a.entityId);
   renderAssistant();
   refresh();
   toast('Ação desfeita');
@@ -709,9 +681,7 @@ function createRuleFromText(raw, q, amount) {
   const cat = (cid && getCategory(cid)) || fallbackCategory(type);
   const desc = cleanTitle(raw, type) || (cat ? cat.name : 'Conta fixa');
   const rule = { id: uid(), description: desc, amount, type, categoryId: cat ? cat.id : '', accountId: defaultAccountId(), day, active: true };
-  db.rules.push(rule);
-  saveDB();
-  if (typeof materializeRules === 'function') materializeRules();
+  if (!commitRuleAndOccurrences(rule.id,rule)) return {text:'Não consegui salvar a recorrência.'};
   const txIds = db.transactions.filter((t) => t.ruleId === rule.id).map((t) => t.id);
   return {
     text: `${income ? 'Receita fixa' : 'Conta fixa'} criada: **${desc}** — ${fmtMoney(amount)} todo mês no dia ${day}.`,
@@ -728,8 +698,7 @@ function setBudgetFromText(raw, q, amount) {
   }
   if (!cat) return { text: 'Para qual categoria? Ex.: "orçamento de 500 para alimentação", "orçamento de 300 para lazer".' };
   const prev = Number(cat.budget) || 0;
-  cat.budget = amount;
-  saveDB();
+  if (!commitOperationalRecord('categories',cat.id,{budget:amount},true)) return {text:'Não consegui salvar o orçamento.'};
   return {
     text: `Limite de **${cat.name}** definido em **${fmtMoney(amount)}** por mês.`,
     action: { label: 'Desfazer', undone: false, entity: 'budget', categoryId: cat.id, prevBudget: prev },
@@ -754,8 +723,7 @@ function createGoalFromText(raw, q, amount) {
   const dt = parseDateTime(raw, { future: true });
   const colors = ['#6366f1', '#34c759', '#ff9500', '#007aff', '#af52de'];
   const goal = { id: uid(), name, target: amount, saved: 0, deadline: dt.hasDate ? dt.date : '', color: colors[db.goals.length % colors.length] };
-  db.goals.push(goal);
-  saveDB();
+  if (!commitOperationalRecord('goals',goal.id,goal)) return {text:'Não consegui salvar a meta.'};
   return {
     text: `Meta criada: **${name}** — ${fmtMoney(amount)}${goal.deadline ? ` até ${humanDate(goal.deadline)}` : ''}.`,
     action: { label: 'Desfazer', undone: false, entity: 'goal', entityId: goal.id },
@@ -972,8 +940,7 @@ function createTaskFromText(raw, dt) {
   const due = dt.hasDate ? dt.date : (dt.hasTime ? today : '');
   const priority = /\b(urgente|importante|prioridade)\b/.test(normalizeText(raw)) ? 'high' : 'med';
   const task = { id: uid(), title, notes: '', due, time: dt.hasTime ? dt.time : '', priority, done: false, createdAt: Date.now() };
-  db.tasks.push(task);
-  saveDB();
+  if (!commitOperationalRecord('tasks',task.id,task)) return {text:'Não consegui salvar a tarefa.'};
   return {
     text: `Tarefa adicionada: **${title}**${due ? ` — ${humanDate(due)}${dt.hasTime ? ' às ' + dt.time : ''}` : ''}.`,
     action: { label: 'Desfazer', undone: false, entity: 'task', entityId: task.id },
@@ -992,10 +959,10 @@ function createEventFromText(raw, dt) {
   const reminder = /\bsem lembrete\b/.test(normalizeText(raw)) ? 'none' : '30';
   const color = EVENT_COLORS[db.events.length % EVENT_COLORS.length];
   const ev = { id: uid(), title, date, start: dt.hasTime ? dt.time : '', end: '', location: '', notes: '', color, reminder, notified: false };
-  db.events.push(ev);
-  saveDB();
+  if (!commitOperationalRecord('events',ev.id,ev)) return {text:'Não consegui salvar o evento.'};
   if (nativeNotifications()) {
-    scheduleNativeReminder(ev).then((ok) => { if (ok) { ev.notified = true; saveDB(); } });
+    const saved=db.events.find(x=>x.id===ev.id);
+    scheduleNativeReminder(saved).then(ok=>{const current=db.events.find(x=>x.id===ev.id);if(ok&&current&&JSON.stringify(current)===JSON.stringify(saved))commitOperationalRecord('events',ev.id,{notified:true},true);});
   }
   let text = `Evento agendado: **${title}** — ${humanDate(date)}${dt.hasTime ? ' às ' + dt.time : ''}.`;
   if (reminder !== 'none' && nativeNotifications()) text += `\nVou te lembrar ${reminderLabel(reminder).toLowerCase()}.`;

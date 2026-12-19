@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const www = path.join(root, 'www');
-const files = ['core.js', 'transaction-form-plan.js', 'finance.js', 'agenda.js', 'tasks.js', 'home.js', 'assistant.js', 'sync.js', 'main.js'];
+const files = ['core.js', 'operational-form-plan.js', 'transaction-form-plan.js', 'finance.js', 'agenda.js', 'tasks.js', 'home.js', 'assistant.js', 'sync.js', 'main.js'];
 
 const dom = new JSDOM(fs.readFileSync(path.join(www, 'index.html'), 'utf8'), {
   url: 'http://localhost/',

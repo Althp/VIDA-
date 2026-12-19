@@ -4,7 +4,7 @@
    Vida+ — núcleo: utilitários, armazenamento, cálculos, UI base
    ============================================================ */
 
-const APP_VERSION = '1.8.6';
+const APP_VERSION = '1.8.7';
 const STORAGE_KEY = 'vidaplus.v2';
 const DB_VERSION = 4;
 const AUTOBACKUP_KEY = 'vidaplus.autobackup';
@@ -458,6 +458,29 @@ function saveDB() {
 
 let db = loadDB();
 
+// The V4 branch keeps synchronous persistence and publishes effects only after
+// a successful save. The same pure command plans are reviewed by V5 in the lab.
+function commitOperationalPlan(commands) {
+  const before = db;
+  try { db = VidaOperationalPlan.apply(db, commands); }
+  catch (e) { toast(e.message); return false; }
+  if (!saveDB()) { db = before; return false; }
+  return true;
+}
+function commitOperationalRecord(collection,id,fields,edit=false) {
+  try { return commitOperationalPlan(VidaOperationalPlan.upsert(db,collection,id,fields,{edit})); }
+  catch(e) { toast(e.message); return false; }
+}
+function commitOperationalSettings(patch) {
+  try { return commitOperationalPlan(VidaOperationalPlan.settings(db,patch)); }
+  catch(e) { toast(e.message); return false; }
+}
+function removeOperationalRecord(collection,id) {
+  try { return commitOperationalPlan(VidaOperationalPlan.remove(db,collection,id)); }
+  catch(e) { toast(e.message); return false; }
+}
+
+
 /* ---------- acessos ---------- */
 function getAccount(id) {
   return db.accounts.find((a) => a.id === id) || null;
@@ -902,16 +925,14 @@ async function requestNotifications() {
     if (native) {
       const res = await native.requestPermissions();
       const ok = !!(res && res.display === 'granted');
-      db.settings.notifications = ok;
-      saveDB();
+      if (!commitOperationalSettings({notifications:ok})) return false;
       toast(ok ? 'Notificações ativadas' : 'Permissão de notificação negada');
       return ok;
     }
     if (typeof Notification !== 'undefined') {
       const p = await Notification.requestPermission();
       const ok = p === 'granted';
-      db.settings.notifications = ok;
-      saveDB();
+      if (!commitOperationalSettings({notifications:ok})) return false;
       toast(ok ? 'Notificações ativadas' : 'Permissão de notificação negada');
       return ok;
     }
@@ -1194,8 +1215,7 @@ function openCategorySheet() {
           toast('Já existe uma categoria com esse nome');
           return;
         }
-        db.categories.push({ id: 'cat-' + uid(), name, type: stateCat.type, icon: stateCat.icon, color: stateCat.color, budget: 0 });
-        saveDB();
+        if (!commitOperationalRecord('categories','cat-'+uid(),{name,type:stateCat.type,icon:stateCat.icon,color:stateCat.color,budget:0})) return;
         closeSheet();
         toast('Categoria criada');
         openSettingsSheet();
@@ -1217,8 +1237,7 @@ function deleteCategory(id) {
     confirmLabel: 'Excluir',
     danger: true,
     onConfirm() {
-      db.categories = db.categories.filter((c) => c.id !== id);
-      saveDB();
+      if (!removeOperationalRecord('categories',id)) return;
       toast('Categoria excluída');
       openSettingsSheet();
     },
@@ -1283,15 +1302,13 @@ function openSettingsSheet() {
     onMount(sheet) {
       const nameInput = sheet.querySelector('#set-name');
       nameInput.addEventListener('change', () => {
-        db.settings.name = nameInput.value.trim();
-        saveDB();
+        if (!commitOperationalSettings({name:nameInput.value.trim()})) return;
         if (state.tab === 'home') renderHome();
       });
       sheet.querySelector('#set-theme').addEventListener('click', (e) => {
         const b = e.target.closest('[data-theme-opt]');
         if (!b) return;
-        db.settings.theme = b.dataset.themeOpt;
-        saveDB();
+        if (!commitOperationalSettings({theme:b.dataset.themeOpt})) return;
         applyTheme();
         $$('#set-theme .seg-btn', sheet).forEach((x) => x.classList.toggle('active', x === b));
       });
@@ -1301,8 +1318,7 @@ function openSettingsSheet() {
         if (sub) sub.textContent = db.settings.notifications ? 'Ativados — toque para reativar' : 'Toque para ativar notificações';
       });
       sheet.querySelector('#set-haptics').addEventListener('click', () => {
-        db.settings.haptics = !db.settings.haptics;
-        saveDB();
+        if (!commitOperationalSettings({haptics:!db.settings.haptics})) return;
         const sub = sheet.querySelector('#set-haptics-sub');
         if (sub) sub.textContent = db.settings.haptics ? 'Ativada' : 'Desativada';
         haptic('light');
@@ -1409,9 +1425,7 @@ function maybeOnboarding() {
     sticky: true,
     onMount(sheet) {
       sheet.querySelector('#ob-start').addEventListener('click', () => {
-        db.settings.name = sheet.querySelector('#ob-name').value.trim();
-        db.settings.onboarded = true;
-        saveDB();
+        if (!commitOperationalSettings({name:sheet.querySelector('#ob-name').value.trim(),onboarded:true})) return;
         closeSheet();
         switchTab('home');
       });

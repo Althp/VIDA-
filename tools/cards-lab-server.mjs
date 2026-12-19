@@ -2,6 +2,8 @@
 import http from 'node:http';
 import {readFile} from 'node:fs/promises';
 const files=new Map([
+  ['/tools/operational-lab.mjs',['./operational-lab.mjs','text/javascript; charset=utf-8']],
+  ['/www/js/operational-form-plan.js',['../www/js/operational-form-plan.js','text/javascript; charset=utf-8']],['/www/js/operational-invariants.mjs',['../www/js/operational-invariants.mjs','text/javascript; charset=utf-8']],
   ['/www/js/transaction-form-plan.js',['../www/js/transaction-form-plan.js','text/javascript; charset=utf-8']],
   ...['vida-v5-operations','vida-v5-forms','vida-v5-auto','drive-v5'].map(name=>['/www/js/'+name+'.mjs',['../www/js/'+name+'.mjs','text/javascript; charset=utf-8']]),
   ['/tools/vida-v5-oauth.html',['./vida-v5-lab.html','text/html; charset=utf-8']],['/tools/vida-v5-oauth.mjs',['./vida-v5-oauth.mjs','text/javascript; charset=utf-8']],

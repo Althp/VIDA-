@@ -5,31 +5,17 @@
    contas, recorrências e formulários
    ============================================================ */
 
+function commitRuleAndOccurrences(id,fields,edit=false) {
+  try { return commitOperationalPlan(VidaOperationalPlan.ruleAndOccurrences(db,id,fields,{edit,today:todayISO(),uid})); }
+  catch(e) { toast(e.message); return false; }
+}
+
 function materializeRules() {
-  let changed = false;
-  const mk = currentMonth();
-  const today = todayISO();
-  for (const rule of db.rules) {
-    if (!rule.active || !getAccount(rule.accountId) || !Number.isSafeInteger(Number(rule.amount)) || Number(rule.amount) <= 0) continue;
-    const day = Math.min(Math.max(1, Number(rule.day) || 1), daysInMonth(mk));
-    const date = `${mk}-${pad2(day)}`;
-    if (date > today) continue;
-    const exists = db.transactions.some((t) => t.ruleId === rule.id && monthKey(t.date) === mk);
-    if (exists) continue;
-    db.transactions.push({
-      id: uid(),
-      type: rule.type === 'income' ? 'income' : 'expense',
-      amount: Number(rule.amount) || 0,
-      categoryId: rule.categoryId || null,
-      accountId: rule.accountId || (db.accounts[0] && db.accounts[0].id) || '',
-      date,
-      note: rule.description || 'Recorrente',
-      ruleId: rule.id,
-      createdAt: Date.now(),
-    });
-    changed = true;
-  }
-  if (changed) saveDB();
+  try {
+    const commands=VidaOperationalPlan.recurring(db,todayISO(),{uid});
+    if(commands.length) return commitOperationalPlan(commands);
+    return true;
+  } catch(e) { toast(e.message); return false; }
 }
 
 /* ---------- render ---------- */
@@ -412,15 +398,10 @@ function saveDailyClosing() {
   }
   const invalid = entries.find((entry) => entry.balance === null);
   if (invalid) { updateClosingDifference(invalid.input); invalid.input.focus(); toast('Informe um saldo válido para todas as contas.'); return; }
-  const before = JSON.stringify(db);
-  const now = Date.now();
-  for (const { accountId, balance } of entries) {
-    const id = `close:${date}:${accountId}`;
-    const existing = db.accountClosings.find((c) => c.id === id);
-    if (existing) { existing.balance = balance; existing.updatedAt = now; }
-    else db.accountClosings.push({ id, date, accountId, balance, createdAt: now, updatedAt: now });
-  }
-  if (!saveFinanceChange(before)) return;
+  try {
+    const commands=VidaOperationalPlan.closing(db,date,entries,{today:todayISO(),now:Date.now()});
+    if(!commitOperationalPlan(commands)) return;
+  } catch(e){toast(e.message);return;}
   toast('Fechamento diário salvo.');
   renderFinance();
 }
@@ -1196,17 +1177,15 @@ function openBudgetSheet(catId) {
       sh.querySelector('#bd-save').addEventListener('click', () => {
         const budget = parseMoneyField(input.value, true);
         if (budget === null || budget < 0) { toast('Informe um limite válido'); input.focus(); return; }
-        cat.budget = budget;
-        saveDB();
+        if (!commitOperationalRecord('categories',cat.id,{budget},true)) return;
         closeSheet();
         refresh();
-        toast(cat.budget > 0 ? `Orçamento de ${cat.name} salvo` : 'Orçamento removido');
+        toast(budget > 0 ? `Orçamento de ${cat.name} salvo` : 'Orçamento removido');
       });
       const clear = sh.querySelector('#bd-clear');
       if (clear) {
         clear.addEventListener('click', () => {
-          cat.budget = 0;
-          saveDB();
+          if (!commitOperationalRecord('categories',cat.id,{budget:0},true)) return;
           closeSheet();
           refresh();
           toast('Orçamento removido');
@@ -1305,14 +1284,12 @@ function openAccountSheet(id) {
           color: form.color,
         };
         if (existing) {
-          Object.assign(existing, data);
-          saveDB();
+          if (!commitOperationalRecord('accounts',existing.id,data,true)) return;
           closeSheet(true);
           refresh();
           toast('Conta atualizada');
         } else {
-          db.accounts.push({ id: uid(), ...data });
-          saveDB();
+          if (!commitOperationalRecord('accounts',uid(),data)) return;
           closeSheet(true);
           refresh();
           toast('Conta criada');
@@ -1333,8 +1310,7 @@ function openAccountSheet(id) {
             confirmLabel: 'Excluir',
             danger: true,
             onConfirm() {
-              db.accounts = db.accounts.filter((a) => a.id !== existing.id);
-              saveDB();
+              if (!removeOperationalRecord('accounts',existing.id)) return;
               closeSheet(true);
               refresh();
               toast('Conta excluída');
@@ -1452,9 +1428,7 @@ function openTransactionTemplateSheet(id) {
         const selectedAccount = sh.querySelector('#template-account').value;
         if (!selectedAccount || !getAccount(selectedAccount)) { toast('Escolha uma conta'); return; }
         const data = { type: form.type, amount, description, categoryId: category.id, accountId: selectedAccount, updatedAt: Date.now() };
-        if (existing) Object.assign(existing, data);
-        else db.transactionTemplates.push({ id: uid(), ...data, createdAt: Date.now() });
-        saveDB();
+        if (!commitOperationalRecord('transactionTemplates',existing?.id||uid(),{...data,...(!existing?{createdAt:Date.now()}:{})},!!existing)) return;
         closeSheet(true);
         refresh();
         openTransactionTemplatesSheet();
@@ -1474,8 +1448,7 @@ function deleteTransactionTemplate(id) {
     confirmLabel: 'Excluir modelo',
     danger: true,
     onConfirm() {
-      db.transactionTemplates = db.transactionTemplates.filter((item) => item.id !== id);
-      saveDB();
+      if (!removeOperationalRecord('transactionTemplates',id)) return;
       closeSheet(true);
       refresh();
       openTransactionTemplatesSheet();
@@ -1514,10 +1487,8 @@ function openRulesSheet() {
         if (!c) return;
         const r = db.rules.find((x) => x.id === c.getAttribute('data-rule-toggle'));
         if (!r) return;
-        r.active = c.checked;
-        saveDB();
-        materializeRules();
-        toast(r.active ? 'Recorrência ativada' : 'Recorrência pausada');
+        if (!commitRuleAndOccurrences(r.id,{active:c.checked},true)) return;
+        toast(c.checked ? 'Recorrência ativada' : 'Recorrência pausada');
         refresh();
         openRulesSheet();
       });
@@ -1607,13 +1578,7 @@ function openRuleSheet(id) {
           amount, type: form.type, categoryId, accountId, day,
           active: sh.querySelector('#rule-active').checked,
         };
-        if (existing) {
-          Object.assign(existing, data);
-        } else {
-          db.rules.push({ id: uid(), ...data });
-        }
-        saveDB();
-        materializeRules();
+        if (!commitRuleAndOccurrences(existing?.id||uid(),data,!!existing)) return;
         closeSheet(true);
         refresh();
         toast(existing ? 'Recorrência atualizada' : 'Recorrência criada');
@@ -1627,8 +1592,7 @@ function openRuleSheet(id) {
             confirmLabel: 'Excluir',
             danger: true,
             onConfirm() {
-              db.rules = db.rules.filter((r) => r.id !== existing.id);
-              saveDB();
+              if (!removeOperationalRecord('rules',existing.id)) return;
               closeSheet(true);
               refresh();
               toast('Recorrência excluída');
@@ -1704,14 +1668,12 @@ function openGoalSheet(id) {
           color: form.color,
         };
         if (existing) {
-          Object.assign(existing, data);
-          saveDB();
+          if (!commitOperationalRecord('goals',existing.id,data,true)) return;
           closeSheet(true);
           refresh();
           toast('Meta atualizada');
         } else {
-          db.goals.push({ id: uid(), ...data });
-          saveDB();
+          if (!commitOperationalRecord('goals',uid(),data)) return;
           closeSheet(true);
           refresh();
           toast('Meta criada');
@@ -1726,8 +1688,7 @@ function openGoalSheet(id) {
             confirmLabel: 'Excluir',
             danger: true,
             onConfirm() {
-              db.goals = db.goals.filter((g) => g.id !== existing.id);
-              saveDB();
+              if (!removeOperationalRecord('goals',existing.id)) return;
               closeSheet(true);
               refresh();
               toast('Meta excluída');
@@ -1767,8 +1728,7 @@ function openDepositSheet(goalId) {
         const cents = parseMoneyField(input.value);
         if (cents <= 0) { toast('Informe um valor maior que zero'); return; }
         if (sign < 0 && g.saved <= 0) { toast('Essa meta ainda não tem valor guardado'); return; }
-        g.saved = Math.max(0, g.saved + sign * cents);
-        saveDB();
+        try { if (!commitOperationalPlan(VidaOperationalPlan.deposit(db,g.id,cents,sign))) return; } catch(e){toast(e.message);return;}
         closeSheet(true);
         refresh();
         toast(sign > 0 ? 'Valor guardado na meta' : 'Valor resgatado da meta');

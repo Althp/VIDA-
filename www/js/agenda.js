@@ -237,18 +237,13 @@ function openEventSheet(arg) {
           reminder: sh.querySelector('#ev-rem').value,
           notified: false,
         };
-        let ev;
-        if (existing) {
-          Object.assign(existing, data);
-          ev = existing;
-        } else {
-          ev = { id: uid(), ...data };
-          db.events.push(ev);
-        }
-        saveDB();
+        const eventId = existing ? existing.id : uid();
+        if (!commitOperationalRecord('events',eventId,data,!!existing)) return;
+        const ev = db.events.find(x=>x.id===eventId);
         if (nativeNotifications()) {
           scheduleNativeReminder(ev).then((ok) => {
-            if (ok) { ev.notified = true; saveDB(); }
+            const current = db.events.find(x=>x.id===eventId);
+            if (ok && current && JSON.stringify(current)===JSON.stringify(ev)) commitOperationalRecord('events',eventId,{notified:true},true);
           });
         }
         state.agMonth = monthKey(ev.date);
@@ -266,9 +261,8 @@ function openEventSheet(arg) {
             confirmLabel: 'Excluir',
             danger: true,
             onConfirm() {
-              db.events = db.events.filter((ev) => ev.id !== existing.id);
+              if (!removeOperationalRecord('events',existing.id)) return;
               cancelNativeReminder(existing.id);
-              saveDB();
               closeSheet(true);
               refresh();
               toast('Evento excluído');

@@ -1,6 +1,7 @@
 // 7D integration runtime. Only isolated homologation namespaces; no production
 // activation, real Drive credentials, account or storage access.
 import {ACTIVE_SCHEMA,V5_ACTIVATION_ENABLED,ALL_COLLECTIONS,LEGACY_COLLECTIONS,CARD_COLLECTIONS,canonical,digest,readSchema,validateV5,inventory,prepareMigration,prepareRollback,previewLegacyChanges} from './schema-v5.mjs';
+import {assertOperationalTransition} from './operational-invariants.mjs';
 import {previewCardChange,confirmCardChange} from './cards-v5.mjs';
 import {previewInvoiceChange,confirmInvoiceChange,previewAssistantInvoiceLink,assertInvoiceLedgerChange} from './invoices-v5.mjs';
 export const RELEASE_CANDIDATE='1.9.0';
@@ -74,7 +75,7 @@ export function mergeV5(base,left,right,{choices={}}={}){
   }
   if(conflicts.length)return {status:'conflict',conflicts};
   need(Object.keys(choices).every(k=>used.has(k)),'Escolha de conflito desatualizada');
-  try{validateV5(merged);inventory(merged);protectedLedger(left,merged);protectedLedger(right,merged);}
+  try{validateV5(merged);inventory(merged);assertOperationalTransition(base,merged);protectedLedger(left,merged);protectedLedger(right,merged);}
   catch(e){return {status:'semantic-conflict',conflicts:[{path:'invariants',message:e.message}]};}
   return {status:'merged',db:merged};
 }
@@ -149,14 +150,14 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
   // save bypass. Only explicit confirmed candidate, not an arbitrary mutation.
   function previewLedger(candidate){
     const {e}=readEnvelope();const before=strict(e.raw),after=copy(candidate);
-    assertInvoiceLedgerChange(before,after);preserveExtra(before,after);
+    assertInvoiceLedgerChange(before,after);assertOperationalTransition(before,after);preserveExtra(before,after);
     need(same(before.meta,after.meta),'Metadados não podem ser substituídos por uma edição genérica');
     return {revision:e.revision,raw:rawDB(after),canonical:canonical(after)};
   }
   async function saveLedger(p,approved){
     return lock(async()=>{const {r,e}=readEnvelope();expected(e,p.revision);need(approved===true,'Confirmação obrigatória');
       const before=strict(e.raw),after=strict(p.raw);need(canonical(after)===p.canonical,'Prévia alterada');
-      assertInvoiceLedgerChange(before,after);preserveExtra(before,after);need(same(before.meta,after.meta),'Metadados protegidos');
+      assertInvoiceLedgerChange(before,after);assertOperationalTransition(before,after);preserveExtra(before,after);need(same(before.meta,after.meta),'Metadados protegidos');
       // Stamp each actual change and preserve deletion evidence; never resurrect
       // via generic restore without explicit validation of the ledger.
       let clock=Number(after.meta.sync.clock)||0; const tick=()=>{clock=Math.max(clock+1,Date.parse(now()));need(Number.isSafeInteger(clock),'Relógio inválido');return {at:clock,device,seed:false}};

@@ -84,29 +84,15 @@ function openAddSheet() {
 
 function checkReminders() {
   const now = Date.now();
-  let changed = false;
+  const due=[];
   for (const ev of db.events) {
     if (ev.notified || !ev.reminder || ev.reminder === 'none') continue;
-    const at = eventReminderDate(ev);
-    const start = eventStartDate(ev);
-    if (!at || !start) continue;
-    if (at.getTime() <= now && start.getTime() + 3600000 > now) {
-      ev.notified = true;
-      changed = true;
-      toast(`Lembrete: ${ev.title}${ev.start ? ' às ' + ev.start : ''}`, {
-        duration: 6000,
-        action: {
-          label: 'Ver',
-          fn() {
-            state.agMonth = monthKey(ev.date);
-            state.agDay = ev.date;
-            switchTab('agenda');
-          },
-        },
-      });
-    }
+    const at=eventReminderDate(ev),start=eventStartDate(ev);
+    if(at&&start&&at.getTime()<=now&&start.getTime()+3600000>now) due.push(ev);
   }
-  if (changed) saveDB();
+  if(!due.length||!commitOperationalPlan(due.flatMap(ev=>VidaOperationalPlan.upsert(db,'events',ev.id,{notified:true},{edit:true})))) return;
+  for(const ev of due) toast(`Lembrete: ${ev.title}${ev.start?' às '+ev.start:''}`,{duration:6000,action:{label:'Ver',fn(){state.agMonth=monthKey(ev.date);state.agDay=ev.date;switchTab('agenda')}}});
+
 }
 
 function bindImportFile() {

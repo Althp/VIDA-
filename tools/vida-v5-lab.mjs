@@ -1,4 +1,5 @@
 import '../www/js/transaction-form-plan.js';
+import {mountOperationalLab} from './operational-lab.mjs';
 import {syntheticInvoices,mountInvoicesLab} from './invoices-lab.mjs';
 import {mountCardsLab} from './cards-lab.mjs';
 import {CARD_COLLECTIONS,readSchema,previewLegacyChanges} from '../www/js/schema-v5.mjs';
@@ -27,7 +28,7 @@ export async function mountIntegratedLab(doc,{storage,exclusive,cryptoProvider=g
     try{await fn()}catch(e){status(e.message)}finally{busy=false;$('device').disabled=false;controls()}
   }
   function controls(){const s=runtime.get();$('start').disabled=busy||s.db.version===5;$('sync').disabled=busy||s.db.version!==5;
-    for(const k of ['cards','invoices','ledger','assistant','security']){$('nav-'+k).disabled=busy||s.db.version!==5;$('nav-'+k).setAttribute('aria-pressed',String(tab===k))}}
+    for(const k of ['cards','invoices','ledger','operational','assistant','security']){$('nav-'+k).disabled=busy||s.db.version!==5;$('nav-'+k).setAttribute('aria-pressed',String(tab===k))}}
   async function openDevice(){
     auto?.stop();$('auto-sync').checked=false;undo=null;if(driveFactory)driveTransport=driveFactory(device);runtime=createV5LabRuntime({storage,device,exclusive,cryptoProvider,now});routes=createV5OperationalRoutes(runtime,driveTransport);forms=createV5FormController(runtime);
     auto=createV5AutoSync({routes,eligible:()=>Boolean(driveTransport)&&driveEligible()===true&&!busy&&tab==='security'&&!doc.getElementById('import-file')?.files?.length&&doc.visibilityState==='visible'&&doc.defaultView.navigator.onLine&&runtime.get().db.version===5,
@@ -107,6 +108,10 @@ export async function mountIntegratedLab(doc,{storage,exclusive,cryptoProvider=g
         const p=forms.previewUndo(undo);
         await forms.confirm(p,true);undo=null;render();status('Alteração desfeita no candidato.');
       });
+    }else if(tab==='operational'){
+      mountOperationalLab(local('operational-lab'),{state:s,forms,asOf,now,cryptoProvider,run,onCommitted:result=>{undo=result.receipt;render();status('Operação fictícia gravada com backup V5.')}});
+      local('op-undo').disabled=!undo||undo.revision!==s.revision;
+      local('op-undo').onclick=()=>run(async()=>{await forms.confirm(forms.previewUndo(undo),true);undo=null;render();status('Operação desfeita no candidato.');});
     }else if(tab==='assistant'){
       let payment=null;
       local('as-pay-origin').replaceChildren(...s.db.accounts.filter(a=>a.type!=='credit').map(a=>option(a.id,a.name)));
@@ -199,13 +204,13 @@ export async function mountIntegratedLab(doc,{storage,exclusive,cryptoProvider=g
     await exclusive('vidaplus.homologacao.v5.exclusive',()=>transport.initialize(JSON.stringify(runtime.get().db)));render();status('Migração fictícia concluída; configure as regras do cartão.');
   });
   $('sync').onclick=()=>run(()=>sync());
-  for(const k of ['cards','invoices','ledger','assistant','security'])$('nav-'+k).onclick=()=>{if(!busy&&!auto?.state().busy){tab=k;render()}};
+  for(const k of ['cards','invoices','ledger','operational','assistant','security'])$('nav-'+k).onclick=()=>{if(!busy&&!auto?.state().busy){tab=k;render()}};
   await openDevice();return {get:()=>runtime.get(),dispose:()=>auto?.stop()};
 }
 if(typeof document!=='undefined'&&document.getElementById('stage')&&document.body.dataset.oauthLab==='true'){
   const $=id=>document.getElementById(id);
   $('oauth-setup').hidden=false;document.querySelector('.notice').textContent='Base fictícia isolada; Drive real somente na pasta de homologação verificada. Nunca use os dados ou a pasta Vida+ de produção.';$('device').disabled=true;$('start').disabled=true;$('sync').disabled=true;
-  for(const k of ['cards','invoices','ledger','assistant','security'])$('nav-'+k).disabled=true;
+  for(const k of ['cards','invoices','ledger','operational','assistant','security'])$('nav-'+k).disabled=true;
   $('oauth-connect').onclick=async()=>{
     $('oauth-connect').disabled=true;
     try{

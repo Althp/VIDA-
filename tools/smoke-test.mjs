@@ -23,7 +23,7 @@ const sandbox = {
 };
 const ctx = vm.createContext(sandbox);
 
-for (const f of ['core.js', 'transaction-form-plan.js', 'finance.js', 'agenda.js', 'tasks.js', 'home.js', 'assistant.js', 'sync.js', 'main.js']) {
+for (const f of ['core.js', 'operational-form-plan.js', 'transaction-form-plan.js', 'finance.js', 'agenda.js', 'tasks.js', 'home.js', 'assistant.js', 'sync.js', 'main.js']) {
   const code = fs.readFileSync(path.join(jsDir, f), 'utf8');
   vm.runInContext(code, ctx, { filename: f });
 }
@@ -489,7 +489,7 @@ function makeSyncContext(fetchImpl) {
     localStorage, fetch: fetchImpl, VIDA_DRIVE_CONFIG: { clientId: 'test-client-id' },
   };
   const sctx = vm.createContext(sb);
-  for (const f of ['core.js', 'transaction-form-plan.js', 'finance.js', 'sync.js']) {
+  for (const f of ['core.js', 'operational-form-plan.js', 'transaction-form-plan.js', 'finance.js', 'sync.js']) {
     vm.runInContext(fs.readFileSync(path.join(jsDir, f), 'utf8'), sctx, { filename: f });
   }
   return { store, run: (code) => vm.runInContext(code, sctx) };
@@ -993,6 +993,18 @@ check('P11.1: parcelamento unitário com espaços e valores ambíguos não multi
   const before=run('db.transactions.length');
   assert(run("!!assistantReply('comprei tênis por 100 reais em 3x de 33').financeDraft"),'dois valores não pediram revisão');
   assert(run('db.transactions.length')===before,'ambiguidade gravada');
+});
+check('7D: gravação de comandos V4 reverte base e histórico quando storage falha',()=>{
+  run("db=defaultDB();saveDB()");
+  const before=run('JSON.stringify(db)'),stored=store['vidaplus.v2'],original=localStorage.setItem;
+  try{
+    localStorage.setItem=(k,v)=>{if(k==='vidaplus.v2')throw Error('quota');return original(k,v)};
+    assert(run("commitOperationalRecord('tasks','fail-task',{title:'Falha'})")===false,'aceitou gravação falha');
+    assert(run("commitRuleAndOccurrences('fail-rule',{description:'Falha',amount:100,type:'expense',accountId:'acc-bank',categoryId:'cat-food',day:1,active:true})")===false,'aceitou regra falha');
+    assert(run('JSON.stringify(db)')===before&&store['vidaplus.v2']===stored,'alterou dados');
+  }finally{localStorage.setItem=original;}
+  assert(run("commitOperationalRecord('tasks','retry-task',{title:'Retry'})"),'retry falhou');
+  assert(run("db.tasks.some(t=>t.id==='retry-task')"),'retry não persistiu');
 });
 await Promise.all(pending);
 let fail = 0;

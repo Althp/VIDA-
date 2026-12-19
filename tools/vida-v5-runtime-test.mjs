@@ -310,3 +310,91 @@ test('real Assessor financial review planner can register payment through V5 wit
   assert.equal(saved.state.db.cardPaymentAllocations.length,0);
   assert.equal(saved.state.db.transactions.filter(t=>t.type==='expense').length,state.db.transactions.filter(t=>t.type==='expense').length);
 });
+
+test('shared operational planner creates task, agenda, goal, template, category, account and all-account closing via V5',async()=>{
+  await import('../www/js/operational-form-plan.js');
+  const {createV5FormController}=await import('../www/js/vida-v5-forms.mjs');
+  const {a,storage}=await setup(),forms=createV5FormController(a),plan=globalThis.VidaOperationalPlan;
+  const s=a.get(),commands=[
+    ...plan.upsert(s.db,'accounts','bank2',{name:'Banco 2',type:'checking',initial:100}),
+    ...plan.upsert(s.db,'categories','cat-ops',{name:'Exemplo',type:'expense',budget:1000}),
+    ...plan.upsert(s.db,'tasks','task-ops',{title:'Tarefa',due:asOf,time:'09:00',priority:'med',done:false}),
+    ...plan.upsert(s.db,'events','event-ops',{title:'Evento',date:asOf,start:'09:00',end:'10:00'}),
+    ...plan.upsert(s.db,'goals','goal-ops',{name:'Meta',target:2000,saved:100}),
+    ...plan.upsert(s.db,'transactionTemplates','tpl-ops',{description:'Modelo',type:'expense',amount:200,accountId:'bank2',categoryId:'cat-ops'})];
+  let result=await forms.confirm(forms.preview(s.revision,commands),true);
+  assert.equal(result.state.db.transactionTemplates[0].accountId,'bank2');
+  assert.equal(result.state.db.goals[0].saved,100);
+  const p=plan.closing(result.state.db,asOf,result.state.db.accounts.map(a=>({accountId:a.id,balance:100})),{today:asOf,now:1});
+  result=await forms.confirm(forms.preview(result.state.revision,p),true);
+  assert.equal(result.state.db.accountClosings.length,result.state.db.accounts.length);
+  const updated=plan.closing(result.state.db,asOf,result.state.db.accounts.map(a=>({accountId:a.id,balance:200})),{today:asOf,now:2});
+  result=await forms.confirm(forms.preview(result.state.revision,updated),true);
+  assert.equal(result.state.db.accountClosings.length,p.length);assert.ok(result.state.db.accountClosings.every(c=>c.balance===200));
+  assert.equal(storage.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED');
+});
+test('recurrence and first due occurrence commit atomically, deterministic id prevents repeated generation and tombstone resurrection',async()=>{
+  const {createV5FormController}=await import('../www/js/vida-v5-forms.mjs');
+  const {a}=await setup(),forms=createV5FormController(a),plan=globalThis.VidaOperationalPlan,s=a.get();
+  const commands=plan.ruleAndOccurrences(s.db,'rule-test',{description:'Conta de teste',type:'expense',amount:1234,accountId:'demo-bank',categoryId:null,day:1,active:true},{today:asOf,deterministic:true,now:()=>0});
+  assert.equal(commands.length,2);
+  let result=await forms.confirm(forms.preview(s.revision,commands),true);
+  assert.equal(result.state.db.rules.length,1);
+  assert.equal(result.state.db.transactions.filter(t=>t.ruleId==='rule-test').length,1);
+  assert.equal(plan.recurring(result.state.db,asOf,{deterministic:true}).length,0);
+  const generated=commands[1].id;
+  result=await forms.confirm(forms.preview(result.state.revision,plan.remove(result.state.db,'transactions',generated)),true);
+  assert.equal(plan.recurring(result.state.db,asOf,{deterministic:true}).length,0);
+});
+test('operational references and duplicates block direct import and merge without discarding legacy anomaly',async()=>{
+  const {a}=await setup(),before=a.get().db;
+  const valid=JSON.parse(JSON.stringify(before));valid.accounts.push({id:'free-bank',name:'Banco',type:'checking',initial:0});
+  valid.rules.push({id:'rule-ref',type:'expense',amount:100,accountId:'free-bank',day:1,active:true});
+  await a.saveLedger(a.previewLedger(valid),true);
+  const current=a.get().db,bad=JSON.parse(JSON.stringify(current));bad.accounts=bad.accounts.filter(x=>x.id!=='free-bank');
+  assert.throws(()=>a.previewLedger(bad),/conta vinculada ausente/);
+  const left=JSON.parse(JSON.stringify(current));left.rules=[];left.accounts=left.accounts.filter(x=>x.id!=='free-bank');
+  const right=JSON.parse(JSON.stringify(current));right.transactionTemplates.push({id:'model-ref',type:'expense',amount:10,accountId:'free-bank'});
+  assert.equal(mergeV5(current,left,right).status,'semantic-conflict');
+  const duplicate=JSON.parse(JSON.stringify(current));duplicate.accountClosings.push({id:'x',accountId:'free-bank',date:asOf,balance:10},{id:'y',accountId:'free-bank',date:asOf,balance:20});
+  assert.throws(()=>a.previewLedger(duplicate),/duplicação/);
+  assert.equal(a.get().db.accounts.some(a=>a.id==='free-bank'),true);
+});
+test('shared Assessor undo marks history and deletes linked operational entity in one reviewed commit',async()=>{
+  const {createV5FormController}=await import('../www/js/vida-v5-forms.mjs');
+  const {a}=await setup(),forms=createV5FormController(a),plan=globalThis.VidaOperationalPlan,s=a.get();
+  const commands=[...plan.upsert(s.db,'tasks','chat-task',{title:'Do Assessor'}),...plan.upsert(s.db,'chat','chat-msg',{role:'bot',text:'Tarefa criada',action:{entity:'task',entityId:'chat-task',undone:false}})];
+  let result=await forms.confirm(forms.preview(s.revision,commands),true);
+  result=await forms.confirm(forms.preview(result.state.revision,plan.assistantUndo(result.state.db,'chat-msg')),true);
+  assert.equal(result.state.db.tasks.length,0);assert.equal(result.state.db.chat[0].action.undone,true);
+  assert.throws(()=>plan.assistantUndo(result.state.db,'chat-msg'),/desfeita/);
+});
+test('operational DOM exposes tasks, goals, recurring rules, and closing with review and undo',async()=>{
+  const {JSDOM}=await import('jsdom');const {readFileSync}=await import('node:fs');
+  const {mountIntegratedLab}=await import('./vida-v5-lab.mjs');
+  const html=readFileSync(new URL('./vida-v5-lab.html',import.meta.url),'utf8');
+  const dom=new JSDOM(html,{url:'http://localhost/tools/vida-v5-lab.html'}),doc=dom.window.document,$=id=>doc.getElementById(id);
+  const storage=memory(),app=await mountIntegratedLab(doc,{storage,exclusive:exclusive(),cryptoProvider:webcrypto,now});
+  const wait=async()=>{for(let i=0;i<100;i++){await new Promise(r=>setTimeout(r,5));if(!$('device').disabled)return;}throw Error('UI timeout')};
+  const select=(key)=>{$('op-collection').value=key;$('op-collection').dispatchEvent(new dom.window.Event('change'))};
+  const review=()=>{$('op-form').dispatchEvent(new dom.window.Event('submit',{cancelable:true}));assert.equal($('op-confirm').disabled,false,$('op-summary').textContent)};
+  $('start').click();await wait();$('nav-operational').click();
+  $('op-field-title').value='Tarefa da interface';review();assert.equal(app.get().db.tasks.length,0);
+  $('op-confirm').click();await wait();assert.equal(app.get().db.tasks.length,1);
+  $('op-undo').click();await wait();assert.equal(app.get().db.tasks.length,0);
+  select('goals');$('op-field-name').value='Meta';$('op-field-target').value='10,00';review();$('op-confirm').click();await wait();assert.equal(app.get().db.goals[0].target,1000);
+  select('rules');$('op-field-description').value='Conta fixa';$('op-field-amount').value='5,00';review();$('op-confirm').click();await wait();assert.equal(app.get().db.rules.length,1);assert.equal(app.get().db.transactions.filter(t=>t.ruleId).length,1);
+  select('accountClosings');review();$('op-confirm').click();await wait();assert.equal(app.get().db.accountClosings.length,app.get().db.accounts.length);
+  assert.equal(storage.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED');dom.window.close();
+});
+
+test('shared settings patch preserves unknown fields, rejects metadata injection and supports reviewed undo',async()=>{
+  const {createV5FormController}=await import('../www/js/vida-v5-forms.mjs');
+  const {a}=await setup(),forms=createV5FormController(a),p=globalThis.VidaOperationalPlan,s=a.get();
+  const result=await forms.confirm(forms.preview(s.revision,p.settings(s.db,{name:'Fictício',theme:'dark'})),true);
+  assert.equal(result.state.db.settings.theme,'dark');
+  assert.throws(()=>p.settings(result.state.db,{theme:'invalid'}),/Configuração inválida/);
+  assert.throws(()=>forms.preview(result.state.revision,[{collection:'settings',action:'edit',id:'settings',record:{...result.state.db.settings,schemaMigration:'injected'}}]),/protegida/);
+  await forms.confirm(forms.previewUndo(result.receipt),true);
+  assert.deepEqual(a.get().db.settings,s.db.settings);
+});

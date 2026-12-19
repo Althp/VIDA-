@@ -1,5 +1,6 @@
 // Asynchronous boundary for V5 candidate forms. No global db, production
 // storage or synchronous saveDB fallback. The rendered revision is mandatory.
+import './operational-form-plan.js';
 import {canonical,LEGACY_COLLECTIONS} from './schema-v5.mjs';
 const clone=x=>JSON.parse(JSON.stringify(x));
 const need=(ok,msg)=>{if(!ok)throw Error(msg)};
@@ -9,22 +10,25 @@ export function createV5FormController(runtime){
     const state=runtime.get();
     need(state.db.version===5&&state.revision===revision,'Formulário desatualizado; reabra antes de gravar');
     need(Array.isArray(commands)&&commands.length>0,'Nenhuma alteração');
-    const next=clone(state.db),seen=new Set(),inverse=[];
+    const next=globalThis.VidaOperationalPlan.apply(state.db,commands),seen=new Set(),inverse=[];
     for(const {collection,action,id,record} of commands){
+      if(collection==='settings'){
+        inverse.unshift({collection:'settings',action:'edit',id:'settings',record:clone(state.db.settings)});continue;
+      }
       need(LEGACY_COLLECTIONS.includes(collection),'Coleção não permitida');
       need(['create','edit','delete'].includes(action)&&typeof id==='string'&&id.length>0,'Comando inválido');
       const key=JSON.stringify([collection,id]);
       need(!seen.has(key),'Registro repetido na operação');seen.add(key);
-      const rows=next[collection],at=rows.findIndex(r=>r.id===id),old=at<0?null:clone(rows[at]);
+      const rows=state.db[collection],at=rows.findIndex(r=>r.id===id),old=at<0?null:clone(rows[at]);
       if(action==='create'){
         need(at<0&&record?.id===id,'ID inválido ou duplicado');
-        rows.push(clone(record));inverse.unshift({collection,action:'delete',id});
+        inverse.unshift({collection,action:'delete',id});
       }else if(action==='edit'){
         need(at>=0&&record?.id===id,'Registro ausente ou ID alterado');
-        rows[at]=clone(record);inverse.unshift({collection,action:'edit',id,record:old});
+        inverse.unshift({collection,action:'edit',id,record:old});
       }else{
         need(at>=0,'Registro ausente');
-        rows.splice(at,1);inverse.unshift({collection,action:'create',id,record:old});
+        inverse.unshift({collection,action:'create',id,record:old});
       }
     }
     need(canonical(state.db)!==canonical(next),'Nenhuma alteração efetiva');
