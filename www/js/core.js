@@ -4,7 +4,7 @@
    Vida+ — núcleo: utilitários, armazenamento, cálculos, UI base
    ============================================================ */
 
-const APP_VERSION = '1.9.3';
+const APP_VERSION = '1.9.4';
 const STORAGE_KEY = 'vidaplus.v2';
 const DB_VERSION = 4;
 const AUTOBACKUP_KEY = 'vidaplus.autobackup';
@@ -848,30 +848,86 @@ function sheetHead(title) {
   return `<div class="sheet-head"><h2>${esc(title)}</h2><button class="icon-btn" type="button" data-close="1" aria-label="Fechar">${icon('x')}</button></div>`;
 }
 
+let sheetReturnFocus = null;
+let sheetBackgroundWasInert = false;
+
+function sheetTabStops(sheet) {
+  return [...sheet.querySelectorAll('button, input, select, textarea, a[href], [tabindex], [contenteditable="true"]')]
+    .filter(el => el.tabIndex >= 0 && !el.matches(':disabled, input[type="hidden"]') &&
+      !el.closest('[hidden], [inert], [aria-hidden="true"]') &&
+      ![el, ...ancestorsWithin(el, sheet)].some(node =>
+        getComputedStyle(node).display === 'none' || getComputedStyle(node).visibility === 'hidden'));
+}
+function ancestorsWithin(el, boundary) {
+  const nodes = [];
+  for (let node = el.parentElement; node && node !== boundary; node = node.parentElement) nodes.push(node);
+  return nodes;
+}
+
 function openSheet(innerHtml, opts = {}) {
   const root = document.getElementById('sheet-root');
   if (!root) return null;
+  const app = document.getElementById('app');
+  if (!ISOLATED_V5_APP && !root.querySelector('.sheet:not([inert])')) {
+    sheetReturnFocus = document.activeElement;
+    sheetBackgroundWasInert = app?.hasAttribute('inert') || false;
+  }
   root.innerHTML = `<div class="sheet-backdrop"></div><div class="sheet" role="dialog" aria-modal="true"><div class="sheet-grip"></div>${innerHtml}</div>`;
   document.body.style.overflow = 'hidden';
-  requestAnimationFrame(() => root.classList.add('open'));
   const sheet = root.querySelector('.sheet');
+  requestAnimationFrame(() => {
+    if (root.querySelector('.sheet') === sheet && !sheet.hasAttribute('inert')) root.classList.add('open');
+  });
+  if (!ISOLATED_V5_APP) {
+    sheet.tabIndex = -1;
+    const title = sheet.querySelector('h2, h1');
+    if (title) {
+      if (!title.id) title.id = 'vida-active-sheet-title';
+      sheet.setAttribute('aria-labelledby', title.id);
+    } else sheet.setAttribute('aria-label', 'Vida+');
+    app?.setAttribute('inert', '');
+    sheet.addEventListener('keydown', e => {
+      if (e.key !== 'Tab' || e.defaultPrevented) return;
+      const stops = sheetTabStops(sheet), current = document.activeElement;
+      const first = stops[0], last = stops[stops.length - 1];
+      if (!first || !stops.includes(current) || (e.shiftKey ? current === first : current === last)) {
+        e.preventDefault();
+        (e.shiftKey ? last || sheet : first || sheet).focus({ preventScroll: true });
+      }
+    });
+  }
   root.querySelector('.sheet-backdrop').addEventListener('click', () => { if (!opts.sticky) closeSheet(); });
   sheet.addEventListener('click', (e) => {
     const c = e.target.closest('[data-close]');
     if (c) { e.preventDefault(); closeSheet(); }
   });
   if (opts.onMount) opts.onMount(sheet);
+  if (!ISOLATED_V5_APP && sheet.isConnected && !sheet.hasAttribute('inert') &&
+      !sheet.contains(document.activeElement)) sheet.focus({ preventScroll: true });
   return sheet;
 }
 
 function closeSheet(instant) {
   const root = document.getElementById('sheet-root');
-  if (!root || !root.firstChild) return;
+  const sheet = root?.querySelector('.sheet');
+  if (!sheet) return;
   root.classList.remove('open');
   document.body.style.overflow = '';
+  if (!ISOLATED_V5_APP && !sheet.hasAttribute('inert')) {
+    sheet.setAttribute('inert', '');
+    sheet.setAttribute('aria-hidden', 'true');
+    if (!sheetBackgroundWasInert) document.getElementById('app')?.removeAttribute('inert');
+    const target = sheetReturnFocus;
+    sheetReturnFocus = null;
+    if (target?.isConnected && target !== document.body && !target.closest('[inert]')) {
+      target.focus({ preventScroll: true });
+    } else if (!sheetBackgroundWasInert) {
+      document.querySelector('#tabbar .tab.active')?.focus({ preventScroll: true });
+    }
+  }
   if (instant) { root.innerHTML = ''; return; }
   setTimeout(() => {
-    if (!root.classList.contains('open')) root.innerHTML = '';
+    if (root.querySelector('.sheet') === sheet && !root.classList.contains('open')) root.innerHTML = '';
   }, 320);
 }
 

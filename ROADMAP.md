@@ -290,13 +290,16 @@ Estado: **Aurora escolhida pelo proprietário em 20/12/2026; fundação P10.1 in
 
 **Publicação 1.9.3 (20/12/2026):** autorização expressa do proprietário para V4, aceitando pendências físicas sem declará-las concluídas. Exceção exclusiva da versão 1.9.3, sem liberar V5; CI, preflight V4 e deploy em main continuam obrigatórios. Nenhuma mudança no código produtivo, namespace ou dados nesta autorização.
 
-#### P10.5 — Implementação e validação
-- [ ] Uma única aplicação responsiva, com layouts definidos por espaço disponível (CSS media/container queries), sem duplicar lógica financeira nem armazenamento; pontos de quebra iniciais < 768 px, 768–1199 px e >= 1200 px, ajustáveis após protótipo.
-- [ ] Prototipar e aprovar a identidade e os três layouts antes da implementação (três conceitos comparáveis publicados; Aurora escolhida, validação detalhada dos layouts segue P10.2–P10.4). Aplicar por PRs controlados: fundação visual → celular → tablet/PC → auditoria final; cada PR isolado com testes.
-- [ ] Preservar schema v4, dados financeiros, histórico, funcionamento offline, configurações locais, sincronização Drive, recuperação, alertas críticos e todas as funções. Não alterar fórmulas ou regras de negócio nesta prioridade.
-- [ ] Validar em larguras 320, 375/390, 768, 1024, 1280, 1440 e 1920 px; testar Safari/iPhone físico e iPad quando disponível, Chrome/Edge desktop, tema claro/escuro, teclado, toque, zoom, contraste, desempenho e carregamento offline. Não declarar validação física sem evidência.
+#### P10.5 — Implementação e validação (1.9.4 autorizada)
+- [x] Uma única aplicação responsiva, sem duplicar lógica financeira ou armazenamento; pontos de quebra < 768 px, 768–1199 px e >= 1200 px.
+- [x] Identidade Aurora escolhida; fundamentos, celular, tablet e PC implementados em PRs separados.
+- [x] Consolidação técnica: nome acessível de diálogos, contenção e restauração de foco, proteção de modais recém-abertos, redução de transparência, alto contraste e quebra de títulos longos.
+- [x] Versionamento consistente; autorização de distribuição anterior não é herdada em novos incrementos. V4 ativo, V5 desativada e regras financeiras e armazenamento preservados.
+- [ ] Validar visualmente em 320, 375/390, 768, 1024, 1280, 1440 e 1920 px; Safari/iPhone físico, iPad quando disponível, Chrome/Edge desktop, tema claro/escuro, teclado, toque, zoom, desempenho e carregamento offline. Verificações não comprovadas permanecem pendentes.
+- [x] Aprovação específica do proprietário em 20/12/2026 para publicar a 1.9.4 após apresentação do PR #53 e das pendências físicas. Exceção restrita à 1.9.4, sem ativação V5.
+- [ ] Confirmar deploy verde após merge do PR #53; produção anterior 1.9.3 permanece até a publicação efetiva.
 
-Critério de aceite: três experiências visuais realmente adequadas a celular, tablet e PC, mantendo identidade VIDA+ consistente, sem regressões funcionais, perda de dados, ocultação de segurança ou custo externo. CI verde, revisão visual do proprietário antes do merge e deploy verde após a aprovação. Versão-alvo a definir após aprovação dos protótipos; não implementar sem autorização específica.
+Critério de aceite: experiência visual responsiva, sem regressões funcionais, perda de dados ou ocultação de segurança. CI verde e autorização específica antes do deploy.
 
 ### Prioridade 11 — Auditoria e módulo de cartões de crédito (alta; executar antes da implementação visual P10)
 

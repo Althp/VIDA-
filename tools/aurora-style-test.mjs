@@ -28,7 +28,7 @@ test('opaque fallback, focus, reduced-motion and zoom remain available',()=>{
   assert.doesNotMatch(html,/user-scalable\s*=\s*no|maximum-scale\s*=\s*1/);
 });
 test('foundation does not activate V5 or compromise V4 release policy',()=>{
-  assert.equal(policy.activeSchema,4);assert.equal(policy.activationEnabled,false);assert.equal(policy.physicalChecksConfirmed,false);assert.equal(policy.physicalExceptionVersion,'1.9.3');
+  assert.equal(policy.activeSchema,4);assert.equal(policy.activationEnabled,false);assert.equal(policy.physicalChecksConfirmed,false);assert.equal(policy.physicalExceptionVersion,'1.9.4');
   assert.match(html,/href="styles.css"/);
   assert.doesNotMatch(css,/@import\s+url\s*\(/i);
 });
@@ -54,4 +54,11 @@ test('Aurora desktop scopes header, panel grids and hover to available width and
   assert.match(desktop,/repeat\(3, minmax\(0, 1fr\)\)/);
   assert.match(desktop,/\(hover: hover\) and \(pointer: fine\)/);
   assert.doesNotMatch(desktop,/grid-auto-flow:\s*dense|zoom:\s|user-select:\s*none/);
+});
+
+test('Aurora respects reduced transparency and system high contrast',()=>{
+  assert.match(css,/prefers-reduced-transparency: reduce/);
+  assert.match(css,/forced-colors: active/);
+  assert.match(css,/outline: 3px solid Highlight/);
+  assert.match(css,/\.sheet-head h2, \.sheet-lead/);
 });

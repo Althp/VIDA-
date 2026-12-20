@@ -1289,3 +1289,19 @@ body {
   #app.aurora-desktop-ready #view-home > .hero { grid-column: 1 / -1; }
   #app.aurora-desktop-ready #view-agenda.active { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
 }
+
+/* VIDA+ Glass Aurora — P10.5: visual consolidation and accessibility. */
+.sheet-head h2, .sheet-lead { min-width: 0; overflow-wrap: anywhere; }
+.sheet-head .icon-btn { flex-shrink: 0; }
+.sheet:focus { outline: none; }
+.sheet[inert] { pointer-events: none; }
+@media (prefers-reduced-transparency: reduce) {
+  .tabbar, .chat-inputbar, #app.aurora-desktop-ready .aurora-desktop-header {
+    background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+}
+@media (forced-colors: active) {
+  :focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
+  .tab.active, .btn.primary, .fab, .chat-send { border: 1px solid ButtonText; }
+  .tab.active { outline: 2px solid Highlight; outline-offset: -2px; }
+}
