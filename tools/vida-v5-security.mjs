@@ -140,7 +140,7 @@ export function mountSecurityPanel(root,{runtime,adapter,download,onCommitted=()
         }else if(header.format==='vida-v5-drive-checkpoint-1'){
           const result=await verifyDriveCheckpoint(raw);$('audit-result').textContent='Checkpoint íntegro: '+result.snapshotCount+' snapshots V5, '+result.legacyCount+' V4, '+result.deviceCount+' aparelhos. Não autoriza exclusão.';
         }else{
-          const result=await auditMigration(raw);$('audit-result').textContent='Ensaio V4 → V5 preservou '+Object.values(result.inventory.counts).reduce((a,b)=>a+b,0)+' registros, saldos e campos. Autorizações e reconciliação dos aparelhos ainda necessárias.';
+          const result=await auditMigration(raw);$('audit-result').textContent='Ensaio V4 → V5 preservou '+Object.values(result.inventory.counts).reduce((a,b)=>a+b,0)+' registros, saldos e campos. Conservação financeira comprovada; '+result.financial.categoryReview+' lançamento(s) para revisar categoria. Réplicas verificadas: '+result.replicasChecked+'. Liberação bloqueada até auditoria física e autorização.';
         }
       }catch(e){$('audit-result').textContent='Bloqueado: '+e.message;clear();}
     });

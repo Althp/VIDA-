@@ -1,5 +1,5 @@
 /* Dedicated homologation worker; no user data, tokens or API responses. */
-const CACHE='vida-v5-homologacao-shell-1.8.17';
+const CACHE='vida-v5-homologacao-shell-1.8.18';
 const PREFIX='vida-v5-homologacao-shell-';
 const INTEGRITY=null; // replaced by the hosted packaging step, never production
 const ASSETS=[
@@ -19,7 +19,7 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
     const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await response.clone().arrayBuffer()))).map(n=>n.toString(16).padStart(2,'0')).join('');
     if(!INTEGRITY||INTEGRITY[path]!==sha)throw Error('Integridade do recurso inválida: '+path);
     const type=response.headers.get('content-type')||'';
-    if(path==='/'&&(!(type.includes('text/html'))||!(await response.clone().text()).includes('Homologação HTTPS 1.8.17')))throw Error('Shell incompatível');
+    if(path==='/'&&(!(type.includes('text/html'))||!(await response.clone().text()).includes('Homologação HTTPS 1.8.18')))throw Error('Shell incompatível');
     if(/\.(?:m?js)$/.test(path)&&!/(javascript|ecmascript)/i.test(type))throw Error('Script inválido: '+path);
     return [path,response];
   }));

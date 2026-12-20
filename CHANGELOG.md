@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.18 — Candidato 7D (auditoria técnica e protocolo de liberação)
+
+- Ensaio sem réplicas não certifica reconciliação; relatório financeiro independente verifica conservação em centavos e sinaliza categorias pendentes.
+- Bloqueio de lançamentos não positivos e agregados excessivos; leitura local e publicação Drive validam inventário/tombstones. Histórico V4 e V5 limitado a 32 MiB por conjunto.
+- Backup de reversão exige inventário consistente; commit de simulação recusa namespaces produtivos.
+- 264 testes locais aprovados. Protocolo e gates de migração/reversão documentados. Produção NO-GO até confirmação física, conciliação privada e autorização separada; sem merge ou ativação.
+
 ## 1.8.17 — Candidato 7D (PWA e offline isolados)
 
 - PWA HTTPS com manifest próprio e cache de recursos estáticos verificado por SHA-256, sem tokens ou dados e sem atualização forçada durante uso.

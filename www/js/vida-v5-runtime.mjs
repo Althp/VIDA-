@@ -186,8 +186,8 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
   need(id(device)&&storage&&typeof exclusive==='function'&&!PRODUCTION_ENABLED&&ACTIVE_SCHEMA===4,'Runtime de homologação indisponível');
   const root=LAB_PREFIX+device+'.',stateKey=root+'state',lockKey=LAB_PREFIX+'exclusive';
   const lock=fn=>exclusive(lockKey,fn);
-  function readEnvelope(){const r=storage.getItem(stateKey);need(typeof r==='string','Base de homologação não inicializada');const e=JSON.parse(r);need(Number.isSafeInteger(e.revision)&&typeof e.raw==='string'&&Array.isArray(e.backups)&&Array.isArray(e.quarantine),'Envelope inválido');return {r,e}}
-  const get=()=>{const {e}=readEnvelope();return {revision:e.revision,db:readSchema(e.raw),backupCount:e.backups.length,quarantine:copy(e.quarantine),lastSync:e.lastSync??null,remoteRevision:e.remoteRevision??null}};
+  function readEnvelope(){const r=storage.getItem(stateKey);need(typeof r==='string','Base de homologação não inicializada');const e=JSON.parse(r);need(Number.isSafeInteger(e.revision)&&e.revision>=0&&typeof e.raw==='string'&&Array.isArray(e.backups)&&Array.isArray(e.quarantine),'Envelope inválido');return {r,e}}
+  const get=()=>{const {e}=readEnvelope(),db=readSchema(e.raw);inventory(db);validatePersistedLegacy(db);return {revision:e.revision,db,backupCount:e.backups.length,quarantine:copy(e.quarantine),lastSync:e.lastSync??null,remoteRevision:e.remoteRevision??null}};
   function saveEnvelope(expected,next){
     const text=JSON.stringify(next);
     need(storage.getItem(stateKey)===expected,'Base alterada em outra aba');

@@ -212,3 +212,13 @@ test('Drive checkpoint fails closed if the remote listing changes during the two
  const t=createDriveV5Transport({fetcher,token:'test',folderId:'folder',device:'a',cryptoProvider:webcrypto});
  await assert.rejects(t.exportCheckpoint(),/Histórico mudou/);
 });
+
+test('invalid local V5 ledger never reaches Drive upload or poisons its history',async()=>{
+ const drive=fakeDrive(),plan=await prepareMigration(JSON.stringify(labV4()),{cryptoProvider:webcrypto});
+ const transport=createDriveV5Transport({fetcher:drive.fetcher,token:'test',folderId:'folder',device:'a',cryptoProvider:webcrypto});
+ const negative=structuredClone(plan.db);negative.transactions[0].amount=-100;
+ await assert.rejects(transport.publish(JSON.stringify(negative)),/Lançamento legado/);
+ const tomb=structuredClone(plan.db);tomb.meta.sync.tombstones.transactions[tomb.transactions[0].id]={at:1,device:'a'};
+ await assert.rejects(transport.publish(JSON.stringify(tomb)),/simultâneos/);
+ assert.equal(drive.files.size,0);assert.deepEqual(await transport.observe(),[]);
+});

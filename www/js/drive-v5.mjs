@@ -108,7 +108,7 @@ export function createDriveV5Transport({fetcher=globalThis.fetch,token,folderId,
     }while(page);
     return found.filter(f=>f.name?.startsWith(PREFIX)&&f.name?.endsWith('.json')&&f.mimeType==='application/json'&&f.parents?.includes(folderId));
   };
-  async function readHistory(bounded=false){
+  async function readHistory(bounded=true){
     const files=await list(),entries=[];let bytes=0;
     for(const file of files){
       const raw=await request(`${api}/files/${encodeURIComponent(file.id)}?alt=media`).then(r=>r.text());
@@ -131,9 +131,10 @@ export function createDriveV5Transport({fetcher=globalThis.fetch,token,folderId,
       need(Array.isArray(result.files),'Lista V4 inválida');files.push(...result.files);
       page=result.nextPageToken||'';need(!page||!pages.has(page),'Paginação V4 inválida');if(page)pages.add(page);
     }while(page);
-    const snapshots=[];
+    const snapshots=[];let bytes=0;
     for(const file of files.filter(f=>f.name?.startsWith('vida-plus-device-')&&f.name?.endsWith('.json')&&f.mimeType==='application/json'&&f.parents?.includes(folderId))){
       const raw=await request(`${api}/files/${encodeURIComponent(file.id)}?alt=media`).then(r=>r.text());
+      bytes+=new TextEncoder().encode(raw).length;need(bytes<=CHECKPOINT_MAX_BYTES,'Histórico V4 excede limite de memória; revisão especializada necessária');
       need(readSchema(raw).version===4,'Arquivo legado alterado ou incompatível; revisão obrigatória');
       snapshots.push({fileId:file.id,raw,digest:await digest(raw,cryptoProvider)});
     }
@@ -154,7 +155,8 @@ export function createDriveV5Transport({fetcher=globalThis.fetch,token,folderId,
     return {count:files.length,warning:files.length>=V5_SNAPSHOT_WARNING,blocked:files.length>=V5_SNAPSHOT_LIMIT,limit:V5_SNAPSHOT_LIMIT,policy:'retain-all'};
   }
   async function publish(raw,expectedParent='',observed=[]){
-    need(readSchema(raw).version===5,'Apenas snapshots V5');
+    const candidate=readSchema(raw);need(candidate.version===5,'Apenas snapshots V5');
+    inventory(candidate);validatePersistedLegacy(candidate);
     need(!(await retention()).blocked,'Limite de retenção V5 atingido; nenhum snapshot apagado. Exporte e revise o histórico.');
     const heads=await observe(),own=heads.find(h=>h.device===device);
     need((own?device+':'+own.fileId:'')===expectedParent,'Outra aba ou aparelho alterou este histórico; sincronize novamente');
