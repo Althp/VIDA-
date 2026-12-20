@@ -79,6 +79,55 @@ export function mergeV5(base,left,right,{choices={}}={}){
   catch(e){return {status:'semantic-conflict',conflicts:[{path:'invariants',message:e.message}]};}
   return {status:'merged',db:merged};
 }
+// A stamped record/tombstone is a version identity, not a clock comparison.
+// Only exact observed versions in immutable history can establish causality.
+// An unstamped/absent record is never evidence of a later deletion.
+const recordVersion=s=>Boolean((s?.record?._sync||s?.tomb)?.seed===false);
+const refKey=h=>h.device+':'+h.fileId;
+async function driveCausalGraph(heads,cryptoProvider){
+  const nodes=new Map(),dbs=new Map();
+  for(const h of heads)for(const entry of [h,...(h.history||[])]){
+    need(id(entry.device)&&typeof entry.fileId==='string'&&typeof entry.raw==='string','Evidência causal inválida');
+    const key=refKey(entry),existing=nodes.get(key);
+    if(existing){need(existing.digest===entry.digest&&existing.raw===entry.raw,'Evidência causal divergente');continue;}
+    need(entry.digest===await digest(entry.raw,cryptoProvider),'Evidência causal inválida');
+    nodes.set(key,entry);
+  }
+  function ancestors(starts){
+    const result=new Set(),stack=[...starts];
+    while(stack.length){
+      const key=stack.pop();if(result.has(key))continue;
+      const node=nodes.get(key);if(!node)continue;result.add(key);
+      if(node.parent)stack.push(node.parent);
+      // Drive transport verifies these exact references and their receipt digest.
+      for(const ref of node.observed||[]){const k=refKey(ref);if(nodes.get(k)?.digest===ref.digest)stack.push(k);}
+    }
+    return result;
+  }
+  const hasVersion=(keys,collection,rid,state,sourceDigest)=>{
+    if(!recordVersion(state))return false;
+    for(const key of keys){
+      if(!dbs.has(key))dbs.set(key,strict(nodes.get(key).raw));
+      const db=dbs.get(key);
+      if(db.meta.schemaMigration?.sourceDigest===sourceDigest&&same(recordState(db,collection,rid),state))return true;
+    }
+    return false;
+  };
+  return {nodes,ancestors,hasVersion};
+}
+function causalRecordChoices(conflicts,graph,localKeys,remoteKeys,sourceDigest){
+  const proved={};
+  for(const c of conflicts){
+    if(!c.path.startsWith('record:'))continue;
+    const [collection,rid]=JSON.parse(c.path.slice(7));
+    if(!allowed.has(collection))continue;
+    const remoteSawLocal=graph.hasVersion(remoteKeys,collection,rid,c.local,sourceDigest);
+    const localSawRemote=graph.hasVersion(localKeys,collection,rid,c.remote,sourceDigest);
+    if(remoteSawLocal!==localSawRemote)proved[c.path]=remoteSawLocal?'remote':'local';
+  }
+  return proved;
+}
+
 export function webLockProvider(locks) {
   need(locks&&typeof locks.request==='function','Web Locks indisponível: escrita bloqueada');
   return (key,fn)=>locks.request(key,{mode:'exclusive',ifAvailable:true},lock=>{need(lock,'Outra operação está em andamento');return fn()});
@@ -305,9 +354,10 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
   // Drive has no global CAS for a folder of per-device files. Each device
   // appends immutable snapshots; a later observation merges divergent heads.
   // Never declare a global all-device sync: lastSync confirms our own upload.
-  async function syncDrive(transport,{choices={},reviewDigests={}}={}){
+  async function syncDrive(transport,{choices={},reviewDigests={},retryCausal=false,reviewRevision}={}){
     return lock(async()=>{
       const {r,e}=readEnvelope(),local=strict(e.raw);
+      if(reviewRevision!==undefined)expected(e,reviewRevision);
       need(transport&&typeof transport.observe==='function'&&typeof transport.observeLegacy==='function'&&typeof transport.publish==='function','Transporte V5 inválido');
       for(const legacy of await transport.observeLegacy()){
         const known=local.meta.schemaMigration?.reconciledSnapshots?.some(s=>s.fileId===legacy.fileId&&s.digest===legacy.digest)||
@@ -318,8 +368,10 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
       const heads=await transport.observe();
       need(Array.isArray(heads),'Lista de aparelhos inválida');
       need(new Set(heads.map(h=>h.device)).size===heads.length,'Mais de uma revisão por aparelho; envio bloqueado');
-      if(e.quarantine.length)need(e.quarantine.every(q=>heads.some(h=>h.fileId===q.fileId&&h.digest===q.digest&&reviewDigests[h.device]===h.digest)),
+      const automaticReview=e.quarantine.filter(q=>!heads.some(h=>h.fileId===q.fileId&&h.digest===q.digest&&reviewDigests[h.device]===h.digest));
+      if(automaticReview.length)need(retryCausal===true&&automaticReview.every(q=>heads.some(h=>h.fileId===q.fileId&&h.digest===q.digest)&&q.conflicts.length&&q.conflicts.every(c=>c.path.startsWith('record:'))),
         'Quarentena pendente ou revisão remota alterada');
+      const rechecked=new Set();
       const peers=e.drivePeers||{},nextPeers=copy(peers);
       // A previously observed history cannot disappear or be replaced by an
       // unrelated chain. Drive transport returns the verified ancestry.
@@ -328,6 +380,10 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
         need(head,'Histórico remoto anteriormente confirmado ausente; revisão obrigatória');
         if(Array.isArray(head.ancestry))need(head.ancestry.some(a=>a.fileId===previous.fileId&&a.digest===previous.digest),'Ancestral remoto anteriormente confirmado ausente; revisão obrigatória');
       }
+      const graph=await driveCausalGraph(heads,cryptoProvider);
+      // Only snapshots already integrated by this device (or integrated in this
+      // same pass) may serve as causal evidence for its local state.
+      const known=new Set(Object.entries(peers).filter(([owner,p])=>graph.nodes.get(owner+':'+p.fileId)?.digest===p.digest).map(([owner,p])=>owner+':'+p.fileId));
       let candidate=local;
       for(const head of heads){
         need(id(head.device)&&typeof head.raw==='string'&&typeof head.digest==='string'&&
@@ -345,15 +401,41 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
           return quarantine(r,e,{...head,revision:head.digest},[{path:'migration',message:'Bases V4 de origem diferente; reconciliação obrigatória'}]);
         }
         const pref=Object.fromEntries(Object.entries(choices).filter(([k])=>k.startsWith(head.device+':')).map(([k,v])=>[k.slice(head.device.length+1),v]));
-        if(Object.keys(pref).length)need(reviewDigests[head.device]===head.digest,'Prévia remota alterada');
-        const merged=mergeV5(base,candidate,remote,{choices:pref});
+        if(Object.keys(pref).length){
+          need(reviewDigests[head.device]===head.digest,'Prévia remota alterada');
+          const reviewed=e.quarantine.find(q=>q.fileId===head.fileId&&q.digest===head.digest);
+          const fresh=mergeV5(base,candidate,remote);
+          need(reviewed&&fresh.status==='conflict'&&Object.keys(pref).every(path=>{
+            const before=reviewed.conflicts.find(c=>c.path===path),after=fresh.conflicts.find(c=>c.path===path);
+            return before&&after&&same(before.local,after.local)&&same(before.remote,after.remote);
+          }),'Conflito local ou remoto alterado; revise novamente');
+        }
+        let merged=mergeV5(base,candidate,remote,{choices:pref});
+        const localHistory=graph.ancestors(known),remoteHistory=graph.ancestors([refKey(head)]);
+        remoteHistory.delete(refKey(head));
+        const causal=merged.status==='conflict'?causalRecordChoices(merged.conflicts,graph,localHistory,remoteHistory,base.meta.schemaMigration?.sourceDigest):{};
+        // Existing quarantine can only clear without a human choice if the
+        // very same saved conflict is now causally proved. Changed previews
+        // and semantic conflicts remain blocked; no last-write-wins rule.
+        for(const q of automaticReview.filter(q=>q.fileId===head.fileId&&q.digest===head.digest)){
+          need(q.conflicts.every(c=>causal[c.path]&&merged.conflicts?.some(x=>x.path===c.path&&same(x.local,c.local)&&same(x.remote,c.remote))),
+            'Quarentena pendente; conflito real requer revisão explícita');
+          rechecked.add(q.fileId+':'+q.digest);
+        }
+        if(Object.keys(causal).length)merged=mergeV5(base,candidate,remote,{choices:{...pref,...causal}});
         if(merged.status!=='merged')return quarantine(r,e,{...head,revision:head.digest},merged.conflicts.map(c=>({...c,device:head.device})));
-        candidate=merged.db;
+        candidate=merged.db;known.add(refKey(head));
         nextPeers[head.device]={digest:head.digest,raw:head.raw,fileId:head.fileId};
       }
+      need(automaticReview.every(q=>rechecked.has(q.fileId+':'+q.digest)),'Quarentena pendente; revisão obrigatória');
       const own=heads.find(h=>h.device===device);
       const candidateRaw=rawDB(candidate);
-      if(own&&own.raw===candidateRaw&&same(peers,nextPeers)){
+      if(own&&same(strict(own.raw),candidate)&&!e.quarantine.length){
+        // Acknowledging an unchanged peer does not create another snapshot.
+        // Its exact reference is persisted and included with a later upload.
+        if(!same(peers,nextPeers)||e.raw!==candidateRaw){
+          const backups=await backed(e);saveEnvelope(r,{...e,raw:candidateRaw,revision:e.revision+1,backups,drivePeers:nextPeers});
+        }
         return {status:'synced',state:get(),observedDevices:heads.length,uploaded:false};
       }
       const backups=await backed(e);
@@ -361,7 +443,8 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
       saveEnvelope(r,pending);
       // On a failed upload the local merged candidate is retained with its
       // previous peer baselines. Retrying performs a fresh three-way merge.
-      const receipt=await transport.publish(candidateRaw,own?device+':'+own.fileId:'');
+      const observed=heads.filter(h=>h.device!==device).map(({device,fileId,digest})=>({device,fileId,digest}));
+      const receipt=await transport.publish(candidateRaw,own?device+':'+own.fileId:'',observed);
       need(receipt.raw===candidateRaw&&receipt.device===device&&receipt.digest===await digest(candidateRaw,cryptoProvider),
         'Envio V5 não confirmado');
       const current=readEnvelope();need(same(current.e,pending),'Base local alterada durante envio');

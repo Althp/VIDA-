@@ -42,39 +42,89 @@ export function prepareActualOAuth(doc,storage){
 // reread the envelope and update the UI revision, including on failure.
 export function createActualSync({runtime,adapter,connection,ready,report=()=>{},setBusy=()=>{},schedule,cancel}){
   const routes=createV5OperationalRoutes(runtime,connection.transport);
-  async function sync(automatic=false){
+  async function sync(automatic=false,review={}){
     need(ready({manual:!automatic})&&!adapter.busy(),'Feche revisões e rascunhos antes de sincronizar');
     need(connection.valid(),'Autorização expirada; reconecte a homologação');
     return adapter.synchronize(async()=>{
       setBusy(true);
-      try{return automatic?await routes.syncAutomatic(true):await routes.sync()}
+      try{return automatic?await routes.syncAutomatic(true):await routes.sync({retryCausal:true,...review})}
       finally{setBusy(false)}
     },()=>runtime.get());
   }
   const auto=createV5AutoSync({routes:{syncAutomatic:()=>sync(true)},eligible:()=>ready()&&!adapter.busy(),report,schedule,cancel});
   return {
     auto,
-    async manual(){
+    async manual(review={}){
       need(!auto.state().busy,'Sincronização automática em andamento');
-      try{const result=await sync();if(result.status==='synced')auto.resumeAfterReview();else auto.pause();report(result);return result}
+      try{const result=await sync(false,review);if(result.status==='synced')auto.resumeAfterReview();else auto.pause();report(result);return result}
       catch(e){auto.pause();const result={status:'paused',message:e.message};report(result);return result}
     }
   };
 }
+// Only per-record conflicts can be explicitly reviewed here. Structural,
+// card/allocation invariant and legacy conflicts remain protected.
+export function buildDriveReview(state){
+  const rows=[],digests={};
+  if(!state.quarantine.length)return null;
+  for(const q of state.quarantine){
+    if(!q.conflicts.length||!q.conflicts.every(c=>typeof c.device==='string'&&c.path.startsWith('record:')&&c.local&&c.remote))return null;
+    for(const c of q.conflicts){
+      if(digests[c.device]&&digests[c.device]!==q.digest)return null;
+      digests[c.device]=q.digest;
+      const key=c.device+':'+c.path;
+      if(rows.some(r=>r.key===key))return null;
+      rows.push({key,path:c.path,local:c.local,remote:c.remote});
+    }
+  }
+  return {rows,digests,revision:state.revision};
+}
+
 export function mountActualSync(doc,{runtime,adapter,connection,canRefresh,refresh}){
   const $=id=>doc.getElementById(id),app=$('app'),status=$('actual-sync-status'),toggle=$('actual-sync-auto'),manual=$('actual-sync-now');
   const stamp=()=>{const last=runtime.get().lastSync;$('actual-sync-last').textContent=last?'Último envio confirmado: '+new Date(last).toLocaleString('pt-BR'):'Nenhum envio confirmado neste aparelho';};
-  const ready=options=>doc.visibilityState==='visible'&&doc.defaultView.navigator.onLine&&!app.inert&&canRefresh(options);
+  const reviewButton=doc.createElement('button'),dialog=doc.createElement('dialog');
+  reviewButton.type='button';reviewButton.className='btn ghost';reviewButton.textContent='Revisar conflito de sincronização';reviewButton.hidden=true;
+  manual.insertAdjacentElement('afterend',reviewButton);
+  dialog.style.cssText='width:min(90vw,440px);max-height:85vh;padding:20px;border-radius:16px;overflow:auto';
+  dialog.setAttribute('aria-label','Revisar conflito de sincronização');doc.body.append(dialog);
+  const ready=options=>doc.visibilityState==='visible'&&doc.defaultView.navigator.onLine&&!app.inert&&!dialog.open&&canRefresh(options);
+  const showAvailable=()=>{reviewButton.hidden=!buildDriveReview(runtime.get());};
   let lastRevision=adapter.revision();
   const report=r=>{
     if(adapter.revision()!==lastRevision){lastRevision=adapter.revision();refresh()}
-    stamp();
-    status.textContent=r.status==='synced'?(r.uploaded===false?'Revisado: nenhum envio necessário.':'Envio confirmado ao Drive de teste.'):r.status==='quarantined'?'Conflito em quarentena. Exporte e revise na Central de segurança.':'Sincronização pausada: '+(r.message||r.status);
+    stamp();showAvailable();
+    status.textContent=r.status==='synced'?(r.uploaded===false?'Revisado: nenhum envio necessário.':'Envio confirmado ao Drive de teste.'):r.status==='quarantined'?'Conflito em quarentena. Revise os registros ou exporte na Central de segurança.':'Sincronização pausada: '+(r.message||r.status);
     if(r.status!=='synced'){toggle.checked=false;controller.auto.stop()}
   };
   const controller=createActualSync({runtime,adapter,connection,ready,report,setBusy:value=>{app.inert=value;$('actual-oauth-disconnect').disabled=value;status.textContent=value?'Sincronizando…':status.textContent}});
-  $('actual-sync-controls').hidden=false;stamp();
+  $('actual-sync-controls').hidden=false;stamp();showAvailable();
   manual.onclick=()=>controller.manual();
+  reviewButton.onclick=()=>{
+    if(!ready({manual:true})||adapter.busy()){status.textContent='Feche revisões e rascunhos antes de revisar o conflito.';return;}
+    const plan=buildDriveReview(runtime.get());if(!plan)return;
+    dialog.replaceChildren();const el=(tag,value)=>{const node=doc.createElement(tag);if(value!==undefined)node.textContent=value;return node;};
+    dialog.append(el('h2','Revisar conflito'),el('p','Escolha a versão de cada registro. A versão não escolhida permanece no histórico de quarentena. Nenhuma escolha é automática.'));
+    const selections=[];
+    for(const row of plan.rows){
+      const section=el('section'),title=el('h3',row.path.slice(7)),details=el('details');
+      details.append(el('summary','Comparar versões'),el('pre','Local:\n'+JSON.stringify(row.local,null,2)+'\n\nDrive:\n'+JSON.stringify(row.remote,null,2)));
+      const select=el('select');select.className='input';select.setAttribute('aria-label','Escolha para '+row.path.slice(7));
+      for(const [value,label] of [['','Selecione a versão'],['local','Manter local'],['remote','Usar versão do Drive']]){const option=el('option',label);option.value=value;select.append(option);}
+      section.append(title,details,select);dialog.append(section);selections.push([row.key,select]);
+    }
+    dialog.querySelectorAll('pre').forEach(pre=>{pre.style.whiteSpace='pre-wrap';pre.style.overflowWrap='anywhere';});
+    const cancel=el('button','Cancelar'),confirm=el('button','Confirmar e sincronizar');
+    cancel.type=confirm.type='button';cancel.className='btn ghost';confirm.className='btn primary';confirm.disabled=true;
+    const update=()=>{confirm.disabled=selections.some(([,select])=>!select.value);};
+    selections.forEach(([,select])=>select.onchange=update);cancel.onclick=()=>dialog.close();
+    confirm.onclick=()=>{
+      if(confirm.disabled)return;
+      const choices=Object.fromEntries(selections.map(([key,select])=>[key,select.value]));
+      dialog.close();if(runtime.get().revision!==plan.revision){status.textContent='Revisão alterada; reabra o conflito.';return;}
+      void controller.manual({choices,reviewDigests:plan.digests,reviewRevision:plan.revision});
+    };
+    dialog.append(cancel,confirm);dialog.showModal();
+  };
   toggle.onchange=()=>{
     if(toggle.checked){
       if(!connection.valid()){toggle.checked=false;status.textContent='Autorização expirada; reconecte.';return}

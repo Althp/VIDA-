@@ -80,3 +80,30 @@ test('manual and automatic reach the same Drive route from every clean area; dra
   assert.equal((await controller.manual()).status,'paused');assert.equal(uploads,11);
   assert.equal((await controller.auto.tick()).status,'skipped');
 });
+
+test('manual quarantine review exposes exact per-record choices only, never semantic or legacy conflicts',async()=>{
+ const {buildDriveReview}=await import('./vida-v5-actual-sync.mjs');
+ const local={record:{id:'test',amount:1200},tomb:null},remote={record:{id:'test',amount:1350},tomb:null};
+ const path='record:["transactions","test"]',q={digest:'test-hash',conflicts:[{device:'a',path,local,remote}]};
+ const plan=buildDriveReview({revision:5,quarantine:[q]});
+ assert.deepEqual(plan,{rows:[{key:'a:'+path,path,local,remote}],digests:{a:'test-hash'},revision:5});
+ assert.equal(buildDriveReview({revision:5,quarantine:[{...q,conflicts:[{device:'a',path:'invariants',message:'protected'}]}]}),null);
+ assert.equal(buildDriveReview({revision:5,quarantine:[]}),null);
+});
+test('review dialog requires a deliberate choice and sends exact revision and digest, never auto-confirms',async()=>{
+ const {mountActualSync}=await import('./vida-v5-actual-sync.mjs');
+ const dom=new JSDOM('<div id="app"></div><button id="actual-oauth-disconnect"></button><section id="actual-sync-controls"><button id="actual-sync-now"></button><input type="checkbox" id="actual-sync-auto"><p id="actual-sync-status"></p><p id="actual-sync-last"></p></section>',{pretendToBeVisual:true});
+ const doc=dom.window.document;dom.window.HTMLDialogElement.prototype.showModal=function(){this.open=true};dom.window.HTMLDialogElement.prototype.close=function(){this.open=false};
+ const path='record:["tasks","task"]',local={record:{id:'task',title:'A'},tomb:null},remote={record:{id:'task',title:'B'},tomb:null};
+ let state={revision:7,quarantine:[{digest:'test-hash',conflicts:[{device:'peer',path,local,remote}]}]},options=null;
+ const runtime={get:()=>state,previewLedger(){},saveLedger(){},async syncDrive(_,opts){options=opts;state={revision:8,quarantine:[]};return {status:'synced'}}};
+ const adapter=createUIAdapter({},state,async()=>true);
+ mountActualSync(doc,{runtime,adapter,connection:{transport:{},valid:()=>true},canRefresh:()=>true,refresh:()=>{}});
+ const review=[...doc.querySelectorAll('button')].find(b=>b.textContent==='Revisar conflito de sincronização');assert.equal(review.hidden,false);review.click();
+ const dialog=doc.querySelector('dialog'),confirm=[...dialog.querySelectorAll('button')].find(b=>b.textContent==='Confirmar e sincronizar');
+ assert.equal(dialog.open,true);assert.equal(confirm.disabled,true);assert.equal(options,null);
+ const select=dialog.querySelector('select');select.value='remote';select.dispatchEvent(new dom.window.Event('change'));assert.equal(confirm.disabled,false);
+ confirm.click();await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(options,{retryCausal:true,choices:{['peer:'+path]:'remote'},reviewDigests:{peer:'test-hash'},reviewRevision:7});
+ assert.equal(review.hidden,true);dom.window.close();
+});

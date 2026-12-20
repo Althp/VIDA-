@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.14 — Candidato 7D (reconciliação causal)
+
+- Recibos causais opcionais e verificáveis por SHA-256 referenciam snapshots imutáveis já observados; preservam a leitura do histórico anterior.
+- Edições/exclusões sequenciais propagam sem falsa quarentena quando há prova da versão exata. Conflitos concorrentes reais ou sem prova continuam bloqueados, sem escolha por relógio.
+- Revisão explícita por registro, vinculada ao digest remoto e à revisão local; reavaliação manual de falsa quarentena comprovada, mantendo seu arquivo. Reconhecimentos sem alteração não geram envios redundantes.
+- Regresso em três dispositivos simulados pelo transporte HTTP Drive; 238 testes locais aprovados. Produção V4, migração desativada, sem merge. Teste Safari/Drive real desta revisão pendente.
+
 ## 1.8.13 — Candidato 7D (correção de sincronização)
 
 - Sincronização manual e automática em todas as áreas integradas da homologação, inclusive Finanças, Cartões, Faturas e Assessor.

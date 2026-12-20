@@ -74,3 +74,111 @@ test('snapshot retention stops new uploads at policy limit without deleting hist
   assert.deepEqual(await transport.retention(),{count:500,warning:true,blocked:true,limit:500,policy:'retain-all'});
   await assert.rejects(transport.publish(raw),/Limite de retenção/);assert.equal(drive.files.size,500);
 });
+
+import {createV5LabRuntime} from '../www/js/vida-v5-runtime.mjs';
+import {canonical,digest} from '../www/js/schema-v5.mjs';
+const tx={id:'audit-expense',type:'expense',accountId:'demo-bank',date:'2026-12-20',amount:1200,note:'Fictício'};
+async function causalLab(){
+  const drive=fakeDrive(),devices=[],transports=[],storages=[];
+  for(const device of ['a','b','c']){
+    const data=new Map([['vidaplus.v2','PRODUCTION-UNCHANGED']]);
+    const storage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,String(v)),removeItem:k=>data.delete(k)};
+    let busy=false;const exclusive=async(_,fn)=>{assert.equal(busy,false);busy=true;try{return await fn()}finally{busy=false}};
+    const runtime=createV5LabRuntime({storage,device,exclusive,cryptoProvider:webcrypto});
+    await runtime.initialize(JSON.stringify(labV4()));await runtime.migrate(0,true,{confirmedAccountIds:['demo-card']});
+    devices.push(runtime);storages.push(storage);
+    transports.push(createDriveV5Transport({fetcher:drive.fetcher,token:'test',folderId:'folder',device,cryptoProvider:webcrypto}));
+  }
+  const change=async(i,fn)=>{const d=devices[i].get().db;fn(d);await devices[i].saveLedger(devices[i].previewLedger(d),true)};
+  const sync=(i,opts)=>devices[i].syncDrive(transports[i],opts);
+  const confirm=async(i,opts)=>assert.equal((await sync(i,opts)).status,'synced');
+  const get=i=>devices[i].get().db.transactions.find(t=>t.id===tx.id);
+  const create=async()=>{await change(0,d=>d.transactions.push(tx));await confirm(0);await confirm(1)};
+  const checkIsolation=()=>storages.forEach(s=>assert.equal(s.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED'));
+  return {drive,devices,transports,storages,change,sync,confirm,get,create,checkIsolation};
+}
+test('causal sequential edit returns to creator without extra handshake, then converges on third device',async()=>{
+  const x=await causalLab();await x.create();
+  await x.change(1,d=>d.transactions.find(t=>t.id===tx.id).amount=1350);await x.confirm(1);await x.confirm(0);
+  assert.equal(x.get(0).amount,1350);await x.confirm(2);assert.equal(x.get(2).amount,1350);
+  await x.confirm(1);await x.confirm(0);const count=x.drive.files.size;
+  for(let j=0;j<3;j++)for(let i=0;i<3;i++)await x.confirm(i);
+  assert.equal(x.drive.files.size,count,'no endless acknowledgement uploads');
+  x.checkIsolation();
+});
+test('causal delete propagates without resurrection and explicitly reviewed backup recovery converges',async()=>{
+  const x=await causalLab();await x.create();
+  await x.devices[1].backup();const key=x.devices[1].backupList().at(-1).key;
+  await x.change(1,d=>{d.transactions=d.transactions.filter(t=>t.id!==tx.id)});await x.confirm(1);await x.confirm(0);await x.confirm(2);
+  for(let i=0;i<3;i++){assert.equal(x.get(i),undefined);assert.ok(x.devices[i].get().db.meta.sync.tombstones.transactions[tx.id]);}
+  const p=await x.devices[1].previewRecovery(key,[{key:'transactions',id:tx.id}]);await x.devices[1].saveLedger(p,true);
+  await x.confirm(1);await x.confirm(0);await x.confirm(2);
+  for(let i=0;i<3;i++){assert.equal(x.get(i).amount,1200);assert.equal(x.devices[i].get().db.meta.sync.tombstones.transactions[tx.id],undefined);}
+  x.checkIsolation();
+});
+test('genuine simultaneous edit stays quarantined and only explicit reviewed choice resolves it',async()=>{
+  const x=await causalLab();await x.create();await x.confirm(0);
+  await x.change(0,d=>d.transactions.find(t=>t.id===tx.id).amount=1300);
+  await x.change(1,d=>d.transactions.find(t=>t.id===tx.id).amount=1400);
+  await x.confirm(0);const n=x.drive.files.size;
+  const result=await x.sync(1);assert.equal(result.status,'quarantined');assert.equal(x.get(1).amount,1400);assert.equal(x.drive.files.size,n);
+  const q=x.devices[1].get().quarantine[0];await assert.rejects(x.sync(1,{retryCausal:true}),/revisão explícita|Quarentena pendente/);
+  assert.equal(x.drive.files.size,n);
+  const path=result.conflicts.find(c=>c.path.startsWith('record:')).path;
+  await x.confirm(1,{choices:{['a:'+path]:'remote'},reviewDigests:{a:q.digest}});
+  assert.equal(x.get(1).amount,1300);assert.equal(x.devices[1].get().quarantine.length,0);
+  assert.ok((await x.devices[1].retention()).snapshots.some(s=>s.kinds.includes('reviewed-drive')));
+  x.checkIsolation();
+});
+test('legacy immutable-1 raw history is readable and proves a previously observed exact stamped version',async()=>{
+  const x=await causalLab();await x.create();
+  await x.change(1,d=>d.transactions.find(t=>t.id===tx.id).amount=1350);await x.confirm(1);
+  // Reproduce historical immutable-1 files from before causal receipts.
+  for(const file of x.drive.files.values()){const item=JSON.parse(file.raw);delete item.observed;delete item.causalDigest;file.raw=JSON.stringify(item)}
+  await x.confirm(0);assert.equal(x.get(0).amount,1350);x.checkIsolation();
+});
+test('manual recheck releases an existing false quarantine only with exact proven versions, retaining archive',async()=>{
+  const x=await causalLab();await x.create();
+  await x.change(1,d=>d.transactions.find(t=>t.id===tx.id).amount=1350);await x.confirm(1);
+  // Emulate the older client, which received only heads, not history.
+  const old={...x.transports[0],observe:async()=> (await x.transports[0].observe()).map(({history,observed,causalDigest,...h})=>h)};
+  const result=await x.devices[0].syncDrive(old);assert.equal(result.status,'quarantined');const q=x.devices[0].get().quarantine[0];
+  await assert.rejects(x.sync(0),/Quarentena pendente/);
+  await x.confirm(0,{retryCausal:true});assert.equal(x.get(0).amount,1350);
+  assert.equal(x.devices[0].get().quarantine.length,0);
+  assert.ok((await x.devices[0].retention()).snapshots.some(s=>s.digest===q.digest&&s.kinds.includes('reviewed-drive')));x.checkIsolation();
+});
+test('causal receipt tampering or missing ancestor blocks all writes without removing history',async()=>{
+  const x=await causalLab();await x.create();const entries=[...x.drive.files.values()];
+  const b=entries.find(f=>JSON.parse(f.raw).device==='b');const item=JSON.parse(b.raw);assert.ok(item.observed.length);
+  item.observed[0].digest='0'.repeat(64);b.raw=JSON.stringify(item);
+  const count=x.drive.files.size;await assert.rejects(x.sync(0),/Recibo causal/);assert.equal(x.drive.files.size,count);
+  item.causalDigest=await digest(canonical({device:item.device,parent:item.parent,digest:item.digest,observed:item.observed}),webcrypto);b.raw=JSON.stringify(item);
+  await assert.rejects(x.sync(0),/Ancestral causal/);assert.equal(x.drive.files.size,count);x.checkIsolation();
+});
+test('offline local edit survives network failure and commits with causal acknowledgement on retry',async()=>{
+  const x=await causalLab();await x.create();await x.change(1,d=>d.transactions.find(t=>t.id===tx.id).amount=1450);
+  x.drive.fail(true);await assert.rejects(x.sync(1),/HTTP 503/);assert.equal(x.get(1).amount,1450);
+  x.drive.fail(false);await x.confirm(1);await x.confirm(0);assert.equal(x.get(0).amount,1450);x.checkIsolation();
+});
+test('fresh device converges regardless of Drive listing order and rejects stale device resurrection',async()=>{
+  const x=await causalLab();await x.create();await x.change(1,d=>d.transactions.find(t=>t.id===tx.id).amount=1500);await x.confirm(1);
+  const reversed=[...x.drive.files.entries()].reverse();x.drive.files.clear();for(const pair of reversed)x.drive.files.set(...pair);
+  await x.confirm(2);assert.equal(x.get(2).amount,1500);
+  await x.change(2,d=>{d.transactions=d.transactions.filter(t=>t.id!==tx.id)});await x.confirm(2);
+  await x.confirm(0);await x.confirm(1);
+  for(let i=0;i<3;i++)assert.equal(x.get(i),undefined);x.checkIsolation();
+});
+test('concurrent edit versus deletion remains a genuine conflict; reviewed stale revision cannot overwrite',async()=>{
+  const x=await causalLab();await x.create();await x.confirm(0);
+  await x.change(0,d=>{d.transactions=d.transactions.filter(t=>t.id!==tx.id)});
+  await x.change(1,d=>d.transactions.find(t=>t.id===tx.id).amount=1600);
+  await x.confirm(0);const result=await x.sync(1);assert.equal(result.status,'quarantined');
+  const state=x.devices[1].get(),q=state.quarantine[0],path=result.conflicts.find(c=>c.path.startsWith('record:')).path;
+  const choices={['a:'+path]:'remote'},reviewDigests={a:q.digest};
+  await x.change(1,d=>d.transactions.find(t=>t.id===tx.id).amount=1700);
+  const count=x.drive.files.size;
+  await assert.rejects(x.sync(1,{choices,reviewDigests,reviewRevision:state.revision}),/desatualizada/);
+  await assert.rejects(x.sync(1,{choices,reviewDigests,reviewRevision:x.devices[1].get().revision}),/Conflito local ou remoto alterado/);
+  assert.equal(x.get(1).amount,1700);assert.equal(x.drive.files.size,count);x.checkIsolation();
+});
