@@ -32,7 +32,8 @@ export function createHomologationDrive({fetcher=globalThis.fetch,token,expiresA
       async observe(){await verify(folderId);return base.observe()},
       async observeLegacy(){await verify(folderId);return base.observeLegacy()},
       async publish(raw,parent,observed){await verify(folderId);return base.publish(raw,parent,observed)},
-      async retention(){await verify(folderId);return base.retention()}
+      async retention(){await verify(folderId);return base.retention()},
+      async exportCheckpoint(){await verify(folderId);return base.exportCheckpoint()}
     };
   }
   return {valid,createFolder,verify,transport};

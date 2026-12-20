@@ -22,3 +22,10 @@ A Central de segurança está disponível no cabeçalho do shell real de homolog
 
 ## Gates pendentes
 Recuperação especializada de vínculos/coleções de cartão permanece protegida e requer reconciliação específica; material íntegro foi preservado e exportável. Preferências completas, sincronização automática no mesmo shell, OAuth/Drive real (incluindo recuperação/reconciliação remota) em pasta de homologação, e validação física de iPhone/tablet/PC continuam pendentes. Produção schema 4, ativação V5 falsa. Sem merge, deploy ou promoção.
+
+## Candidato 1.8.15 — recuperação e retenção
+- Auditoria de migração V4/V5 verifica inventário, saldos e projeção integral; réplicas divergentes não podem ser declaradas conciliadas apenas por identificação.
+- Exportação de arquivo completo exige ensaio de recuperação em memória isolada; verifica SHA-256, referências, bytes originais e rollback. Permite baixar V4 e V5 recuperados sem sobrescrever base ativa. A recuperação seletiva existente continua disponível.
+- Checkpoint Drive independente inclui os arquivos V4 e V5, bytes exatos, hashes, ancestralidade e cabeças. Duas leituras devem coincidir; alterações simultâneas interrompem a exportação. Limite de 32 MiB; não autoriza poda. Aviso aos 400 arquivos e bloqueio aos 500 permanecem; retenção remota automática e compactação não implementadas.
+- Quarentena V4 apresenta diferenças explícitas vinculadas ao digest e revisão; confirmação mantém dados locais V5 e arquiva evidência V4. Não escreve na base V4.
+- Testes: 87 smoke, 28 interface e 132 Node (247). Não substituem teste em iPhone/Safari com OAuth e Drive reais. A paridade completa da interface legada (incluindo página inicial, busca global, preferências e notificações nativas) ainda não está comprovada. Produção permanece V4; migração e merge proibidos.

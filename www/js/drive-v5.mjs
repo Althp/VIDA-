@@ -1,6 +1,6 @@
 // Candidate V5 transport. Immutable, device-scoped Drive files avoid relying on
 // conditional media updates or a global atomic compare-and-swap on Drive.
-import {canonical,digest,readSchema} from './schema-v5.mjs';
+import {canonical,digest,readSchema,inventory,validatePersistedLegacy} from './schema-v5.mjs';
 
 const PREFIX='vida-plus-v5-';
 const need=(condition,message)=>{if(!condition)throw Error(message)};
@@ -16,42 +16,23 @@ const validRefs=refs=>Array.isArray(refs)&&refs.length<=V5_SNAPSHOT_LIMIT&&refs.
 const api='https://www.googleapis.com/drive/v3';
 const upload='https://www.googleapis.com/upload/drive/v3';
 
-export function createDriveV5Transport({fetcher=globalThis.fetch,token,folderId,device,cryptoProvider=globalThis.crypto}) {
-  need(typeof fetcher==='function'&&typeof token==='string'&&token.length>0&&safe(folderId)&&safe(device),'Configuração Drive V5 inválida');
-  const request=async(url,options={})=>{
-    const response=await fetcher(url,{...options,headers:{Authorization:`Bearer ${token}`,...options.headers}});
-    need(response.ok,`Falha no Drive V5 (HTTP ${response.status})`);
-    return response;
-  };
-  const json=async(url,options)=>request(url,options).then(r=>r.json());
-  const list=async()=>{
-    const q=`'${folderId}' in parents and name contains '${PREFIX}' and trashed = false`;
-    const found=[],pages=new Set();let page='';
-    do {
-      const params=new URLSearchParams({q,spaces:'drive',pageSize:'1000',fields:'nextPageToken,files(id,name,mimeType,parents)'});
-      if(page)params.set('pageToken',page);
-      const result=await json(`${api}/files?${params}`);
-      need(Array.isArray(result.files),'Lista V5 inválida');found.push(...result.files);
-      page=result.nextPageToken||'';
-      need(!page||!pages.has(page),'Paginação V5 inválida');if(page)pages.add(page);
-    }while(page);
-    return found.filter(f=>f.name?.startsWith(PREFIX)&&f.name?.endsWith('.json')&&f.mimeType==='application/json'&&f.parents?.includes(folderId));
-  };
-  async function observe(){
-    const files=await list(),nodes=new Map(),byDevice=new Map();
+export const CHECKPOINT_MAX_BYTES=32*1024*1024;
+async function verifyHistory(files,cryptoProvider){
+    const nodes=new Map(),byDevice=new Map(),fileIds=new Set();
     for(const file of files){
-      const raw=await request(`${api}/files/${encodeURIComponent(file.id)}?alt=media`).then(r=>r.text());
-      const item=JSON.parse(raw);
+      need(typeof file.fileId==='string'&&typeof file.bytes==='string'&&!fileIds.has(file.fileId),'Arquivo V5 duplicado ou inválido');fileIds.add(file.fileId);
+      const item=JSON.parse(file.bytes);
       need(item?.format==='vida-v5-immutable-1'&&safe(item.device)&&typeof item.parent==='string'&&
         typeof item.digest==='string'&&typeof item.raw==='string'&&readSchema(item.raw).version===5&&
         item.digest===await digest(item.raw,cryptoProvider),'Snapshot V5 inválido; envio bloqueado');
+      const database=readSchema(item.raw);inventory(database);validatePersistedLegacy(database);
       if(item.observed!==undefined||item.causalDigest!==undefined){
         need(validRefs(item.observed)&&item.observed.every(r=>r.device!==item.device)&&
           item.causalDigest===await digest(canonical(receiptBody(item)),cryptoProvider),'Recibo causal V5 inválido');
       }
-      const key=item.device+':'+file.id;
+      const key=item.device+':'+file.fileId;
       need(!nodes.has(key),'Snapshot V5 duplicado; revisão manual necessária');
-      nodes.set(key,{...item,fileId:file.id});
+      nodes.set(key,{...item,fileId:file.fileId});
       if(!byDevice.has(item.device))byDevice.set(item.device,[]);
       byDevice.get(item.device).push(key);
     }
@@ -86,6 +67,60 @@ export function createDriveV5Transport({fetcher=globalThis.fetch,token,folderId,
     }
     return heads;
   }
+
+const headRefs=heads=>heads.map(({device,fileId,digest})=>({device,fileId,digest})).sort((a,b)=>a.device.localeCompare(b.device));
+const sortedFiles=files=>[...files].sort((a,b)=>a.fileId.localeCompare(b.fileId));
+// Independent read-only verification of an exported checkpoint; it is never
+// a Drive checkpoint that authorizes truncation or a replacement of the base.
+export async function verifyDriveCheckpoint(raw,cryptoProvider=globalThis.crypto){
+  need(typeof raw==='string'&&new TextEncoder().encode(raw).length<=CHECKPOINT_MAX_BYTES,'Checkpoint excede o limite de memória');
+  const archive=JSON.parse(raw),p=archive?.payload;
+  need(archive?.format==='vida-v5-drive-checkpoint-1'&&p&&safe(p.folderId)&&Array.isArray(p.files)&&Array.isArray(p.legacy)&&
+    archive.digest===await digest(p,cryptoProvider),'Checkpoint inválido ou adulterado');
+  const heads=await verifyHistory(p.files,cryptoProvider);
+  need(canonical(headRefs(heads))===canonical(p.heads),'Head do checkpoint divergente');
+  const ids=new Set(p.files.map(f=>f.fileId));
+  for(const item of p.legacy){
+    need(typeof item.fileId==='string'&&!ids.has(item.fileId)&&typeof item.raw==='string'&&item.digest===await digest(item.raw,cryptoProvider),'Snapshot V4 inválido ou duplicado');
+    ids.add(item.fileId);const db=readSchema(item.raw);need(db.version===4,'Checkpoint legado incompatível');inventory(db);validatePersistedLegacy(db);
+  }
+  return {verified:true,snapshotCount:p.files.length,legacyCount:p.legacy.length,deviceCount:heads.length,digest:archive.digest,pruneAuthorized:false};
+}
+
+export function createDriveV5Transport({fetcher=globalThis.fetch,token,folderId,device,cryptoProvider=globalThis.crypto}) {
+  need(typeof fetcher==='function'&&typeof token==='string'&&token.length>0&&safe(folderId)&&safe(device),'Configuração Drive V5 inválida');
+  const request=async(url,options={})=>{
+    const response=await fetcher(url,{...options,headers:{Authorization:`Bearer ${token}`,...options.headers}});
+    need(response.ok,`Falha no Drive V5 (HTTP ${response.status})`);
+    return response;
+  };
+  const json=async(url,options)=>request(url,options).then(r=>r.json());
+  const list=async()=>{
+    const q=`'${folderId}' in parents and name contains '${PREFIX}' and trashed = false`;
+    const found=[],pages=new Set();let page='';
+    do {
+      const params=new URLSearchParams({q,spaces:'drive',pageSize:'1000',fields:'nextPageToken,files(id,name,mimeType,parents)'});
+      if(page)params.set('pageToken',page);
+      const result=await json(`${api}/files?${params}`);
+      need(Array.isArray(result.files),'Lista V5 inválida');found.push(...result.files);
+      page=result.nextPageToken||'';
+      need(!page||!pages.has(page),'Paginação V5 inválida');if(page)pages.add(page);
+    }while(page);
+    return found.filter(f=>f.name?.startsWith(PREFIX)&&f.name?.endsWith('.json')&&f.mimeType==='application/json'&&f.parents?.includes(folderId));
+  };
+  async function readHistory(bounded=false){
+    const files=await list(),entries=[];let bytes=0;
+    for(const file of files){
+      const raw=await request(`${api}/files/${encodeURIComponent(file.id)}?alt=media`).then(r=>r.text());
+      bytes+=new TextEncoder().encode(raw).length;
+      // A bounded checkpoint prevents exhausting mobile memory. No pruning.
+      need(!bounded||bytes<=CHECKPOINT_MAX_BYTES,'Histórico excede o limite de memória; exportação especializada necessária');
+      entries.push({fileId:file.id,bytes:raw});
+    }
+    const heads=await verifyHistory(entries,cryptoProvider);
+    return {entries,heads};
+  }
+  async function observe(){return (await readHistory()).heads;}
   async function observeLegacy(){
     const q=`'${folderId}' in parents and name contains 'vida-plus-device-' and trashed = false`;
     const files=[],pages=new Set();let page='';
@@ -103,6 +138,16 @@ export function createDriveV5Transport({fetcher=globalThis.fetch,token,folderId,
       snapshots.push({fileId:file.id,raw,digest:await digest(raw,cryptoProvider)});
     }
     return snapshots;
+  }
+  async function exportCheckpoint(){
+    const first=await readHistory(true),legacy=await observeLegacy();
+    const second=await readHistory(true),afterLegacy=await observeLegacy();
+    need(canonical(sortedFiles(first.entries))===canonical(sortedFiles(second.entries))&&canonical(sortedFiles(legacy))===canonical(sortedFiles(afterLegacy)),
+      'Histórico mudou durante checkpoint; repita sem excluir nada');
+    const payload={folderId,files:sortedFiles(first.entries),legacy:sortedFiles(legacy),heads:headRefs(first.heads)};
+    const raw=JSON.stringify({format:'vida-v5-drive-checkpoint-1',payload,digest:await digest(payload,cryptoProvider)});
+    await verifyDriveCheckpoint(raw,cryptoProvider);
+    return raw;
   }
   async function retention(){
     const files=await list();
@@ -133,5 +178,5 @@ export function createDriveV5Transport({fetcher=globalThis.fetch,token,folderId,
     need(verified===value,'Snapshot V5 enviado não confere; revise antes de repetir');
     return {fileId:created.id,device,digest:hash,parent:expectedParent,raw,observed,causalDigest:snapshot.causalDigest};
   }
-  return {observe,observeLegacy,publish,retention};
+  return {observe,observeLegacy,publish,retention,exportCheckpoint};
 }

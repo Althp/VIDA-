@@ -1,6 +1,6 @@
 // 7D integration runtime. Only isolated homologation namespaces; no production
 // activation, real Drive credentials, account or storage access.
-import {ACTIVE_SCHEMA,V5_ACTIVATION_ENABLED,ALL_COLLECTIONS,LEGACY_COLLECTIONS,CARD_COLLECTIONS,canonical,digest,readSchema,validateV5,inventory,prepareMigration,prepareRollback,previewLegacyChanges} from './schema-v5.mjs';
+import {ACTIVE_SCHEMA,V5_ACTIVATION_ENABLED,ALL_COLLECTIONS,LEGACY_COLLECTIONS,CARD_COLLECTIONS,canonical,digest,readSchema,validateV5,inventory,prepareMigration,prepareRollback,previewLegacyChanges,validatePersistedLegacy} from './schema-v5.mjs';
 import {assertOperationalTransition} from './operational-invariants.mjs';
 import {previewCardChange,confirmCardChange} from './cards-v5.mjs';
 import {previewInvoiceChange,confirmInvoiceChange,previewAssistantInvoiceLink,assertInvoiceLedgerChange} from './invoices-v5.mjs';
@@ -75,7 +75,7 @@ export function mergeV5(base,left,right,{choices={}}={}){
   }
   if(conflicts.length)return {status:'conflict',conflicts};
   need(Object.keys(choices).every(k=>used.has(k)),'Escolha de conflito desatualizada');
-  try{validateV5(merged);inventory(merged);assertOperationalTransition(base,merged);protectedLedger(left,merged);protectedLedger(right,merged);}
+  try{validateV5(merged);validatePersistedLegacy(merged);inventory(merged);assertOperationalTransition(base,merged);protectedLedger(left,merged);protectedLedger(right,merged);}
   catch(e){return {status:'semantic-conflict',conflicts:[{path:'invariants',message:e.message}]};}
   return {status:'merged',db:merged};
 }
@@ -128,6 +128,54 @@ function causalRecordChoices(conflicts,graph,localKeys,remoteKeys,sourceDigest){
   return proved;
 }
 
+// Reconstruct a retained archive in entirely private volatile storage. No
+// caller can pass live storage or a transport; even the original device ID
+// cannot acquire a real session or replace the current base.
+export async function rehearseArchiveRecovery(raw,cryptoProvider=globalThis.crypto){
+  const a=JSON.parse(raw);
+  need(a?.format==='vida-v5-retained-archive-1'&&typeof a.envelope==='string'&&Array.isArray(a.snapshots)&&
+    a.envelopeDigest===await digest(a.envelope,cryptoProvider),'Arquivo de recuperação inválido ou adulterado');
+  const e=JSON.parse(a.envelope);
+  need(Number.isSafeInteger(e.revision)&&e.revision>=0&&e.revision===a.revision&&Array.isArray(e.backups)&&Array.isArray(e.quarantine)&&e.migrationBackup,'Envelope de recuperação inválido');
+  const current=strict(e.raw);validatePersistedLegacy(current);const device=current.meta.sync.device,source=current.meta.schemaMigration?.sourceDigest;
+  need(id(device)&&/^[a-f0-9]{64}$/.test(source),'Identidade de recuperação inválida');
+  const root=LAB_PREFIX+device+'.',refs=new Map();
+  for(const [kind,list] of [['backup',e.backups],['migration',[e.migrationBackup]],['quarantine',e.quarantine],['reviewed-legacy',e.reviewedLegacy||[]],['reviewed-drive',e.reviewedDrive||[]]]){
+    need(Array.isArray(list),'Referência de recuperação inválida');
+    for(const ref of list){
+      const prefix=kind==='backup'?'backup':kind==='migration'?'migration':'quarantine';
+      need(ref?.key===root+prefix+'.'+ref.digest&&/^[a-f0-9]{64}$/.test(ref.digest),'Referência fora da homologação');
+      const prev=refs.get(ref.key);
+      if(prev){need(prev.digest===ref.digest,'Referência divergente');prev.kinds.add(kind);}
+      else refs.set(ref.key,{digest:ref.digest,kinds:new Set([kind])});
+    }
+  }
+  const memory=new Map();
+  for(const item of a.snapshots){
+    const ref=refs.get(item?.key);
+    need(ref&&!memory.has(item.key)&&item.digest===ref.digest&&typeof item.raw==='string'&&
+      Array.isArray(item.kinds)&&same([...ref.kinds].sort(),[...item.kinds].sort())&&await digest(item.raw,cryptoProvider)===ref.digest,'Snapshot de recuperação ausente, extra ou adulterado');
+    if(ref.kinds.has('backup')){const db=readSchema(item.raw);inventory(db);validatePersistedLegacy(db);}
+    if(ref.kinds.has('reviewed-legacy'))strict(item.raw,4);
+    if(ref.kinds.has('reviewed-drive'))strict(item.raw);
+    memory.set(item.key,item.raw);
+  }
+  need(memory.size===refs.size,'Arquivo de recuperação incompleto');
+  for(const peer of Object.values(e.drivePeers||{})){
+    need(typeof peer.raw==='string'&&typeof peer.fileId==='string'&&await digest(peer.raw,cryptoProvider)===peer.digest&&strict(peer.raw).meta.schemaMigration?.sourceDigest===source,'Histórico remoto de recuperação inválido');
+  }
+  need(typeof e.remoteBase==='string'&&strict(e.remoteBase).meta.schemaMigration?.sourceDigest===source,'Ancestral de recuperação inválido');
+  const storage={getItem:k=>memory.get(k)??null,setItem:k=>{throw Error('Ensaio de recuperação é somente leitura')},removeItem:k=>{throw Error('Ensaio de recuperação é somente leitura')}};
+  memory.set(root+'state',a.envelope);
+  const runtime=createV5LabRuntime({storage,device,exclusive:async(_,fn)=>fn(),cryptoProvider});
+  const restored=runtime.get(),pair=await runtime.rollbackExport(),report=await runtime.retention();
+  need(report.invalid===0&&restored.revision===e.revision&&same(restored.db,current),'Ensaio não reproduziu a base');
+  const original=readSchema(pair.v4Backup);
+  return {revision:e.revision,snapshotCount:refs.size,originalInventory:inventory(original),currentInventory:inventory(restored.db),
+    collectionCounts:Object.fromEntries(ALL_COLLECTIONS.map(k=>[k,restored.db[k].length])),
+    v5Export:pair.v5Export,v4Export:pair.v4Backup,validated:true,activationEnabled:false};
+}
+
 export function webLockProvider(locks) {
   need(locks&&typeof locks.request==='function','Web Locks indisponível: escrita bloqueada');
   return (key,fn)=>locks.request(key,{mode:'exclusive',ifAvailable:true},lock=>{need(lock,'Outra operação está em andamento');return fn()});
@@ -159,7 +207,7 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
     return e.backups.some(b=>b.key===ref.key)?e.backups:[...e.backups,entry];
   }
   async function commit(r,e,db,extra={}){
-    validateV5(db);inventory(db);
+    validateV5(db);validatePersistedLegacy(db);inventory(db);
     const backups=await backed(e);
     const next={...e,...extra,raw:rawDB(db),revision:e.revision+1,backups};saveEnvelope(r,next);return get();
   }
@@ -258,8 +306,10 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
     const report=await inspectArchive({includeRaw:true});
     need(report.invalid===0,'Arquivo incompleto: há snapshot ausente ou corrompido');
     const envelope=JSON.parse(report.envelope);strict(envelope.raw);
-    return JSON.stringify({format:'vida-v5-retained-archive-1',revision:report.revision,envelope:report.envelope,
+    const archive=JSON.stringify({format:'vida-v5-retained-archive-1',revision:report.revision,envelope:report.envelope,
       envelopeDigest:await digest(report.envelope,cryptoProvider),snapshots:report.snapshots.map(({key,digest,raw,kinds})=>({key,digest,raw,kinds}))});
+    await rehearseArchiveRecovery(archive,cryptoProvider);
+    return archive;
   }
   async function readBackup(key){const {e}=readEnvelope();const b=e.backups.find(b=>b.key===key);need(b,'Backup não encontrado');const raw=storage.getItem(b.key);need(typeof raw==='string'&&await digest(raw,cryptoProvider)===b.digest,'Backup corrompido');return raw}
   async function previewRecovery(key,selection){
@@ -293,12 +343,28 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
   }
   // After explicit review (and optional selective restoration), acknowledge the
   // exact old snapshot. Archive its immutable bytes; never write to that file.
-  async function acknowledgeLegacy(key,revision,confirmed){
+  async function previewLegacyAcknowledgement(key){
+    const {e}=readEnvelope(),entry=e.quarantine.find(q=>q.key===key);
+    need(entry,'Quarentena ausente');const raw=await exportQuarantine(key),remote=strict(raw,4),local=strict(e.raw);
+    validatePersistedLegacy(remote);
+    const changes=previewLegacyChanges(local,raw).records
+      .filter(c=>c.kind==='deletion-candidate'||!sameRecord(c.before,c.remote))
+      .map(c=>({path:JSON.stringify([c.key,c.id]),kind:c.kind,local:c.before,remote:c.remote??c.stamp}));
+    const extras=d=>Object.fromEntries(Object.entries(d).filter(([k])=>!['version','settings','meta',...ALL_COLLECTIONS].includes(k)));
+    const meta=d=>Object.fromEntries(Object.entries(d.meta).filter(([k])=>!['sync','schemaMigration'].includes(k)));
+    for(const [path,l,r] of [['settings',local.settings,remote.settings],['metadata',meta(local),meta(remote)],['extensions',extras(local),extras(remote)]]){
+      if(!same(l,r))changes.push({path,kind:'protected',local:l,remote:r});
+    }
+    return {key,revision:e.revision,digest:entry.digest,changes};
+  }
+  async function acknowledgeLegacy(key,revision,confirmed,{reviewDigest,keepLocal=[]}={}){
     return lock(async()=>{const {r,e}=readEnvelope();expected(e,revision);need(confirmed===true,'Confirmação obrigatória');
-      const entry=e.quarantine.find(q=>q.key===key);need(entry,'Quarentena ausente');const raw=await exportQuarantine(key);
-      need(readSchema(raw).version===4,'Somente V4 pode ser reconhecido desta forma');
+      const plan=await previewLegacyAcknowledgement(key);need(plan.revision===revision,'Prévia desatualizada');
+      const entry=e.quarantine.find(q=>q.key===key);
+      if(plan.changes.length)need(reviewDigest===plan.digest&&Array.isArray(keepLocal)&&new Set(keepLocal).size===keepLocal.length&&
+        same([...keepLocal].sort(),plan.changes.map(c=>c.path).sort()),'Snapshot V4 divergente; recupere ou confirme cada diferença explicitamente');
       const backups=await backed(e);
-      saveEnvelope(r,{...e,backups,revision:e.revision+1,reviewedLegacy:[...(e.reviewedLegacy||[]),entry],quarantine:e.quarantine.filter(q=>q.key!==key)});
+      saveEnvelope(r,{...e,backups,revision:e.revision+1,reviewedLegacy:[...(e.reviewedLegacy||[]),{...entry,review:{keptLocal:keepLocal,revision}}],quarantine:e.quarantine.filter(q=>q.key!==key)});
       return get();
     });
   }
@@ -455,5 +521,5 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
   }
   const backupList=()=>copy(readEnvelope().e.backups);
   async function exportQuarantine(key){const q=readEnvelope().e.quarantine.find(x=>x.key===key);need(q,'Quarentena ausente');const raw=storage.getItem(q.key);need(typeof raw==='string'&&await digest(raw,cryptoProvider)===q.digest,'Quarentena corrompida');return raw;}
-  return {initialize,migrate,get,preview,confirm,previewLedger,saveLedger,backup,backupList,readBackup,retention,exportArchive,previewRecovery,previewLegacyRecovery,acknowledgeLegacy,rollbackExport,sync,syncDrive,exportQuarantine};
+  return {initialize,migrate,get,preview,confirm,previewLedger,saveLedger,backup,backupList,readBackup,retention,exportArchive,previewRecovery,previewLegacyRecovery,previewLegacyAcknowledgement,acknowledgeLegacy,rollbackExport,sync,syncDrive,exportQuarantine};
 }

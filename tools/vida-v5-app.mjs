@@ -208,7 +208,15 @@ async function boot(){
         <button class="btn ghost block" id="sec-archive" type="button">Exportar snapshots referenciados verificados</button>
         <button class="btn ghost block" id="sec-rollback" type="button">Exportar V4 original (sem downgrade)</button>
         <details><summary>Integridade dos snapshots</summary><ul id="sec-snapshots"></ul></details>
-        <button class="btn ghost block" id="sec-drive-retention" type="button" ${connection?'':'disabled'}>Consultar retenção do Drive</button><p id="sec-drive-result" role="status"></p><p class="hint">Política remota: alerta em ${V5_SNAPSHOT_WARNING} snapshots, novos envios bloqueados em ${V5_SNAPSHOT_LIMIT}; histórico preservado até checkpoint verificado.</p>
+        <button class="btn ghost block" id="sec-drive-retention" type="button" ${connection?'':'disabled'}>Consultar retenção do Drive</button><p id="sec-drive-result" role="status"></p><button class="btn ghost block" id="sec-drive-checkpoint" type="button" ${connection?'':'disabled'}>Exportar checkpoint verificado do Drive</button><p class="hint">Política remota: alerta em ${V5_SNAPSHOT_WARNING} snapshots, novos envios bloqueados em ${V5_SNAPSHOT_LIMIT}; histórico preservado integralmente; checkpoint não autoriza exclusões.</p>
+      </section>
+      <section class="card"><h3>Ensaio de migração e recuperação</h3>
+        <p class="hint">Verificação offline, sem substituir a base. Use somente dados fictícios.</p>
+        <label class="field-label" for="sec-audit-file">Arquivo V4, arquivo de recuperação ou checkpoint Drive (até 32 MiB)</label><input class="input" id="sec-audit-file" type="file" accept=".json,application/json">
+        <button class="btn primary block" id="sec-audit" type="button">Verificar arquivo</button>
+        <p id="sec-audit-result" role="status"></p>
+        <button class="btn ghost block" id="sec-recovered-v5" type="button" hidden>Exportar V5 recuperado do ensaio</button>
+        <button class="btn ghost block" id="sec-recovered-v4" type="button" hidden>Exportar V4 original do ensaio</button>
       </section>
       <section class="card"><h3>Importação e recuperação seletiva</h3>
         <label class="field-label" for="sec-file">Arquivo JSON V4 ou V5 fictício (até 5 MiB)</label><input class="input" id="sec-file" type="file" accept=".json,application/json">
@@ -217,6 +225,8 @@ async function boot(){
         <div class="form-actions"><button class="btn ghost" id="sec-export-backup" type="button">Exportar</button><button class="btn primary" id="sec-inspect-backup" type="button">Inspecionar backup</button></div>
         <label class="field-label" for="sec-quarantine-list">Quarentena (sem remoção)</label><select class="input" id="sec-quarantine-list"></select>
         <div class="form-actions"><button class="btn ghost" id="sec-export-quarantine" type="button">Exportar</button><button class="btn ghost" id="sec-inspect-quarantine" type="button">Inspecionar</button></div>
+        <button class="btn ghost block" type="button" id="sec-preview-legacy">Revisar snapshot V4 em quarentena</button>
+        <div id="sec-legacy-review" hidden><p id="sec-legacy-summary"></p><div id="sec-legacy-rows"></div><button class="btn primary block" type="button" id="sec-ack-legacy" disabled>Confirmar revisão V4 (sem downgrade)</button></div>
       </section>
       <section class="card" id="sec-selection" hidden><h3>Selecionar registros</h3><p id="sec-summary"></p>
         <label class="field-label" for="sec-filter">Coleção</label><select class="input" id="sec-filter"></select>
@@ -232,10 +242,18 @@ async function boot(){
         try{const r=await connection.transport.retention();result.textContent=r.count+' / '+r.limit+' snapshots · '+(r.blocked?'Envios bloqueados':r.warning?'Atenção ao limite':'Retenção integral')+' · nenhuma exclusão';}
         catch(e){result.textContent=e.message}finally{retention.disabled=false}
       };
-      mountSecurityPanel(sh.querySelector('#actual-security'),{runtime,adapter,onCommitted:refresh,download:(name,text)=>{
+      const download=(name,text)=>{
         const url=URL.createObjectURL(new Blob([text],{type:'application/json'})),a=document.createElement('a');
         a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-      }});
+      };
+      const checkpoint=sh.querySelector('#sec-drive-checkpoint');
+      checkpoint.onclick=async()=>{
+        if(!connection||checkpoint.disabled||retention.disabled)return;
+        checkpoint.disabled=true;retention.disabled=true;const result=sh.querySelector('#sec-drive-result');
+        try{result.textContent='Verificando histórico em duas leituras…';const raw=await connection.transport.exportCheckpoint();if(sh.isConnected){download('vida-ficticio-drive-checkpoint.json',raw);result.textContent='Checkpoint verificado. Guarde a cópia e valide-a pela Central. Nenhum arquivo removido.';}}
+        catch(e){result.textContent=e.message}finally{checkpoint.disabled=false;retention.disabled=false}
+      };
+      mountSecurityPanel(sh.querySelector('#actual-security'),{runtime,adapter,onCommitted:refresh,download});
     }});
   document.getElementById('actual-ui-security').addEventListener('click',openSecurity);
   update(initial);

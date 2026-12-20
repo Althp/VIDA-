@@ -146,6 +146,17 @@ export function validateV5(db) {
     cents(r.signedDelta) && typeof r.reason==='string' && r.reason.trim(), 'Ajuste de limite inválido');
   return true;
 }
+// Persisted snapshots must never have a live record and deletion marker
+// together. Form previews may temporarily do so before explicit restamp.
+export function validatePersistedLegacy(db){
+  requireThat(object(db.meta.sync)&&object(db.meta.sync.tombstones),'Tombstones legados ausentes');
+  for(const key of LEGACY_COLLECTIONS){
+    const tomb=db.meta.sync.tombstones[key];
+    requireThat(tomb===undefined||object(tomb),'Tombstones inválidos: '+key);
+    for(const row of collection(db,key).values())requireThat(!own(tomb||{},row.id),'Registro e exclusão simultâneos: '+key);
+  }
+  return true;
+}
 export function inventory(db) {
   const counts = Object.fromEntries(LEGACY_COLLECTIONS.map(k=>[k,db[k].length]));
   const sums = new Map(), balances = new Map(db.accounts.map(a=>[a.id,a.initial ?? 0]));
@@ -163,12 +174,20 @@ export function inventory(db) {
   }
   return {counts, sums:[...sums].sort(), balances:[...balances].sort()};
 }
+// Device identity and the Lamport clock may differ between equivalent V4
+// copies. All actual records, settings, metadata and deletion evidence must
+// agree before a remote file is declared reconciled.
+function legacyComparable(db){
+  const comparable=clone(db);
+  if(comparable.meta.sync){delete comparable.meta.sync.device;delete comparable.meta.sync.clock;}
+  return canonical(comparable);
+}
 export async function prepareMigration(raw, {confirmedAccountIds=[], reconciledSnapshots=[], cryptoProvider=globalThis.crypto}={}) {
   const before=readSchema(raw);
   if (before.version===5) return {status:'already-v5',raw,db:before};
   for (const k of CARD_COLLECTIONS) requireThat(!own(before,k) && !own(before.meta.sync?.tombstones||{},k),'Coleção V5 já presente em V4: '+k);
   requireThat(!own(before.meta,'schemaMigration'),'Metadado de migração preexistente');
-  const initial=inventory(before);
+  const initial=inventory(before);validatePersistedLegacy(before);
   requireThat(object(before.meta.sync) && object(before.meta.sync.tombstones),'Reconcilie o V4 antes de migrar');
   const db=clone(before);
   db.version=5;
@@ -180,7 +199,10 @@ export async function prepareMigration(raw, {confirmedAccountIds=[], reconciledS
   const snapshots=[];
   const files=new Set();
   for (const s of reconciledSnapshots) {
-    requireThat(id(s.fileId) && !files.has(s.fileId) && readSchema(s.raw).version===4,'Snapshot reconciliado inválido');
+    requireThat(id(s.fileId) && !files.has(s.fileId),'Snapshot reconciliado inválido');
+    const replica=readSchema(s.raw);
+    requireThat(replica.version===4&&legacyComparable(replica)===legacyComparable(before),'Snapshot V4 divergente; reconcilie os registros antes da migração');
+    inventory(replica);
     files.add(s.fileId); snapshots.push({fileId:s.fileId,digest:await digest(s.raw,cryptoProvider)});
   }
   db.meta.schemaMigration={from:4,sourceDigest,reconciledSnapshots:snapshots};
@@ -191,6 +213,23 @@ export async function prepareMigration(raw, {confirmedAccountIds=[], reconciledS
   requireThat(canonical(projection)===canonical(before) && canonical(inventory(db))===canonical(initial),'Preservação do legado falhou');
   const candidates=before.transactions.filter(t=>before.accounts.some(a=>a.type==='credit'&&(a.id===t.accountId||a.id===t.toAccountId))).map(t=>t.id);
   return {status:'prepared',sourceRaw:raw,sourceDigest,db,inventory:initial,candidates};
+}
+// Dry-run audit only: proof that conversion retains all legacy content and
+// accounting totals. The report is not an authorization to activate V5.
+export async function auditMigration(raw,{replicas=[],cryptoProvider=globalThis.crypto}={}){
+  const original=readSchema(raw);
+  requireThat(original.version===4,'Selecione uma exportação V4 original');
+  const prepared=await prepareMigration(raw,{cryptoProvider});
+  requireThat(Array.isArray(replicas),'Lista de aparelhos inválida');
+  const devices=[],seen=new Set();
+  for(const replica of replicas){
+    requireThat(id(replica.fileId)&&!seen.has(replica.fileId),'Aparelho duplicado ou inválido');seen.add(replica.fileId);
+    const peer=readSchema(replica.raw);
+    const compatible=peer.version===4&&legacyComparable(peer)===legacyComparable(original);
+    devices.push({fileId:replica.fileId,version:peer.version,digest:await digest(replica.raw,cryptoProvider),compatible});
+  }
+  return {sourceDigest:prepared.sourceDigest,inventory:prepared.inventory,devices,readyForReconciliation:devices.every(d=>d.compatible),
+    preserved:true,activationEnabled:V5_ACTIVATION_ENABLED,requiresPhysicalReview:true,cardCandidates:prepared.candidates.length};
 }
 // Pure inspection; never treats an unknown V4 snapshot as migrated.
 export async function classifySnapshot(local, fileId, raw, cryptoProvider=globalThis.crypto) {

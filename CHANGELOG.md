@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.15 — Candidato 7D (migração e recuperação segura)
+
+- Auditoria V4/V5 sem ativação, verificação de inventário e recusa de réplicas divergentes marcadas como conciliadas.
+- Ensaio de restauração integral em memória com verificação de hashes, referências e bytes originais V4/V5; exportação recuperável sem substituir dados ativos.
+- Checkpoint verificável do histórico Drive V4/V5 com leitura dupla, validação causal e limite de 32 MiB; nenhuma exclusão automática. Limites de retenção de 400/500 arquivos mantidos.
+- Revisão explícita de divergências V4, preservando a evidência original e sem rebaixar V5.
+- 247 testes locais aprovados; testes físicos Safari/Drive e paridade integral da interface pendentes. Sem merge ou ativação.
+
 ## 1.8.14 — Candidato 7D (reconciliação causal)
 
 - Recibos causais opcionais e verificáveis por SHA-256 referenciam snapshots imutáveis já observados; preservam a leitura do histórico anterior.

@@ -149,3 +149,26 @@ test('rollback exports both versions, verifies source digest, and never downgrad
   const altered=JSON.parse(backup);altered.raw=JSON.stringify({...fixture(),modified:true});
   await assert.rejects(prepareRollback(v5,JSON.stringify(altered),webcrypto));
 });
+
+test('migration audit proves populated legacy collections and rejects divergent V4 replicas without activation',async()=>{
+ const {auditMigration}=await import('../www/js/schema-v5.mjs');
+ const original=fixture(),sameReplica=fixture(),different=fixture();
+ sameReplica.meta.sync.device='other';sameReplica.meta.sync.clock=420;
+ different.transactions[0].amount+=1;
+ const report=await auditMigration(raw(),{replicas:[{fileId:'equivalent',raw:JSON.stringify(sameReplica)},{fileId:'different',raw:JSON.stringify(different)}],cryptoProvider:webcrypto});
+ assert.equal(report.activationEnabled,false);assert.equal(report.readyForReconciliation,false);
+ assert.deepEqual(report.inventory,inventory(original));assert.ok(LEGACY_COLLECTIONS.every(k=>report.inventory.counts[k]>0));
+ assert.deepEqual(report.devices.map(d=>d.compatible),[true,false]);
+ await assert.rejects(prepare(raw(),{reconciledSnapshots:[{fileId:'different',raw:JSON.stringify(different)}]}),/divergente/);
+ const p=await prepare(raw(),{reconciledSnapshots:[{fileId:'equivalent',raw:JSON.stringify(sameReplica)}]});
+ assert.equal(p.db.meta.schemaMigration.reconciledSnapshots.length,1);
+});
+test('migration blocks live record with matching deletion marker rather than repairing silently',async()=>{
+ const d=fixture();d.meta.sync.tombstones.transactions.purchase={at:100,device:'b'};
+ await assert.rejects(prepare(JSON.stringify(d)),/Registro e exclusão simultâneos/);
+});
+test('migration audit never authorizes future/V5 replica or duplicate device evidence',async()=>{
+ const {auditMigration}=await import('../www/js/schema-v5.mjs');const p=await prepare();
+ assert.equal((await auditMigration(raw(),{replicas:[{fileId:'v5',raw:JSON.stringify(p.db)}],cryptoProvider:webcrypto})).readyForReconciliation,false);
+ await assert.rejects(auditMigration(raw(),{replicas:[{fileId:'same',raw:raw()},{fileId:'same',raw:raw()}],cryptoProvider:webcrypto}),/duplicado/);
+});

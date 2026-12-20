@@ -527,3 +527,5 @@ Execução em branches isoladas e PRs com revisão, sem merge pelo agente. 7A–
 **Correção 7D — proposta 1.8.13:** sincronização manual/automática sem bloqueio por área integrada, com proteção de rascunhos e revisões; 227 testes locais aprovados. Validação E2E e confirmação física com Drive real seguem gates. Homologação isolada autorizada; sem merge ou migração produtiva.
 
 **Correção 7D — proposta 1.8.14:** reconciliação causal comprovada por snapshots, sem desempate por relógio, com revisão explícita de conflitos de registro, reavaliação de falsa quarentena, exclusões e recuperação entre três dispositivos simulados. 238 testes locais; confirmação física desta versão permanece gate. Sem merge/migração.
+
+**Correção 7D — proposta 1.8.15:** auditoria de migração e réplicas V4, ensaio offline de recuperação integral, checkpoint verificável do Drive sem poda e revisão explícita de divergências V4. 247 testes locais; validação física e paridade integral ainda são gates. Sem merge ou ativação.

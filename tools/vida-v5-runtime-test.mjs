@@ -596,3 +596,36 @@ test('security backup shares UI lock and respects revision, while failed import 
   assert.throws(()=>inspectSelectiveSource(backed.db,'{broken'));
   assert.deepEqual(a.get(),backed);
 });
+test('complete recovery rehearsal reconstructs specialized card data and original bytes without touching current storage',async()=>{
+ const {rehearseArchiveRecovery}=await import('../www/js/vida-v5-runtime.mjs');
+ const {a,storage}=await setup();await charged(a);await act(a,'assistant',{transactionId:'demo-pay-1',invoiceId:fid,amount:30000});
+ await a.backup();const before=new Map(storage.data),state=a.get(),archive=await a.exportArchive();
+ const recovered=await rehearseArchiveRecovery(archive,webcrypto);
+ assert.equal(recovered.validated,true);assert.equal(recovered.activationEnabled,false);assert.equal(recovered.revision,state.revision);
+ assert.deepEqual(JSON.parse(recovered.v5Export),state.db);assert.equal(recovered.v4Export,raw());assert.equal(recovered.collectionCounts.cardPaymentAllocations,1);
+ assert.deepEqual(storage.data,before);
+});
+test('recovery rehearsal rejects missing, duplicated, altered and production-namespaced archive entries',async()=>{
+ const {rehearseArchiveRecovery}=await import('../www/js/vida-v5-runtime.mjs');
+ const {a,storage}=await setup(),original=await a.exportArchive(),before=new Map(storage.data);
+ for(const mutate of [x=>x.snapshots.pop(),x=>x.snapshots.push(x.snapshots[0]),x=>{x.snapshots[0].raw+=' '},x=>{x.snapshots[0].key='vidaplus.v2'},x=>{x.envelope+=' '}]){
+   const a=JSON.parse(original);mutate(a);await assert.rejects(rehearseArchiveRecovery(JSON.stringify(a),webcrypto));
+ }
+ const forged=JSON.parse(original),e=JSON.parse(forged.envelope);e.revision++;
+ forged.envelope=JSON.stringify(e);forged.envelopeDigest=await digest(forged.envelope,webcrypto);
+ await assert.rejects(rehearseArchiveRecovery(JSON.stringify(forged),webcrypto),/Envelope/);assert.deepEqual(storage.data,before);
+});
+test('legacy V4 divergence remains quarantined until each exact difference is reviewed; bytes remain archived',async()=>{
+ const {a,storage}=await setup();const remote=labV4();remote.tasks.push({id:'late-v4',title:'Offline'});
+ const cloud=createLabTransport(storage,{channel:'legacy-divergence'});cloud.initialize(JSON.stringify(remote));
+ assert.equal((await a.sync(cloud)).status,'quarantined');
+ const q=a.get().quarantine[0],plan=await a.previewLegacyAcknowledgement(q.key);
+ assert.equal(plan.changes.length,1);const before=a.get();
+ await assert.rejects(a.acknowledgeLegacy(q.key,plan.revision,true),/divergente/);assert.deepEqual(a.get(),before);
+ await assert.rejects(a.acknowledgeLegacy(q.key,plan.revision,true,{reviewDigest:'wrong',keepLocal:plan.changes.map(c=>c.path)}),/divergente/);
+ await a.acknowledgeLegacy(q.key,plan.revision,true,{reviewDigest:plan.digest,keepLocal:plan.changes.map(c=>c.path)});
+ assert.equal(a.get().quarantine.length,0);assert.equal(a.get().db.tasks.length,0);
+ assert.equal((await a.sync(cloud)).status,'known-v4');
+ assert.ok((await a.retention()).snapshots.some(s=>s.digest===q.digest&&s.kinds.includes('reviewed-legacy')));
+ assert.equal(storage.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED');
+});

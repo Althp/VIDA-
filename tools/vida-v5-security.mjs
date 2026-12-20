@@ -1,6 +1,8 @@
 // Selective import/recovery for the real V5 homologation shell. Never replace
 // an envelope, settings, metadata, tombstones or specialized card collections.
-import {canonical,readSchema,inventory,LEGACY_COLLECTIONS,CARD_COLLECTIONS} from '../www/js/schema-v5.mjs';
+import {canonical,readSchema,inventory,LEGACY_COLLECTIONS,CARD_COLLECTIONS,auditMigration} from '../www/js/schema-v5.mjs';
+import {rehearseArchiveRecovery} from '../www/js/vida-v5-runtime.mjs';
+import {verifyDriveCheckpoint,CHECKPOINT_MAX_BYTES} from '../www/js/drive-v5.mjs';
 const need=(condition,message)=>{if(!condition)throw Error(message)};
 const own=(object,key)=>Object.prototype.hasOwnProperty.call(object||{},key);
 const copy=v=>JSON.parse(JSON.stringify(v));
@@ -120,6 +122,54 @@ export function mountSecurityPanel(root,{runtime,adapter,download,onCommitted=()
     }
     $('backup-list').replaceChildren(...runtime.backupList().map(b=>option(b.key,'V'+b.version+' · '+b.at+' · '+b.digest.slice(0,12))));
     $('quarantine-list').replaceChildren(...runtime.get().quarantine.map(q=>option(q.key,q.at+' · '+q.digest.slice(0,12))));
+  }
+  // Read-only file audit is separate from selective import and current storage.
+  if($('audit')){
+    let recovered=null;
+    const clear=()=>{recovered=null;$('recovered-v5').hidden=true;$('recovered-v4').hidden=true;};
+    $('audit-file').onchange=()=>{clear();$('audit-result').textContent='Arquivo selecionado; verifique antes de recuperar.';};
+    $('audit').onclick=()=>run(async()=>{
+      clear();$('audit-result').textContent='Verificando…';
+      try{
+        const file=$('audit-file').files?.[0];need(file&&file.size<=CHECKPOINT_MAX_BYTES,'Selecione arquivo de até 32 MiB');
+        const raw=await file.text(),header=JSON.parse(raw);
+        if(header.format==='vida-v5-retained-archive-1'){
+          recovered=await rehearseArchiveRecovery(raw);
+          $('audit-result').textContent='Recuperação reproduzida em memória: revisão '+recovered.revision+', '+recovered.snapshotCount+' snapshots e '+Object.values(recovered.collectionCounts).reduce((a,b)=>a+b,0)+' registros. Base ativa intocada.';
+          $('recovered-v5').hidden=$('recovered-v4').hidden=false;
+        }else if(header.format==='vida-v5-drive-checkpoint-1'){
+          const result=await verifyDriveCheckpoint(raw);$('audit-result').textContent='Checkpoint íntegro: '+result.snapshotCount+' snapshots V5, '+result.legacyCount+' V4, '+result.deviceCount+' aparelhos. Não autoriza exclusão.';
+        }else{
+          const result=await auditMigration(raw);$('audit-result').textContent='Ensaio V4 → V5 preservou '+Object.values(result.inventory.counts).reduce((a,b)=>a+b,0)+' registros, saldos e campos. Autorizações e reconciliação dos aparelhos ainda necessárias.';
+        }
+      }catch(e){$('audit-result').textContent='Bloqueado: '+e.message;clear();}
+    });
+    $('recovered-v5').onclick=()=>{if(recovered)download('vida-ficticio-v5-recuperado.json',recovered.v5Export);};
+    $('recovered-v4').onclick=()=>{if(recovered)download('vida-ficticio-v4-original-recuperado.json',recovered.v4Export);};
+  }
+  if($('preview-legacy')){
+    let legacyPlan=null;
+    const clear=()=>{legacyPlan=null;$('legacy-review').hidden=true;$('ack-legacy').disabled=true;$('legacy-rows').replaceChildren();};
+    $('quarantine-list').addEventListener('change',clear);
+    $('preview-legacy').onclick=()=>run(async()=>{
+      clear();checkRevision();need($('quarantine-list').value,'Selecione um snapshot V4');
+      legacyPlan=await runtime.previewLegacyAcknowledgement($('quarantine-list').value);
+      const rows=$('legacy-rows');$('legacy-review').hidden=false;
+      $('legacy-summary').textContent=legacyPlan.changes.length+' diferenças. Recuperar registros necessários pelo importador seletivo ou confirmar explicitamente manter a versão local. O arquivo V4 fica arquivado.';
+      for(const change of legacyPlan.changes){
+        const label=el('label'),box=el('input');box.type='checkbox';box.dataset.path=change.path;
+        label.append(box,el('span','Manter local — '+change.path));const detail=el('details');detail.append(el('summary','Comparar V4 e V5'),el('pre',JSON.stringify({local:change.local,remote:change.remote},null,2)));
+        const row=el('div');row.append(label,detail);rows.append(row);
+        box.onchange=()=>{$('ack-legacy').disabled=[...rows.querySelectorAll('input')].some(b=>!b.checked);};
+      }
+      $('ack-legacy').disabled=legacyPlan.changes.length>0;
+    });
+    $('ack-legacy').onclick=()=>run(async()=>{
+      checkRevision();need(legacyPlan&&legacyPlan.key===$('quarantine-list').value,'Revise o snapshot');
+      const keepLocal=[...$('legacy-rows').querySelectorAll('input:checked')].map(b=>b.dataset.path);
+      const next=await adapter.synchronize(()=>runtime.acknowledgeLegacy(legacyPlan.key,legacyPlan.revision,true,{reviewDigest:legacyPlan.digest,keepLocal}),()=>runtime.get());
+      rendered=next.revision;clear();onCommitted();await renderRetention();say('Snapshot V4 revisado, arquivado e reconhecido. Nenhum downgrade ou gravação no V4.');
+    });
   }
   $('refresh').onclick=()=>run(renderRetention);
   $('backup').onclick=()=>run(async()=>{

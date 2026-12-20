@@ -182,3 +182,33 @@ test('concurrent edit versus deletion remains a genuine conflict; reviewed stale
   await assert.rejects(x.sync(1,{choices,reviewDigests,reviewRevision:x.devices[1].get().revision}),/Conflito local ou remoto alterado/);
   assert.equal(x.get(1).amount,1700);assert.equal(x.drive.files.size,count);x.checkIsolation();
 });
+test('Drive checkpoint exports exact V5 chain and legacy bytes, independently verifies and never removes files',async()=>{
+ const {verifyDriveCheckpoint}=await import('../www/js/drive-v5.mjs');
+ const x=await causalLab();await x.create();await x.change(1,d=>d.transactions.find(t=>t.id===tx.id).amount=1350);await x.confirm(1);
+ const v4=JSON.stringify(labV4());x.drive.files.set('legacy',{id:'legacy',name:'vida-plus-device-old.json',mimeType:'application/json',parents:['folder'],raw:v4});
+ const before=JSON.stringify([...x.drive.files]);const raw=await x.transports[0].exportCheckpoint(),checked=await verifyDriveCheckpoint(raw,webcrypto);
+ assert.equal(checked.verified,true);assert.equal(checked.snapshotCount,x.drive.files.size-1);assert.equal(checked.legacyCount,1);assert.equal(checked.pruneAuthorized,false);
+ const parsed=JSON.parse(raw);for(const item of parsed.payload.files)assert.equal(item.bytes,x.drive.files.get(item.fileId).raw);
+ assert.equal(JSON.stringify([...x.drive.files]),before);
+ parsed.payload.files.pop();await assert.rejects(verifyDriveCheckpoint(JSON.stringify(parsed),webcrypto),/adulterado/);
+});
+test('checkpoint with recomputed outer hash still rejects missing causal ancestors and false head claims',async()=>{
+ const {verifyDriveCheckpoint}=await import('../www/js/drive-v5.mjs');
+ const x=await causalLab();await x.create();const raw=await x.transports[0].exportCheckpoint();
+ for(const mutate of [p=>p.files.shift(),p=>p.heads.pop(),p=>p.files.push(p.files[0])]){
+   const a=JSON.parse(raw);mutate(a.payload);a.digest=await digest(a.payload,webcrypto);
+   await assert.rejects(verifyDriveCheckpoint(JSON.stringify(a),webcrypto));
+ }
+});
+test('Drive checkpoint fails closed if the remote listing changes during the two read-only scans',async()=>{
+ const x=await causalLab();await x.create();let lists=0;const drive=x.drive;
+ const fetcher=async(url,options)=>{
+   const u=new URL(url);
+   if(u.pathname.endsWith('/files')&&options.method!=='POST'&&u.searchParams.get('q')?.includes('vida-plus-v5-')&&++lists===2){
+     await x.change(1,d=>d.tasks.push({id:'mid-audit',title:'Alteração externa'}));await x.confirm(1);
+   }
+   return drive.fetcher(url,options);
+ };
+ const t=createDriveV5Transport({fetcher,token:'test',folderId:'folder',device:'a',cryptoProvider:webcrypto});
+ await assert.rejects(t.exportCheckpoint(),/Histórico mudou/);
+});
