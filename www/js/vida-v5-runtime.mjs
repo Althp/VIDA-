@@ -4,7 +4,7 @@ import {ACTIVE_SCHEMA,V5_ACTIVATION_ENABLED,ALL_COLLECTIONS,LEGACY_COLLECTIONS,C
 import {assertOperationalTransition} from './operational-invariants.mjs';
 import {previewCardChange,confirmCardChange} from './cards-v5.mjs';
 import {previewInvoiceChange,confirmInvoiceChange,previewAssistantInvoiceLink,assertInvoiceLedgerChange} from './invoices-v5.mjs';
-export const RELEASE_CANDIDATE='1.9.0';
+export const RELEASE_CANDIDATE='1.9.0-rc.2';
 export const LAB_PREFIX='vidaplus.homologacao.v5.';
 export const PRODUCTION_ENABLED=V5_ACTIVATION_ENABLED;
 const copy=x=>JSON.parse(JSON.stringify(x));

@@ -1,5 +1,6 @@
 import {createDraftJournal,mountDraftJournal,mountPWA} from './vida-v5-offline.mjs';
 import {mountActualSync,prepareActualOAuth} from './vida-v5-actual-sync.mjs';
+import {mountRC2Panel} from './vida-v5-rc2-panel.mjs';
 import {mountSecurityPanel} from './vida-v5-security.mjs';
 import {V5_SNAPSHOT_LIMIT,V5_SNAPSHOT_WARNING} from '../www/js/drive-v5.mjs';
 import {mountCardsLab} from './cards-lab.mjs';
@@ -213,7 +214,8 @@ async function boot(){
   const openSecurity=()=>openSheet(`${sheetHead('Central de segurança')}
     <div id="actual-security">
       <p class="hint">Somente arquivos fictícios. Nenhuma migração, exclusão de snapshots ou substituição integral da base.</p>
-      <section class="card"><h3>Compatibilidade RC1</h3><p>V4: operação legada preservada. V5: somente homologação fictícia; escrita V4 bloqueada. Migração produtiva desativada.</p><p>Seleção do schema: V4 fictício: ${inspectSchemaMode({version:4})==='legacy'?'compatível':'bloqueado'}; V5: ${inspectSchemaMode({version:5})==='v5-protected'?'protegido':'incompatível'}. Formatos desconhecidos são bloqueados.</p></section>
+      <section class="card"><h3>Compatibilidade V4/V5</h3><p>V4: operação legada preservada. V5: somente homologação fictícia; escrita V4 bloqueada. Migração produtiva desativada.</p><p>Seleção do schema: V4 fictício: ${inspectSchemaMode({version:4})==='legacy'?'compatível':'bloqueado'}; V5: ${inspectSchemaMode({version:5})==='v5-protected'?'protegido':'incompatível'}. Formatos desconhecidos são bloqueados.</p></section>
+      <section class="card" id="sec-rc2"></section>
       <p id="sec-message" role="status" aria-live="polite"></p>
       <section class="card"><h3>Backups e retenção</h3><p id="sec-retention">Verificando…</p>
         <div class="form-actions"><button class="btn ghost" id="sec-refresh" type="button">Verificar</button><button class="btn primary" id="sec-backup" type="button">Criar backup</button></div>
@@ -266,6 +268,7 @@ async function boot(){
         try{result.textContent='Verificando histórico em duas leituras…';const raw=await connection.transport.exportCheckpoint();if(sh.isConnected){download('vida-ficticio-drive-checkpoint.json',raw);result.textContent='Checkpoint verificado. Guarde a cópia e valide-a pela Central. Nenhum arquivo removido.';}}
         catch(e){result.textContent=e.message}finally{checkpoint.disabled=false;retention.disabled=false}
       };
+      mountRC2Panel(sh.querySelector('#sec-rc2'),{storage:localStorage,exclusive:webLockProvider(navigator.locks),download});
       mountSecurityPanel(sh.querySelector('#actual-security'),{runtime,adapter,onCommitted:refresh,download});
     }});
   document.getElementById('actual-ui-security').addEventListener('click',()=>{if(globalThis.VidaV5Panels.canNavigate())openSecurity();else toast('Salve ou descarte o rascunho primeiro');});

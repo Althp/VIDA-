@@ -1040,7 +1040,7 @@ check('RC1: comparação de RC e versão estável é correta',()=>{
 checkAsync('RC1: SW espera clientes, falha instalação parcial, fixa cache e preserva outros namespaces',async()=>{
   const handlers={},deleted=[],requests=[];let fail=true;
   const cache={addAll:async items=>{requests.push(...items);if(fail)throw Error('download incompleto');},match:async req=>String(req.url||req).endsWith('core.js')?new Response('versão fixada'):undefined};
-  const ctx=vm.createContext({URL,Request,Response,Set,Promise,self:{location:new URL('https://example.test/VIDA-/sw.js'),addEventListener:(k,v)=>handlers[k]=v},caches:{open:async()=>cache,keys:async()=>['vidaplus-1.8.18','vidaplus-1.9.0-rc.1','vida-v5-homologacao-shell-1.8.18','outro-app'],delete:async k=>deleted.push(k)}});
+  const ctx=vm.createContext({URL,Request,Response,Set,Promise,self:{location:new URL('https://example.test/VIDA-/sw.js'),addEventListener:(k,v)=>handlers[k]=v},caches:{open:async()=>cache,keys:async()=>['vidaplus-1.8.18','vidaplus-1.9.0-rc.2','vida-v5-homologacao-shell-1.8.18','outro-app'],delete:async k=>deleted.push(k)}});
   vm.runInContext(fs.readFileSync(path.join(root,'www/sw.js'),'utf8'),ctx);
   const invoke=k=>{let p;handlers[k]({waitUntil:v=>p=v});return p;};
   let rejected=false;try{await invoke('install')}catch(e){rejected=true;}

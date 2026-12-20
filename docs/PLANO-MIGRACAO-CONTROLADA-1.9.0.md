@@ -1,5 +1,5 @@
 # VIDA+ 1.9.0 — Plano de migração controlada V4 → V5
-Data: 20/12/2026. Status: **RC1 autorizada e implementada em branch candidata; sem autorização de merge, deploy de produção ou migração**.
+Data: 20/12/2026. Status: **RC2 autorizada e implementada em branch candidata; sem autorização de merge, deploy de produção ou migração**.
 
 ## 1. Evidências e decisão atual
 
@@ -66,3 +66,13 @@ Aprovar somente a implementação de **1.9.0-RC1 — ponte V4/V5 e distribuiçã
 - Homologação mantém identidade e pasta de teste, e exibe os modos V4/V5 na Central. A versão semver de código é 1.9.0-rc.1 (RC1).
 - Evidência automatizada local: 93 smoke + 28 UI + 149 módulos = 270 casos; novos testes cobrem bytes V4/V5, formato inválido, corrida durante confirmação de importação, merge/upload, semver e instalação/cache isolado. Não equivale a teste físico de atualização nem autorização de migração.
 - Próximo gate: verificar versão RC1 na homologação, fechar/reabrir PWA sem perda de rascunhos salvos, sincronizar dado fictício entre aparelhos e conferir Central. CI verde + aceite físico habilitam solicitar autorização RC2; não ativam V5 produtiva. Escritores V4 anteriores à RC1 não podem ser bloqueados globalmente por essa versão.
+
+
+## 8. Registro de implementação RC2 — 20/12/2026
+
+- **Escopo autorizado:** ensaio em cenário sintético independente, sem importar dados pessoais, sem fazer chamadas de rede ou gravar na base V4/V5 operacional, sem substituir OAuth/pasta de homologação ou habilitar produção. O novo módulo `www/js/migration-rc2.mjs` só é carregado pela Central de homologação.
+- **Máquina de estados:** V4 → FROZEN → PREVIEW → COMMIT_PENDING → V5_CONFIRMED; pausa/revisão e reversão preservam fontes, candidatos e evidências. Cada ação usa revisão esperada e lock exclusivo por cenário. O diário persistido permite reabrir um ensaio; os artefatos imutáveis usam chaves SHA-256. A área de preparação separada nunca escreve na origem e é verificada antes de confirmar.
+- **Reconciliação:** dois aparelhos fictícios inventariados, V4 anterior/offline impedem o congelamento; fonte gerada fixa, réplicas conferidas e diferenças arquivadas. A escolha explícita de manter a fonte em cada diferença, seguida de nova atestação simulada, não descarta os bytes divergentes. Aparelho desconhecido bloqueia retomada, mesmo após revisão. Nunca presumir que um cliente antigo cooperará; Web Locks só coordena abas/perfis na mesma origem e navegador.
+- **Recuperação:** quota/readback inválido bloqueia o commit; interrupção antes ou depois da preparação mantém COMMIT_PENDING até retomada explícita; conteúdo de preparação conflitante pausa e não é sobrescrito. Repetir confirmação não duplica registro. Reversão simulada exige V5 sem edição e sem envio, preservando ambos os formatos; caso contrário, fica bloqueada. A Central permite executar o fluxo feliz completo, testar passos e conflitos, reabrir cenários e exportar evidências fictícias. Nenhum envio real é feito pelo ensaio.
+- **Evidências locais:** 93 smoke + 28 UI + 166 módulos = 287 casos (17 novos RC2), incluindo JSDOM da Central, concorrência, revisão antiga, aparelho offline/desconhecido, falhas de backup, reinício, recuperação/rollback e preservação das chaves reais e da homologação em uso. A validação física RC1 não foi declarada: permanece pendente, juntamente com RC2 no Safari/PWA e Drive real; um teste JS não substitui esses gates.
+- **Limitação mandatória:** não existe fence global confiável entre perfis/dispositivos antigos no Drive. A coordenação é um modelo local com cenários fictícios, não prova de exclusão distribuída. Em produção futura, sem inventário e congelamento comprovados de todos os escritores, NO-GO. Não realizar merge nem distribuição/ativação V5 produtiva; RC3 é uma fase posterior de prontidão, condicionada à validação física e autorização separada.
