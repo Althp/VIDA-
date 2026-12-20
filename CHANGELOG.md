@@ -1,11 +1,11 @@
 # Changelog
 
-## 1.9.4 — Aurora P10.5 (candidata V4)
+## 1.9.4 — Aurora P10.5 (publicação V4 autorizada)
 
 - Diálogos nomeados para leitores de tela; foco inicial, contenção de teclado, retorno ao controle de origem e proteção contra remoção de um diálogo recém-aberto por uma animação anterior.
 - Respeito às preferências de redução de transparência e alto contraste; títulos longos quebram sem comprimir o botão de fechar.
 - Versão do app, pacote, lockfile e cache PWA sincronizados; incrementos de versão deixam de herdar autorização de publicação anterior.
-- Schema V4, armazenamento, sincronização e regras financeiras inalterados. V5 desativada e distribuição da candidata bloqueada; testes físicos e geometria real ainda pendentes.
+- Schema V4, armazenamento, sincronização e regras financeiras inalterados. V5 desativada; publicação autorizada em 20/12/2026 exclusivamente para a 1.9.4, condicionada ao CI e preflight. Verificações físicas e geometria real ainda pendentes.
 
 ## 1.9.3 — Aurora P10.4 (publicação V4 autorizada)
 
