@@ -27,8 +27,8 @@ test('opaque fallback, focus, reduced-motion and zoom remain available',()=>{
   assert.match(css,/prefers-reduced-motion: reduce/);
   assert.doesNotMatch(html,/user-scalable\s*=\s*no|maximum-scale\s*=\s*1/);
 });
-test('foundation does not activate V5 or authorize distribution',()=>{
-  assert.equal(policy.activeSchema,4);assert.equal(policy.activationEnabled,false);assert.equal(policy.distributionAuthorized,false);
+test('foundation does not activate V5 or compromise V4 release policy',()=>{
+  assert.equal(policy.activeSchema,4);assert.equal(policy.activationEnabled,false);assert.equal(policy.physicalChecksConfirmed,false);assert.equal(policy.physicalExceptionVersion,'1.9.3');
   assert.match(html,/href="styles.css"/);
   assert.doesNotMatch(css,/@import\s+url\s*\(/i);
 });
