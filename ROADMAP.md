@@ -261,7 +261,7 @@ Critério de aceite: ampliação involuntária corrigida sem regressão de acess
 
 ### Prioridade 10 — Visual premium e layouts adaptativos por dispositivo (VIDA+ Glass)
 
-Estado: **Aurora escolhida pelo proprietário em 20/12/2026; fundação P10.1 integrada (PR #45); P10.2 integrada (PR #46); candidata V4 1.9.1 preparada, distribuição bloqueada**. Incluída por solicitação do proprietário em 18/12/2026. Inspirar-se nos princípios de vidro translúcido, profundidade e materiais fluidos do ecossistema Apple, com identidade visual própria VIDA+, sem copiar interfaces proprietárias, ícones ou ativos Apple. Preservar a experiência e o motor de dados existentes.
+Estado: **Aurora escolhida pelo proprietário em 20/12/2026; fundação P10.1 integrada (PR #45); P10.2 integrada (PR #46); candidata V4 1.9.2 preparada (P10.3), distribuição bloqueada**. Incluída por solicitação do proprietário em 18/12/2026. Inspirar-se nos princípios de vidro translúcido, profundidade e materiais fluidos do ecossistema Apple, com identidade visual própria VIDA+, sem copiar interfaces proprietárias, ícones ou ativos Apple. Preservar a experiência e o motor de dados existentes.
 
 #### P10.1 — Sistema visual premium
 
@@ -279,7 +279,8 @@ Estado: **Aurora escolhida pelo proprietário em 20/12/2026; fundação P10.1 in
 **Ajuste PWA pré-publicação:** verificação de atualização informa separadamente offline, ausência de registro, download, espera, erro e ausência de atualização disponível no servidor. Mantém atualização não forçada, versão candidata 1.9.1 e gate de distribuição intactos.
 
 #### P10.3 — Layout tablet
-- [ ] Navegação lateral compacta ou adaptativa conforme largura e orientação; grades de dois painéis quando houver espaço, podendo exibir resumo + agenda ou lista + detalhe, sem sacrificar a ergonomia por toque.
+**1.9.2 — implementação:** navegação lateral adaptativa, Drive permanente, duas colunas em início/agenda/resumo financeiro a partir de 1024 px, modais e teclado adaptados. Sem alterações em dados, V5 ou distribuição. 342 testes locais aprovados; matriz geométrica automatizada preparada, não executada por ausência de binário Chromium funcional. Verificações físicas de iPad continuam pendentes.
+- [x] Navegação lateral compacta ou adaptativa conforme largura e orientação; grades de dois painéis quando houver espaço, podendo exibir resumo + agenda ou lista + detalhe, sem sacrificar a ergonomia por toque.
 - [ ] Validar retrato e paisagem, inclusive iPad em janela dividida; manter teclado, toque e acessibilidade.
 
 #### P10.4 — Layout PC

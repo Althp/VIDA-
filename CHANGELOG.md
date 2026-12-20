@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.2 — Aurora P10.3 (candidata V4, não distribuída)
+
+- Navegação lateral adaptativa a partir de 768 px; Drive acessível em todas as áreas.
+- Painéis lado a lado a partir de 1024 px em Início, Agenda e resumo financeiro, sem mudar a ordem personalizada.
+- Modais, teclado virtual, toque e Assessor ajustados ao espaço disponível. Schema V4 e política bloqueada preservados.
+
 ## 1.9.1 — VIDA+ Glass Aurora (candidata V4, não distribuída)
 
 - Verificação manual do PWA distingue conexão ausente, instalação, atualização em espera, erro e ausência de atualização no servidor; evita confirmação falsa e não força recarga.

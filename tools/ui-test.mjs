@@ -617,6 +617,10 @@ await check('Aurora P10.2: viewport de teclado e retorno ao normal sem bloquear 
   const field=$('#tx-amount');field.focus();vv.dispatchEvent(new window.Event('resize'));
   assert(doc.documentElement.hasAttribute('data-mobile-keyboard'),'teclado não detectado');
   assert(doc.documentElement.style.getPropertyValue('--mobile-vv-height')==='450px','altura visual incorreta');
+  Object.defineProperty(window,'innerWidth',{value:1024,configurable:true});
+  vv.dispatchEvent(new window.Event('resize'));
+  assert(doc.documentElement.hasAttribute('data-mobile-keyboard'),'teclado tablet não detectado');
+  Object.defineProperty(window,'innerWidth',{value:390,configurable:true});
   vv.scale=1.25;vv.dispatchEvent(new window.Event('resize'));
   assert(!doc.documentElement.hasAttribute('data-mobile-keyboard'),'zoom confundido com teclado');
   vv.scale=1;vv.height=844;vv.dispatchEvent(new window.Event('resize'));
