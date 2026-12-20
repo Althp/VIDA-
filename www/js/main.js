@@ -201,7 +201,7 @@ function renderProtectedBase() {
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   });
 }
-// Aurora mobile navigation is presentation-only. Reuse the existing Drive dialog.
+// Aurora adaptive navigation is presentation-only. Reuse the existing Drive dialog.
 function initAuroraMobile(tabbar) {
   if (tabbar && !tabbar.querySelector('.mobile-drive-tab')) {
     const drive = document.createElement('button');
@@ -220,7 +220,7 @@ function initAuroraMobile(tabbar) {
   const update = () => {
     const field = document.activeElement;
     const editing = field && field.matches('textarea, input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=file]), [contenteditable=true]');
-    const keyboard = window.innerWidth < 768 && editing && Math.abs(vv.scale - 1) < 0.02 && window.innerHeight - vv.height > 120;
+    const keyboard = editing && Math.abs(vv.scale - 1) < 0.02 && window.innerHeight - vv.height > 120;
     if (keyboard) {
       root.style.setProperty('--mobile-vv-height', vv.height + 'px');
       root.style.setProperty('--mobile-vv-top', vv.offsetTop + 'px');
