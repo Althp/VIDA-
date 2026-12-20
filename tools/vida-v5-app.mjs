@@ -1,3 +1,5 @@
+import {mountCardsLab} from './cards-lab.mjs';
+import {mountInvoicesLab} from './invoices-lab.mjs';
 import {LEGACY_COLLECTIONS} from '../www/js/schema-v5.mjs';
 import {createV5LabRuntime,webLockProvider,LAB_PREFIX} from '../www/js/vida-v5-runtime.mjs';
 import {createV5FormController} from '../www/js/vida-v5-forms.mjs';
@@ -10,7 +12,7 @@ export function isolatedStorage(storage){
   };
   return {getItem:k=>storage.getItem(key(k)),setItem:(k,v)=>storage.setItem(key(k),v),removeItem:k=>storage.removeItem(key(k))};
 }
-export function createUIAdapter(forms,initial,review,onState=()=>{},onFinish=()=>{}){
+export function createUIAdapter(forms,initial,review,onState=()=>{},onFinish=()=>{},specialConfirm=null){
   let revision=initial.revision,busy=false;
   async function execute(makeProposal,details){
     if(busy)throw Error('Outra revisão está em andamento');
@@ -26,7 +28,17 @@ export function createUIAdapter(forms,initial,review,onState=()=>{},onFinish=()=
   }
   return {
     commit:commands=>execute(()=>forms.preview(revision,commands),commands),
-    undo:receipt=>execute(()=>forms.previewUndo(receipt),null)
+    undo:receipt=>execute(()=>forms.previewUndo(receipt),null),
+    revision:()=>revision,
+    special:async(kind,preview,expectedRevision)=>{
+      if(busy)throw Error('Outra revisão está em andamento');
+      if(!specialConfirm||!['card','invoice','assistant'].includes(kind)||expectedRevision!==revision)throw Error('Prévia especial desatualizada ou indisponível');
+      busy=true;
+      try{
+        const state=await specialConfirm({kind,revision,preview},true);
+        revision=state.revision;onState(state);return state;
+      }finally{busy=false;onFinish()}
+    }
   };
 }
 
@@ -43,15 +55,15 @@ async function boot(){
   seed.accounts=[{id:'demo-bank',name:'Banco fictício',type:'checking',initial:0,color:'#007aff'}];
   let initial=await runtime.initialize(JSON.stringify(seed));
   if(initial.db.version===4)initial=await runtime.migrate(initial.revision,true);
-  const update=s=>{status.textContent='V5 fictício · revisão '+s.revision+' · '+s.backupCount+' backup(s)'};
+  const update=s=>{db=s.db;status.textContent='V5 fictício · revisão '+s.revision+' · '+s.backupCount+' backup(s)'};
   const review=(proposal,commands)=>new Promise(resolve=>{
     const list=dialog.querySelector('ul');
     list.replaceChildren();
     const actions={create:'Criar',edit:'Editar',delete:'Excluir'};
-    const labels={tasks:'tarefa',events:'evento',transactions:'lançamento',accounts:'conta',categories:'categoria/orçamento',goals:'meta',rules:'recorrência',transactionTemplates:'modelo',accountClosings:'fechamento',settings:'configuração'};
+    const labels={tasks:'tarefa',events:'evento',transactions:'lançamento',accounts:'conta',categories:'categoria/orçamento',goals:'meta',rules:'recorrência',transactionTemplates:'modelo',accountClosings:'fechamento',settings:'configuração',chat:'mensagem'};
     const amountFields=new Set(['amount','initial','budget','target','saved','balance']);
     const typeLabels={expense:'Despesa',income:'Receita',transfer:'Transferência',checking:'Conta corrente',savings:'Poupança',cash:'Dinheiro',invest:'Investimentos'};
-    const fieldLabels={title:'Título',name:'Nome',note:'Descrição',description:'Descrição',type:'Tipo',date:'Data',due:'Prazo',time:'Hora',start:'Início',end:'Fim',location:'Local',notes:'Notas',priority:'Prioridade',done:'Concluída',active:'Ativa',accountId:'Conta',toAccountId:'Destino',categoryId:'Categoria',amount:'Valor',initial:'Saldo inicial',budget:'Limite',target:'Objetivo',saved:'Guardado',balance:'Saldo informado',deadline:'Prazo',day:'Dia',installment:'Parcela',color:'Cor',icon:'Ícone',reminder:'Lembrete',ruleId:'Recorrência vinculada'};
+    const fieldLabels={text:'Mensagem',role:'Autor',title:'Título',name:'Nome',note:'Descrição',description:'Descrição',type:'Tipo',date:'Data',due:'Prazo',time:'Hora',start:'Início',end:'Fim',location:'Local',notes:'Notas',priority:'Prioridade',done:'Concluída',active:'Ativa',accountId:'Conta',toAccountId:'Destino',categoryId:'Categoria',amount:'Valor',initial:'Saldo inicial',budget:'Limite',target:'Objetivo',saved:'Guardado',balance:'Saldo informado',deadline:'Prazo',day:'Dia',installment:'Parcela',color:'Cor',icon:'Ícone',reminder:'Lembrete',ruleId:'Recorrência vinculada'};
     const display=(key,value)=>{
       if(value==null||value==='')return '—';
       if(amountFields.has(key))return fmtMoney(value);
@@ -83,7 +95,62 @@ async function boot(){
     dialog.oncancel=e=>{e.preventDefault();finish(false)};
     dialog.showModal();
   });
-  bindOperationalLab(createUIAdapter(createV5FormController(runtime),initial,review,update,()=>{if(dialog.open)dialog.close()}),initial);
+  const adapter=createUIAdapter(createV5FormController(runtime),initial,review,update,()=>{if(dialog.open)dialog.close()},(p,approved)=>runtime.confirm(p,approved));
+  bindOperationalLab(adapter,initial);
+  globalThis.VidaV5Panels={mount(body,tab){
+    const cards=tab==='cartoes',key=cards?'cards':'invoices',kind=cards?'card':'invoice';
+    body.replaceChildren(document.getElementById('tpl-'+key).content.cloneNode(true));
+    const root=body.querySelector('#'+key+'-lab');
+    let revision=adapter.revision();
+    const onCommit=async preview=>{
+      const app=document.getElementById('app');
+      app.inert=true;
+      try{
+        const next=await adapter.special(kind,preview,revision);
+        revision=next.revision;return next.db;
+      }finally{app.inert=false;}
+    };
+    if(cards)mountCardsLab(root,{initial:db,asOf:todayISO(),uid:()=>crypto.randomUUID(),onCommit});
+    else mountInvoicesLab(root,{initial:db,referenceDate:todayISO(),onCommit});
+  }};
+  globalThis.VidaV5Panels.associate=()=>{
+    const transfers=db.transactions.filter(t=>t.type==='transfer'&&db.cardProfiles.some(p=>p.accountId===t.toAccountId));
+    const invoices=db.cardInvoices;
+    if(!transfers.length||!invoices.length){toast('Registre uma transferência e gere a fatura antes de associar');return;}
+    const revision=adapter.revision();
+    openSheet(`${sheetHead('Associar pagamento à fatura')}
+      <p class="hint">Selecione uma transferência já registrada, a fatura e o valor. Nenhum pagamento ou lançamento novo será feito.</p>
+      <div class="form-row"><label for="as-link-tx">Transferência</label><select class="input" id="as-link-tx">${transfers.map(t=>`<option value="${esc(t.id)}">${esc(t.note||'Transferência')} · ${esc(fmtMoney(t.amount))} · ${esc(t.date)}</option>`).join('')}</select></div>
+      <div class="form-row"><label for="as-link-invoice">Fatura</label><select class="input" id="as-link-invoice">${invoices.map(f=>`<option value="${esc(f.id)}">${esc(getAccount(db.cardProfiles.find(p=>p.id===f.cardId)?.accountId)?.name||f.cardId)} · ${esc(f.competence)}</option>`).join('')}</select></div>
+      <div class="form-row"><label for="as-link-amount">Valor a alocar (R$)</label><input class="input" id="as-link-amount" inputmode="decimal"></div>
+      <p id="as-link-summary" role="status"></p>
+      <div class="form-actions"><button class="btn ghost" type="button" id="as-link-preview">Revisar</button><button class="btn primary" type="button" id="as-link-confirm" disabled>Confirmar vínculo</button></div>`,{onMount(sh){
+      const local=id=>sh.querySelector('#as-link-'+id),confirm=local('confirm');
+      let proposal=null,busy=false;
+      const discard=()=>{proposal=null;confirm.disabled=true;local('summary').textContent='';};
+      sh.addEventListener('input',discard);sh.addEventListener('change',discard);
+      local('preview').onclick=()=>{
+        discard();
+        try{
+          if(adapter.revision()!==revision)throw Error('Base alterada; reabra a associação');
+          const p=runtime.preview('assistant',{transactionId:local('tx').value,invoiceId:local('invoice').value,amount:parseMoneyField(local('amount').value)},todayISO());
+          if(p.revision!==revision)throw Error('Base alterada; reabra a associação');
+          proposal=p;
+          local('summary').textContent='Total '+fmtMoney(p.preview.summary.total)+' · Pago '+fmtMoney(p.preview.summary.paid)+' · Restante '+fmtMoney(p.preview.summary.remaining)+' · Nenhuma transferência nova.';
+          confirm.disabled=false;
+        }catch(e){local('summary').textContent=e.message;}
+      };
+      confirm.onclick=async()=>{
+        if(!proposal||busy)return;
+        busy=true;const p=proposal;proposal=null;
+        const controls=[...sh.querySelectorAll('button,input,select')];controls.forEach(b=>b.disabled=true);
+        document.getElementById('app').inert=true;
+        try{await adapter.special('assistant',p.preview,revision);closeSheet(true);refresh();toast('Pagamento associado à fatura');}
+        catch(e){local('summary').textContent=e.message;}
+        finally{document.getElementById('app').inert=false;busy=false;controls.forEach(b=>b.disabled=false);confirm.disabled=true;}
+      };
+    }});
+  };
   update(initial);
   applyTheme();
   document.getElementById('tabbar').addEventListener('click',e=>{

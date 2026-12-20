@@ -481,3 +481,44 @@ test('real financial UI adapter refuses a transfer to the same account and delet
   await assert.rejects(adapter.commit([{collection:'accounts',action:'delete',id:'demo-bank'}]),/Lançamento|Conta|conta/);
   assert.equal(reviews,0);assert.deepEqual(a.get(),initial);
 });
+
+test('same UI adapter serializes special card/invoice operations with generic ledger and rejects stale special review',async()=>{
+  const {a,storage}=await setup(),initial=a.get(),forms=createV5FormController(a);
+  let resolveApproval;const adapter=createUIAdapter(forms,initial,()=>new Promise(r=>{resolveApproval=r}),()=>{},()=>{},(p,ok)=>a.confirm(p,ok));
+  const terms=a.preview('card',{type:'terms',cardId:card,terms:{effectiveCycle:'2026-12',creditLimit:500000,closeDay:25,dueDay:5,dueMonthOffset:1,cutDayRule:'include'}},asOf);
+  const cmd=globalThis.VidaOperationalPlan.upsert(initial.db,'tasks','special-task',{title:'Revisão corrente',done:false});
+  const pending=adapter.commit(cmd);
+  await assert.rejects(adapter.special('card',terms.preview,terms.revision),/andamento/);
+  resolveApproval(true);await pending;
+  await assert.rejects(adapter.special('card',terms.preview,terms.revision),/desatualizada/);
+  const fresh=a.preview('card',terms.preview.operation,asOf);
+  const next=await adapter.special('card',fresh.preview,fresh.revision);
+  assert.equal(next.db.cardTerms.length,1);assert.equal(adapter.revision(),next.revision);
+  assert.equal(next.db.tasks[0].id,'special-task');assert.equal(storage.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED');
+});
+test('special UI path preserves exact reviewed candidate and does not publish on tamper',async()=>{
+  const {a}=await setup(),initial=a.get(),forms=createV5FormController(a),states=[];
+  const adapter=createUIAdapter(forms,initial,async()=>true,s=>states.push(s),()=>{},(p,ok)=>a.confirm(p,ok));
+  const p=a.preview('card',{type:'edit-profile',cardId:card,nickname:'Identificação revisada'},asOf);
+  p.preview.operation.nickname='Alteração não revisada';
+  await assert.rejects(adapter.special('card',p.preview,p.revision),/alterada/);
+  assert.deepEqual(a.get(),initial);assert.equal(states.length,0);
+});
+test('real Assessor parser in isolated mode prepares ordinary commands without touching storage or current state',async()=>{
+  const {JSDOM}=await import('jsdom');const {readFileSync}=await import('node:fs');
+  const dom=new JSDOM('<body></body>',{url:'http://127.0.0.1/tools/vida-v5-app.html',runScripts:'dangerously'});
+  const w=dom.window;w.VIDA_REAL_UI_LAB=true;
+  w.localStorage.setItem('vidaplus.v2','DO NOT TOUCH');
+  try{
+    for(const file of ['core','operational-form-plan','transaction-form-plan','finance','agenda','home','assistant']){
+      const script=w.document.createElement('script');script.textContent=readFileSync(new URL('../www/js/'+file+'.js',import.meta.url),'utf8');w.document.body.append(script);
+    }
+    const run=code=>w.eval(code),before=run('JSON.stringify(db)');
+    for(const [message,collection] of [['Gastei 25 no mercado','transactions'],['Recebi 3000 de salário','transactions'],['Lembrar de pagar aluguel dia 5','tasks'],['Reunião amanhã às 15h','events'],['orçamento de 500 para alimentação','categories'],['meta de 5000 para viagem','goals'],['conta fixa de 1200 de aluguel todo dia 1','rules']]){
+      const reply=run('assistantReply('+JSON.stringify(message)+',true)');
+      assert.ok(reply.commands?.some(c=>c.collection===collection),message+': '+JSON.stringify(reply));
+      assert.equal(run('JSON.stringify(db)'),before);
+    }
+    assert.equal(w.localStorage.getItem('vidaplus.v2'),'DO NOT TOUCH');
+  }finally{w.close();}
+});

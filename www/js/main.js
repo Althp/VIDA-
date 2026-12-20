@@ -31,7 +31,7 @@ function refresh() {
 }
 
 function switchTab(tab) {
-  if (ISOLATED_V5_APP && !['tasks','agenda','finance'].includes(tab)) { toast('Módulo ainda não integrado'); return; }
+  if (ISOLATED_V5_APP && !['tasks','agenda','finance','assistant'].includes(tab)) { toast('Módulo ainda não integrado'); return; }
   if (!['home', 'finance', 'agenda', 'tasks', 'assistant'].includes(tab)) tab = 'home';
   state.tab = tab;
   haptic('light');

@@ -47,6 +47,7 @@ function renderFinance() {
     ${legacy.slice(0,5).map(t=>`<button class="list-row-btn" type="button" data-tx-id="${esc(t.id)}"><span class="list-row-main"><span class="list-row-title">${esc(t.note || 'Pagamento')}</span><span class="list-row-sub">${esc(humanDate(t.date))} · ${esc(fmtMoney(t.amount))}</span></span>${icon('chevron-right')}</button>`).join('')}
     ${legacy.length>5 ? '<p>Há outros candidatos no histórico de transações.</p>' : ''}</div>` : '';
   const tabs = [['resumo', 'Resumo'], ['transacoes', 'Transações'], ['orcamentos', 'Orçamentos'], ['metas', 'Metas'], ['fechamentos', 'Fechamentos'], ['projecao', 'Projeção']];
+  if (ISOLATED_V5_APP) tabs.push(['cartoes','Cartões'],['faturas','Faturas']);
   el.innerHTML = `
     <div class="page-head">
       <div>
@@ -91,6 +92,7 @@ function onFinanceKeydown(e) {
 function renderFinBody() {
   const body = document.getElementById('fin-body');
   if (!body) return;
+  if (ISOLATED_V5_APP && ['cartoes','faturas'].includes(state.finTab)) { globalThis.VidaV5Panels.mount(body,state.finTab); return; }
   if (state.finTab === 'resumo') body.innerHTML = finResumoHTML();
   else if (state.finTab === 'transacoes') body.innerHTML = finTransacoesHTML();
   else if (state.finTab === 'orcamentos') body.innerHTML = finOrcamentosHTML();
@@ -100,6 +102,7 @@ function renderFinBody() {
 }
 
 function onFinanceClick(e) {
+  if (ISOLATED_V5_APP && e.target.closest('#cards-lab,#invoices-lab')) return;
   const tabBtn = e.target.closest('[data-fintab]');
   if (tabBtn) { state.finTab = tabBtn.dataset.fintab; renderFinance(); return; }
   const closeSave = e.target.closest('[data-close-save]');
@@ -874,7 +877,7 @@ function saveFinanceChange(before) {
 
 function openTransactionSheet(opts = {}) {
   const existing = opts.id ? db.transactions.find((t) => t.id === opts.id) : null;
-  if (ISOLATED_V5_APP && existing && [existing.accountId,existing.toAccountId].some(id=>getAccount(id)?.type==='credit')) { toast('Use a homologação específica de cartões e faturas'); return; }
+
   const template = !existing && opts.templateId ? db.transactionTemplates.find((t) => t.id === opts.templateId) : null;
   const form = {
     type: existing ? existing.type : (template ? template.type : (opts.type || 'expense')),
@@ -1025,7 +1028,7 @@ function openTransactionSheet(opts = {}) {
         const note = sh.querySelector('#tx-note').value.trim();
         const accountId = sh.querySelector('#tx-acc').value;
         if (!accountId || !getAccount(accountId)) { toast('Escolha uma conta'); return; }
-        if (ISOLATED_V5_APP && (getAccount(accountId).type==='credit' || (form.type==='transfer' && getAccount(sh.querySelector('#tx-toacc').value)?.type==='credit'))) { toast('Cartões e faturas exigem o fluxo específico'); return; }
+        if (ISOLATED_V5_APP && [accountId,form.type==='transfer'?sh.querySelector('#tx-toacc').value:null].some(id=>getAccount(id)?.type==='credit'&&!db.cardProfiles.some(p=>p.accountId===id))) { toast('Selecione um cartão cadastrado'); return; }
         let data;
         if (form.type === 'transfer') {
           const toAccountId = sh.querySelector('#tx-toacc').value;
@@ -1220,7 +1223,7 @@ function openAccountsSheet() {
         ${icon('chevron-right', 'chev')}
       </button>`).join('')}
     </div>
-    ${!ISOLATED_V5_APP && db.accounts.some(a=>a.type==='credit') ? '<button class="btn primary block" type="button" data-card-payment>Registrar pagamento de cartão</button>' : ''}
+    ${db.accounts.some(a=>a.type==='credit') ? '<button class="btn primary block" type="button" data-card-payment>Registrar pagamento de cartão</button>' : ''}
     <button class="btn ghost block" type="button" data-acc-edit="__new">${icon('plus')}Nova conta</button>
     <p class="hint">O saldo de cada conta inclui todos os lançamentos, inclusive futuros. Transferências saem da origem e entram no destino.</p>`, {
     onMount(sh) {
@@ -1238,7 +1241,7 @@ function openAccountsSheet() {
 
 function openAccountSheet(id) {
   const existing = id ? getAccount(id) : null;
-  if (ISOLATED_V5_APP && existing?.type==='credit') { toast('Use o laboratório de cartões'); return; }
+  if (ISOLATED_V5_APP && existing?.type==='credit') { closeSheet(true); state.finTab='cartoes'; renderFinance(); return; }
   const form = {
     type: existing ? existing.type : 'checking',
     color: existing ? existing.color : '#007aff',

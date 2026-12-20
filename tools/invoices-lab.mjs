@@ -10,7 +10,7 @@ export function syntheticInvoices(){
 }
 const brl=n=>n===null?'Não informado':new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(n/100);
 const states={open:'Aberta',closed:'Fechada',future:'Futura',unpaid:'Não paga',partial:'Parcial',paid:'Quitada',overdue:'Atrasada'};
-export function mountInvoicesLab(root,{initial=syntheticInvoices(),now=()=>new Date().toISOString(),onCommit=null}={}){
+export function mountInvoicesLab(root,{initial=syntheticInvoices(),now=()=>new Date().toISOString(),onCommit=null,referenceDate=null}={}){
   let db=JSON.parse(JSON.stringify(initial)),preview=null;
   const $=id=>root.querySelector('#'+id),value=id=>$(id).value;
   const el=(tag,text)=>{const n=root.ownerDocument.createElement(tag);n.textContent=text;return n};
@@ -20,6 +20,7 @@ export function mountInvoicesLab(root,{initial=syntheticInvoices(),now=()=>new D
   const discard=()=>{preview=null;$('review').hidden=true};
   const opts=(id,rows)=>$(id).replaceChildren(...rows.map(r=>opt(...r)));
   const rows=(id,values)=>$(id).replaceChildren(...(values.length?values:['Nenhum']).map(s=>el('li',s)));
+  if(referenceDate){$('cycle').value=referenceDate.slice(0,7);for(const id of ['asof','purchase','date'])$(id).value=referenceDate;}
   opts('card',db.cardProfiles.map(p=>[p.id,db.accounts.find(a=>a.id===p.accountId).name]));
   function fields(){
     const op=value('operation');

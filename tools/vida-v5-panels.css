@@ -1,0 +1,18 @@
+/* Scoped card/invoice forms; preserve the app's actual appearance. */
+#cards-lab,#invoices-lab{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+#cards-lab .panel,#invoices-lab .panel{min-width:0;padding:16px;border-radius:16px;background:var(--card,#fff);overflow-wrap:anywhere}
+#cards-lab h2,#invoices-lab h2{font-size:1rem;margin:12px 0}
+#cards-lab label,#invoices-lab label{display:grid;gap:6px;font-size:.88rem;margin:10px 0}
+#cards-lab input,#cards-lab select,#cards-lab button,#invoices-lab input,#invoices-lab select,#invoices-lab button{min-width:0;width:100%;padding:10px;border-radius:10px;border:1px solid var(--line,#aaa);background:var(--bg,#f2f2f7);color:var(--text,#111);font:inherit}
+#cards-lab button.primary,#invoices-lab button.primary{background:#007aff;color:#fff;border:0}
+#cards-lab .check,#invoices-lab .check{display:flex;align-items:center}
+#cards-lab .check input,#invoices-lab .check input{width:auto}
+#cards-lab .details,#invoices-lab .metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#cards-lab .details div,#invoices-lab .metrics div{padding:10px;border-radius:10px;background:var(--bg,#f2f2f7)}
+#cards-lab output,#invoices-lab output{white-space:pre-line;display:block;overflow-wrap:anywhere}
+#cards-lab [hidden],#invoices-lab [hidden]{display:none!important}
+#cards-lab .actions,#invoices-lab .row{display:flex;gap:8px}
+#cards-lab .actions>*,#invoices-lab .row>*{flex:1;min-width:0}
+#cards-lab ul,#invoices-lab ul{padding-left:20px}
+#cards-lab [aria-pressed=true]{outline:2px solid #007aff}
+@media(min-width:900px){#cards-lab,#invoices-lab{grid-template-columns:repeat(2,minmax(0,1fr))}}

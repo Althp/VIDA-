@@ -499,6 +499,8 @@ Execução em branches isoladas e PRs com revisão, sem merge pelo agente. 7A–
 
 **Continuação 7D — proposta 1.8.9:** Finanças reais em homologação loopback: lançamentos não crédito, contas, categorias/orçamentos, metas, modelos, recorrências, fechamento diário e consultas financeiras. Confirmar lotes V5 com prévia imutável de antes/depois, backup e undo por recibo. 214 testes locais aprovados; Chromium em três dimensões. Próximos bloqueadores: operações específicas de cartões/faturas no shell, Assessor integral, importação/recuperação, preferências e timer/Drive no mesmo controlador; OAuth/Drive real e testes físicos. Ver [docs/CICLO-7D-FINANCAS-REAIS.md](docs/CICLO-7D-FINANCAS-REAIS.md). Sem merge, promoção ou migração real.
 
+**Continuação 7D — proposta 1.8.10:** Cartões e Faturas especializados incorporados à interface de Finanças na mesma base V5; compras/transferências reais dos formulários, associação explícita de pagamento pelo Assessor, parser real com planejamento puro e lote de operação/histórico, undo por revisão. 217 testes locais aprovados; Chromium em três dimensões. Próximo: importação/recuperação, preferências completas e sincronização automática no mesmo shell; OAuth/Drive real e testes físicos continuam gates. Ver [docs/CICLO-7D-CARTOES-ASSESSOR-REAIS.md](docs/CICLO-7D-CARTOES-ASSESSOR-REAIS.md). Sem merge, promoção ou migração real.
+
 ### C7.9 — Matriz mínima de critérios de aceite
 
 | Caso | Critério verificável |

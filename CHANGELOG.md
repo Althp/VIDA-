@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.10 — 2026-12-19 (proposta, homologação)
+
+- Cartões e Faturas no shell de Finanças V5 com revisão especializada, ledger real, pagamento parcial e associação explícita pelo Assessor. Parser real do Assessor prepara comandos puros com confirmação conjunta e undo por revisão.
+- 217 testes locais aprovados e Chromium em três dimensões. Produção V4 mantida; importação/recuperação, sincronização no shell, OAuth real e aparelhos físicos pendentes.
+
 ## 1.8.9 — 2026-12-19 (proposta, homologação)
 
 - Formulários financeiros reais de transações não crédito, contas, categorias, orçamentos, metas, modelos, recorrências e fechamentos no controlador assíncrono V5; revisão detalhada e desfazer de compras em lote.
