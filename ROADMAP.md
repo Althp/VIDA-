@@ -261,9 +261,11 @@ Critério de aceite: ampliação involuntária corrigida sem regressão de acess
 
 ### Prioridade 10 — Visual premium e layouts adaptativos por dispositivo (VIDA+ Glass)
 
-Estado: **planejada, não implementada**. Incluída por solicitação do proprietário em 18/12/2026. Inspirar-se nos princípios de vidro translúcido, profundidade e materiais fluidos do ecossistema Apple, com identidade visual própria VIDA+, sem copiar interfaces proprietárias, ícones ou ativos Apple. Preservar a experiência e o motor de dados existentes.
+Estado: **Aurora escolhida pelo proprietário em 20/12/2026; fundação P10.1 candidata em revisão**. Incluída por solicitação do proprietário em 18/12/2026. Inspirar-se nos princípios de vidro translúcido, profundidade e materiais fluidos do ecossistema Apple, com identidade visual própria VIDA+, sem copiar interfaces proprietárias, ícones ou ativos Apple. Preservar a experiência e o motor de dados existentes.
 
 #### P10.1 — Sistema visual premium
+
+**Candidata Aurora:** tokens, superfícies, controles, estados e acessibilidade base implementados exclusivamente em CSS; 343 testes locais aprovados, incluindo cinco novos específicos. Ver [documentação](docs/VIDA-GLASS-AURORA-P10.1.md). Revisão visual/CI e testes físicos pendentes; não alterar schema ou política de release.
 - [ ] Definir design tokens para superfícies translúcidas, bordas luminosas discretas, sombras suaves, hierarquia tipográfica, cores semânticas e espaçamentos; temas claro e escuro coerentes.
 - [ ] Criar componentes originais e reutilizáveis para cartões, navegação, botões, formulários, gráficos, modais, calendários, alertas e estados de carregamento/erro/vazio; priorizar leitura de saldos, valores e avisos.
 - [ ] Usar transparência e desfoque somente onde agregam valor; fallback sólido quando o navegador não suporta o efeito, contraste acessível (WCAG 2.2 AA como meta), foco visível e respeito a preferências de movimento reduzido. Não bloquear zoom intencional.
@@ -282,7 +284,7 @@ Estado: **planejada, não implementada**. Incluída por solicitação do proprie
 
 #### P10.5 — Implementação e validação
 - [ ] Uma única aplicação responsiva, com layouts definidos por espaço disponível (CSS media/container queries), sem duplicar lógica financeira nem armazenamento; pontos de quebra iniciais < 768 px, 768–1199 px e >= 1200 px, ajustáveis após protótipo.
-- [ ] Prototipar e aprovar a identidade e os três layouts antes da implementação. Aplicar por PRs controlados: fundação visual → celular → tablet/PC → auditoria final; cada PR isolado com testes.
+- [ ] Prototipar e aprovar a identidade e os três layouts antes da implementação (três conceitos comparáveis publicados; Aurora escolhida, validação detalhada dos layouts segue P10.2–P10.4). Aplicar por PRs controlados: fundação visual → celular → tablet/PC → auditoria final; cada PR isolado com testes.
 - [ ] Preservar schema v4, dados financeiros, histórico, funcionamento offline, configurações locais, sincronização Drive, recuperação, alertas críticos e todas as funções. Não alterar fórmulas ou regras de negócio nesta prioridade.
 - [ ] Validar em larguras 320, 375/390, 768, 1024, 1280, 1440 e 1920 px; testar Safari/iPhone físico e iPad quando disponível, Chrome/Edge desktop, tema claro/escuro, teclado, toque, zoom, contraste, desempenho e carregamento offline. Não declarar validação física sem evidência.
 
