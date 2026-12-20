@@ -1120,3 +1120,91 @@ body {
   .tabbar { height: 52px; }
   .sheet { max-height: calc(100% - 4px); }
 }
+
+/* VIDA+ Glass Aurora — P10.3: adaptive tablet layout, same DOM and data. */
+@media (min-width: 768px) {
+  :root {
+    --aurora-rail-width: 76px;
+    --aurora-rail-offset: calc(var(--aurora-rail-width) + max(12px, env(safe-area-inset-left, 0px)) + 12px);
+    --tabbar-h: 0px;
+  }
+  #views { margin-left: var(--aurora-rail-offset); min-width: 0; }
+  .view {
+    max-width: 1120px;
+    min-width: 0;
+    padding: calc(env(safe-area-inset-top, 0px) + 24px)
+      max(24px, env(safe-area-inset-right, 0px))
+      calc(104px + env(safe-area-inset-bottom, 0px)) 20px;
+  }
+  .tabbar {
+    left: max(12px, env(safe-area-inset-left, 0px)); right: auto;
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    width: var(--aurora-rail-width); height: auto;
+    flex-direction: column; justify-content: flex-start;
+    gap: 8px; padding: 8px;
+    border: 1px solid var(--aurora-edge); border-radius: 24px;
+    box-shadow: var(--shadow); overflow-y: auto;
+  }
+  .tab { flex: 0 0 auto; min-height: 60px; min-width: 0; gap: 4px; font-size: 11px; }
+  .tab span { max-width: 100%; overflow-wrap: anywhere; }
+  .mobile-drive-tab { display: flex; margin-top: auto; }
+  .fab { right: max(24px, env(safe-area-inset-right, 0px)); bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+  body[data-tab="assistant"] .fab { visibility: hidden; }
+  #view-assistant.active { left: var(--aurora-rail-offset); }
+  .chat-scroll { min-height: 0; padding-inline: 24px; }
+  .chat-inputbar { margin-bottom: 0; padding: 12px max(24px, env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)); }
+  .home-head, .page-head, .section-head { flex-wrap: wrap; }
+  .home-head-copy, .section-title { min-width: 0; overflow-wrap: anywhere; }
+  .icon-btn, .sheet-head .icon-btn, .cal-nav .icon-btn, .month-nav .mn-btn { min-width: 44px; min-height: 44px; }
+  .btn.small, .chip, .seg-btn, .type-btn, .link-btn, .chat-chip, .cal-nav .today-btn,
+  .row-btn, .setting-row { min-height: 44px; }
+  .cal-day { min-height: 44px; max-height: 72px; aspect-ratio: auto; }
+  .cal-head { flex-wrap: wrap; gap: 8px; }
+  .cal-nav { gap: 4px; }
+  .sheet {
+    width: min(calc(100% - 32px), 680px);
+    bottom: max(12px, env(safe-area-inset-bottom, 0px));
+    max-height: calc(100% - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    border-radius: 24px; border-bottom: 1px solid var(--aurora-edge);
+    padding: 12px 24px 24px; scroll-padding-bottom: 24px; overscroll-behavior-y: contain;
+  }
+  .sheet-head { position: sticky; top: -12px; z-index: 2; background: var(--sheet-bg); padding-block: 4px; }
+  .form-row.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .form-row.two > *, .input, .select-wrap, .form-actions > * { min-width: 0; max-width: 100%; }
+  .form-actions { flex-wrap: wrap; }
+  .form-actions .btn { flex: 1 1 120px; }
+  .txn-title, .event-title, .task-title, .list-row-title { overflow-wrap: anywhere; }
+  .txn-amt, .legend-val, .list-row-side { max-width: 46%; overflow-wrap: anywhere; white-space: normal; text-align: right; }
+  .donut-wrap { flex-wrap: wrap; justify-content: center; }
+  .donut-wrap .legend { flex: 1 1 155px; min-width: 0; }
+  #fin-seg { justify-content: flex-start; }
+  #fin-seg .seg-btn { flex: 1 0 auto; }
+  :root[data-mobile-keyboard] #sheet-root,
+  :root[data-mobile-keyboard] #view-assistant.active {
+    top: var(--mobile-vv-top, 0px); bottom: auto; height: var(--mobile-vv-height, 100dvh);
+  }
+  :root[data-mobile-keyboard] #view-assistant.active { left: 0; }
+  :root[data-mobile-keyboard] .tabbar, :root[data-mobile-keyboard] .fab { visibility: hidden; }
+}
+@media (min-width: 1024px) {
+  :root { --aurora-rail-width: 144px; }
+  .tab { flex-direction: row; justify-content: flex-start; gap: 9px; min-height: 52px; padding-inline: 9px; font-size: 13px; }
+  /* Row auto-placement preserves the user's DOM/card order; no dense packing. */
+  #view-home.active, #view-agenda.active {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 18px;
+  }
+  #view-home > *, #view-agenda > * { min-width: 0; margin-top: 0; }
+  #view-home > :not([data-home-card]), #view-home > .hero, #view-home > [data-home-card="quick"],
+  #view-agenda > .page-head { grid-column: 1 / -1; }
+  #view-home > .home-head, #view-agenda > .page-head { margin-bottom: 0; }
+  #view-home > .section, #view-agenda > .section { margin-top: 0; }
+  #view-agenda .cal-card { padding: 16px 10px; }
+  #fin-body:has(> .net-row) {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 18px;
+  }
+  #fin-body:has(> .net-row) > * { min-width: 0; margin-top: 0; }
+  #fin-body:has(> .net-row) > :not(.section),
+  #fin-body:has(> .net-row) > .section:has(.accounts-scroll) { grid-column: 1 / -1; }
+  #fin-body:has(> .net-row) > .section { margin-top: 0; }
+}
