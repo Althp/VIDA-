@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const www = path.join(root, 'www');
-const files = ['core.js', 'operational-form-plan.js', 'transaction-form-plan.js', 'finance.js', 'agenda.js', 'tasks.js', 'home.js', 'assistant.js', 'sync.js', 'main.js'];
+const files = ['core.js', 'operational-form-plan.js', 'transaction-form-plan.js', 'finance.js', 'agenda.js', 'tasks.js', 'search.js', 'home.js', 'assistant.js', 'sync.js', 'main.js'];
 
 const dom = new JSDOM(fs.readFileSync(path.join(www, 'index.html'), 'utf8'), {
   url: 'http://localhost/',
@@ -648,6 +648,23 @@ await check('PWA: distingue ausência de registro, offline, download, espera e e
     await verify(/Não foi possível verificar/);
     assert(run("JSON.stringify(db)")===raw,'alterou dados ao verificar');
   }finally{delete nav.serviceWorker;delete nav.onLine;run('swReg=null');}
+});
+await check('Aurora P10.4: desktop shortcuts reuse dialogs, protect drafts and refresh sync timestamp',async()=>{
+  run('closeSheet(true);switchTab("tasks");initAuroraDesktop();initAuroraDesktop()');
+  assert($$('.aurora-desktop-header').length===1,'cabeçalho duplicado');
+  const before=run('JSON.stringify(db)');
+  const button=a=>$('[data-desktop-action='+a+']');
+  for(const a of ['search','sync','add'])assert(button(a)?.type==='button','controle inacessível '+a);
+  button('search').click();assert($('#global-search-input'),'busca global ausente');
+  $('#global-search-input').value='rascunho';
+  button('sync').click();assert($('#global-search-input')?.value==='rascunho','rascunho substituído');
+  run('closeSheet(true)');button('sync').click();assert($('#drive-security-panel'),'central Drive ausente');
+  run('closeSheet(true)');button('add').click();assert($('[data-add=expense]'),'ação rápida ausente');
+  run('closeSheet(true)');
+  const old=run('localStorage.getItem(DRIVE_LAST_SYNC_KEY)');
+  try{run('driveSaveLastSync()');assert($('#desktop-sync-last').textContent===run('driveLastSyncLabel()'),'horário não atualizado');}
+  finally{if(old===null)run('localStorage.removeItem(DRIVE_LAST_SYNC_KEY)');else run('localStorage.setItem(DRIVE_LAST_SYNC_KEY,'+JSON.stringify(old)+')');}
+  assert(run('JSON.stringify(db)')===before && doc.body.dataset.tab==='tasks','dados ou tela alterados');
 });
 let fail = 0;
 for (const r of results) {
