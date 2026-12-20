@@ -59,11 +59,11 @@ test('production Pages job cannot run on candidate branch; readiness code not lo
   assert.match(pages,/deploy:\s*\n\s*#.*\n\s*if: github\.ref == 'refs\/heads\/main'/);assert(!index.includes('release-readiness'));assert(!index.includes('migration-rc2'));
 });
 
-test('1.9.1 prepared V4 policy blocks deployment on main and candidate branch, independent of CI',async()=>{
+test('1.9.2 prepared V4 policy blocks deployment on main and candidate branch, independent of CI',async()=>{
   const {readReleaseGate}=await import('./release-distribution-gate.mjs');const {fileURLToPath}=await import('node:url');
   const root=fileURLToPath(new URL('../',import.meta.url));
   const p=JSON.parse(readFileSync(new URL('../release-policy.json',import.meta.url),'utf8'));
-  assert.equal(p.version,'1.9.1');assert.equal(p.status,'prepared');assert.equal(p.activeSchema,4);
+  assert.equal(p.version,'1.9.2');assert.equal(p.status,'prepared');assert.equal(p.activeSchema,4);
   assert.equal(p.distributionAuthorized,false);assert.equal(p.physicalChecksConfirmed,false);assert.equal(p.activationEnabled,false);
   for(const ref of ['refs/heads/main','refs/heads/feat/ciclo-7d-formularios-oauth-isolado',undefined])assert.equal(readReleaseGate(root,ref).allowed,false);
   const pages=readFileSync(new URL('../.github/workflows/pages.yml',import.meta.url),'utf8');
@@ -87,11 +87,11 @@ test('stable version identifiers match without changing active schema or homolog
   const core=readFileSync(new URL('../www/js/core.js',import.meta.url),'utf8'),sw=readFileSync(new URL('./vida-v5-sw.js',import.meta.url),'utf8');
   const {ACTIVE_SCHEMA,V5_ACTIVATION_ENABLED}=await import('../www/js/schema-v5.mjs');
   const {RELEASE_CANDIDATE,PRODUCTION_ENABLED,LAB_PREFIX}=await import('../www/js/vida-v5-runtime.mjs');
-  assert.equal(pkg.version,'1.9.1');assert.equal(lock.version,pkg.version);assert.equal(lock.packages[''].version,pkg.version);
+  assert.equal(pkg.version,'1.9.2');assert.equal(lock.version,pkg.version);assert.equal(lock.packages[''].version,pkg.version);
   // The isolated V5 rehearsal retains its own 1.9.0 candidate version.
   assert.equal(READINESS_VERSION,'1.9.0');assert.equal(RELEASE_CANDIDATE,'1.9.0');
-  assert.match(core,/const APP_VERSION = '1\.9\.1';/);
-  assert.match(readFileSync(new URL('../www/sw.js',import.meta.url),'utf8'),/const CACHE = 'vidaplus-1\.9\.1';/);
+  assert.match(core,/const APP_VERSION = '1\.9\.2';/);
+  assert.match(readFileSync(new URL('../www/sw.js',import.meta.url),'utf8'),/const CACHE = 'vidaplus-1\.9\.2';/);
   assert.match(core,/const DB_VERSION = 4;/);assert.match(core,/const STORAGE_KEY = 'vidaplus\.v2';/);
   assert.equal(LAB_PREFIX,'vidaplus.homologacao.v5.');assert.equal(ACTIVE_SCHEMA,4);assert.equal(V5_ACTIVATION_ENABLED,false);assert.equal(PRODUCTION_ENABLED,false);
   assert.match(sw,/const CACHE='vida-v5-homologacao-shell-1\.9\.0'/);assert.match(sw,/Homologação HTTPS 1\.9\.0/);
