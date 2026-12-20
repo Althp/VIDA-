@@ -1,9 +1,11 @@
 {
   "version": "1.9.3",
-  "status": "prepared",
+  "status": "approved-v4-pending-physical",
   "activeSchema": 4,
   "activationEnabled": false,
-  "distributionAuthorized": false,
+  "distributionAuthorized": true,
   "physicalChecksConfirmed": false,
-  "approvalReference": null
+  "approvalReference": "20/12/2026 — autorização expressa do proprietário para publicar 1.9.3 Aurora em V4 com verificações físicas pendentes, dados preservados e migração V5 desativada.",
+  "physicalExceptionAccepted": true,
+  "physicalExceptionVersion": "1.9.3"
 }
