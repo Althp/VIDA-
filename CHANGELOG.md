@@ -2,6 +2,7 @@
 
 ## 1.9.3 — Aurora P10.4 (candidata V4, não distribuída)
 
+- Verificação do PWA compara versão em uso com o worker entregue pelo servidor, sem cache, e não afirma atualização quando não conseguiu verificar.
 - Cabeçalho desktop com busca global, Drive, horário de sincronização e novo registro.
 - Painéis financeiros e listas em múltiplas colunas, contas em grade, projeção e fechamento lado a lado; preserva layouts menores.
 - Atalhos usam diálogos existentes e não substituem rascunhos abertos. Testes de versão/cache acompanham o pacote. V4 ativo, V5 e publicação bloqueadas.
