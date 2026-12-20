@@ -597,6 +597,33 @@ await check('P11.1: nova transferência manual para crédito também abre revis�
   $('#afr-confirm').click();
   assert(run("db.transactions.length===2 && db.transactions[1].type==='transfer' && db.transactions[1].note==='Baixa manual'"),'nota ou baixa incorreta');
 });
+await check('Aurora P10.2: atalho Drive preserva a aba atual e não grava a base', async()=>{
+  run("closeSheet(true);switchTab('agenda')");
+  const before=run('JSON.stringify(db)');
+  const btn=$('.mobile-drive-tab');
+  assert(btn && btn.getAttribute('aria-label')==='Abrir sincronização do Google Drive','atalho acessível ausente');
+  btn.click();
+  assert($('#sheet-root .sheet h2').textContent==='Sincronizar no Google Drive','não abriu diálogo existente');
+  assert(doc.body.dataset.tab==='agenda' && run('JSON.stringify(db)')===before,'mudou aba ou base');
+  run('closeSheet(true)');
+});
+await check('Aurora P10.2: viewport de teclado e retorno ao normal sem bloquear zoom', async()=>{
+  const vv=new window.EventTarget();
+  Object.assign(vv,{height:450,offsetTop:18,scale:1});
+  Object.defineProperty(window,'visualViewport',{value:vv,configurable:true});
+  Object.defineProperty(window,'innerWidth',{value:390,configurable:true});
+  Object.defineProperty(window,'innerHeight',{value:844,configurable:true});
+  run("initAuroraMobile(document.getElementById('tabbar'));openTransactionSheet({type:'expense'})");
+  const field=$('#tx-amount');field.focus();vv.dispatchEvent(new window.Event('resize'));
+  assert(doc.documentElement.hasAttribute('data-mobile-keyboard'),'teclado não detectado');
+  assert(doc.documentElement.style.getPropertyValue('--mobile-vv-height')==='450px','altura visual incorreta');
+  vv.scale=1.25;vv.dispatchEvent(new window.Event('resize'));
+  assert(!doc.documentElement.hasAttribute('data-mobile-keyboard'),'zoom confundido com teclado');
+  vv.scale=1;vv.height=844;vv.dispatchEvent(new window.Event('resize'));
+  assert(!doc.documentElement.hasAttribute('data-mobile-keyboard'),'estado teclado não restaurado');
+  assert($$('.mobile-drive-tab').length===1,'atalho duplicado');
+  run('closeSheet(true)');
+});
 let fail = 0;
 for (const r of results) {
   if (!r.ok) fail++;
