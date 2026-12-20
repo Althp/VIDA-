@@ -143,6 +143,7 @@ test('append-only Drive protocol converges independent devices without global CA
   assert.deepEqual(a.get().db.tasks.map(x=>x.id).sort(),['task-a','task-b']);
   const writes=log.length;assert.equal((await a.syncDrive(makeTransport('a'))).uploaded,false);
   assert.equal(log.length,writes);
+  await assert.rejects(a.syncDrive({...makeTransport('a'),observe:async()=>[]}),/ausente/);assert.equal(log.length,writes);
   assert.equal(storage.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED');
 });
 test('Drive V5 blocks unknown V4 and concurrent card edits until reviewed',async()=>{
@@ -163,6 +164,7 @@ test('Drive V5 blocks unknown V4 and concurrent card edits until reviewed',async
   const head=log[0];
   const fixed=await b.syncDrive(transport('b'),{reviewDigests:{a:head.digest},choices:{['a:'+conflict.path]:'remote'}});
   assert.equal(fixed.status,'synced');assert.equal(b.get().db.cardProfiles[0].nickname,'A');
+  assert.equal(b.get().quarantine.length,0);assert.ok((await b.retention()).snapshots.some(s=>s.kinds.includes('reviewed-drive')));
 });
 test('no common ancestor blocks upload and persists quarantine',async()=>{
   const {a,storage}=await setup();const cloud=createLabTransport(storage);const foreign=a.get().db;foreign.settings.name='different';cloud.initialize(JSON.stringify(foreign));

@@ -182,7 +182,7 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
   async function inspectArchive({includeRaw=false}={}){
     const {r,e}=readEnvelope();
     const refs=[...e.backups.map(b=>({...b,kind:'backup'})),...(e.migrationBackup?[{...e.migrationBackup,kind:'migration'}]:[]),
-      ...e.quarantine.map(b=>({...b,kind:'quarantine'})),...(e.reviewedLegacy||[]).map(b=>({...b,kind:'reviewed-legacy'}))];
+      ...e.quarantine.map(b=>({...b,kind:'quarantine'})),...(e.reviewedLegacy||[]).map(b=>({...b,kind:'reviewed-legacy'})),...(e.reviewedDrive||[]).map(b=>({...b,kind:'reviewed-drive'}))];
     const unique=new Map();
     for(const ref of refs){
       need(typeof ref.key==='string'&&ref.key.startsWith(root)&&typeof ref.digest==='string','Referência de snapshot inválida');
@@ -321,6 +321,13 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
       if(e.quarantine.length)need(e.quarantine.every(q=>heads.some(h=>h.fileId===q.fileId&&h.digest===q.digest&&reviewDigests[h.device]===h.digest)),
         'Quarentena pendente ou revisão remota alterada');
       const peers=e.drivePeers||{},nextPeers=copy(peers);
+      // A previously observed history cannot disappear or be replaced by an
+      // unrelated chain. Drive transport returns the verified ancestry.
+      for(const [owner,previous] of Object.entries(peers)){
+        const head=heads.find(h=>h.device===owner);
+        need(head,'Histórico remoto anteriormente confirmado ausente; revisão obrigatória');
+        if(Array.isArray(head.ancestry))need(head.ancestry.some(a=>a.fileId===previous.fileId&&a.digest===previous.digest),'Ancestral remoto anteriormente confirmado ausente; revisão obrigatória');
+      }
       let candidate=local;
       for(const head of heads){
         need(id(head.device)&&typeof head.raw==='string'&&typeof head.digest==='string'&&
@@ -359,7 +366,7 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
         'Envio V5 não confirmado');
       const current=readEnvelope();need(same(current.e,pending),'Base local alterada durante envio');
       nextPeers[device]={digest:receipt.digest,raw:receipt.raw,fileId:receipt.fileId};
-      saveEnvelope(current.r,{...pending,revision:pending.revision+1,drivePeers:nextPeers,lastSync:now()});
+      saveEnvelope(current.r,{...pending,revision:pending.revision+1,drivePeers:nextPeers,lastSync:now(),quarantine:[],reviewedDrive:[...(pending.reviewedDrive||[]),...pending.quarantine]});
       return {status:'synced',state:get(),observedDevices:heads.length};
     });
   }

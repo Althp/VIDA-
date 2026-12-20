@@ -4,7 +4,7 @@
    Vida+ — núcleo: utilitários, armazenamento, cálculos, UI base
    ============================================================ */
 
-const APP_VERSION = '1.8.11';
+const APP_VERSION = '1.8.12';
 const STORAGE_KEY = 'vidaplus.v2';
 const DB_VERSION = 4;
 const AUTOBACKUP_KEY = 'vidaplus.autobackup';
@@ -460,7 +460,7 @@ function saveDB() {
 // Only the loopback lab serves the opt-in boot script. Production never sets it.
 const ISOLATED_V5_APP = globalThis.VIDA_REAL_UI_LAB === true &&
   typeof location !== 'undefined' && location.hostname === '127.0.0.1' &&
-  location.pathname === '/tools/vida-v5-app.html';
+  ['/tools/vida-v5-app.html','/tools/vida-v5-app-oauth.html'].includes(location.pathname);
 let db = ISOLATED_V5_APP ? defaultDB('Homologação') : loadDB();
 let operationalAdapter = null;
 function bindOperationalLab(adapter, initial) {

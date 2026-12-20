@@ -52,14 +52,14 @@ export function createDriveV5Transport({fetcher=globalThis.fetch,token,folderId,
       const parents=new Set(keys.map(k=>nodes.get(k).parent).filter(Boolean));
       const tips=keys.filter(k=>!parents.has(k));
       need(tips.length===1,'Histórico V5 bifurcado; revisão manual necessária');
-      let at=tips[0],depth=0;
+      let at=tips[0],depth=0;const ancestry=[];
       while(at){
         need(++depth<=keys.length,'Ciclo no histórico V5');
         const entry=nodes.get(at);need(entry&&entry.device===owner,'Ancestral V5 ausente');
-        at=entry.parent;
+        ancestry.push({fileId:entry.fileId,digest:entry.digest});at=entry.parent;
       }
       need(depth===keys.length,'Histórico V5 desconectado');
-      heads.push(nodes.get(tips[0]));
+      heads.push({...nodes.get(tips[0]),ancestry});
     }
     return heads;
   }

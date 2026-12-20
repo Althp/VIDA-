@@ -521,3 +521,5 @@ Execução em branches isoladas e PRs com revisão, sem merge pelo agente. 7A–
 
 **Definição de pronto:** todos os invariantes passam com evidência; CI e testes locais verdes, nenhuma perda ou dupla contabilização, migração e recuperação comprovadas, fatura e limite claramente distinguidos de caixa bancário, pagamentos registrados e alocados sem executar transações reais. Não considerar publicação concluída até deploy verde. Aprovação do proprietário necessária tanto para a implementação do V5 quanto para a ativação/migração nos seus aparelhos.
 
+
+**Continuação 7D — proposta 1.8.12 (P3/P4):** sincronização manual/automática (60 s) no shell real V5 somente em rota de homologação OAuth, com identidade e namespace por pasta/aparelho, bloqueio de Client ID produtivo, verificação de pasta, token em memória, atualização de estado após falha e ancestral confirmado obrigatório. 225 testes locais; protocolo GIS/Drive simulado em Chromium. OAuth/Drive **reais** e homologação física ainda pendentes de credencial/teste humano. Consultar [docs/CICLO-7D-SYNC-OAUTH-REAL.md](docs/CICLO-7D-SYNC-OAUTH-REAL.md). Sem merge, promoção ou migração.

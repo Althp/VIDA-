@@ -1,6 +1,6 @@
 {
   "name": "vida-plus",
-  "version": "1.8.11",
+  "version": "1.8.12",
   "private": true,
   "description": "Vida+ — controle de financas, agenda, tarefas e assessor pessoal",
   "scripts": {
@@ -8,7 +8,7 @@
     "bump": "node tools/bump-version.mjs",
     "csv": "node tools/export-csv.mjs",
     "sync:ios": "cap sync ios",
-    "test": "node tools/smoke-test.mjs && node tools/ui-test.mjs && node --test tools/schema-v5-test.mjs tools/cards-v5-test.mjs tools/invoices-v5-test.mjs tools/vida-v5-runtime-test.mjs tools/drive-v5-test.mjs",
+    "test": "node tools/smoke-test.mjs && node tools/ui-test.mjs && node --test tools/schema-v5-test.mjs tools/cards-v5-test.mjs tools/invoices-v5-test.mjs tools/vida-v5-runtime-test.mjs tools/drive-v5-test.mjs tools/vida-v5-actual-sync-test.mjs",
     "test:smoke": "node tools/smoke-test.mjs",
     "test:ui": "node tools/ui-test.mjs",
     "test:schema-v5": "node --test tools/schema-v5-test.mjs",

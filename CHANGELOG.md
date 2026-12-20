@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.12 — Candidato 7D (P3/P4)
+
+- Sincronização manual e automática de 60 segundos no shell real V5 isolado; sem reautorização automática, sem sobrescrever rascunhos e sem sincronização em segundo plano.
+- OAuth de teste por pasta/aparelho, escopo drive.file, token em memória e bloqueio do Client ID produtivo. Protocolo validado com GIS/HTTP simulados; login e Drive reais pendentes.
+- Proteção de ancestral remoto, histórico de quarentena revisada preservado e 225 testes locais. Sem merge, deploy ou migração V5.
+
+
 ## 1.8.11 — 2026-12-19 (proposta, homologação)
 
 - Central de segurança real: importação/recuperação seletiva V4/V5, backup manual verificado, exportações, integridade SHA-256 de referências e retenção integral sem exclusão. Proteção de cartão, parcelamento, histórico executável, configurações e tombstones.

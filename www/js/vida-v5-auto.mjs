@@ -22,6 +22,7 @@ export function createV5AutoSync({routes,eligible,report=()=>{},interval=60000,
     start(){if(timer===null)timer=schedule(()=>void tick(),interval)},
     stop(){if(timer!==null)cancel(timer);timer=null},
     tick,
+    pause(){blocked=true},
     resumeAfterReview(){if(busy)throw Error('Sincronização em andamento');blocked=false},
     state:()=>({enabled:timer!==null,busy,blocked})
   };

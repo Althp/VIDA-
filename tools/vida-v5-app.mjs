@@ -1,3 +1,4 @@
+import {mountActualSync,prepareActualOAuth} from './vida-v5-actual-sync.mjs';
 import {mountSecurityPanel} from './vida-v5-security.mjs';
 import {V5_SNAPSHOT_LIMIT,V5_SNAPSHOT_WARNING} from '../www/js/drive-v5.mjs';
 import {mountCardsLab} from './cards-lab.mjs';
@@ -32,6 +33,13 @@ export function createUIAdapter(forms,initial,review,onState=()=>{},onFinish=()=
     commit:commands=>execute(()=>forms.preview(revision,commands),commands),
     undo:receipt=>execute(()=>forms.previewUndo(receipt),null),
     revision:()=>revision,
+    busy:()=>busy,
+    synchronize:async (operation,readState)=>{
+      if(busy)throw Error('Outra revisão está em andamento');
+      busy=true;
+      try{return await operation()}
+      finally{try{const state=readState();if(state.revision!==revision){revision=state.revision;onState(state)}}finally{busy=false}}
+    },
     backup:async expectedRevision=>{
       if(busy)throw Error('Outra revisão está em andamento');
       if(!backupConfirm||expectedRevision!==revision)throw Error('Revisão de backup desatualizada');
@@ -55,8 +63,11 @@ async function boot(){
   if(!ISOLATED_V5_APP)throw Error('Acesso restrito à homologação local');
   const status=document.getElementById('actual-ui-status');
   const dialog=document.getElementById('actual-ui-review');
-  const runtime=createV5LabRuntime({storage:isolatedStorage(localStorage),device:'actual-ui',exclusive:webLockProvider(navigator.locks)});
+  const oauth=document.body.dataset.actualOauth==='true';
+  const connection=oauth?await prepareActualOAuth(document,localStorage):null;
+  const runtime=createV5LabRuntime({storage:connection?.storage||isolatedStorage(localStorage),device:connection?.device||'actual-ui',exclusive:webLockProvider(navigator.locks)});
   const seed=defaultDB('Homologação');
+  if(oauth)seed.meta.createdAt=0; // identical V4 ancestry across all new test devices
   seed.settings.onboarded=true;
   seed.settings.haptics=false;
   seed.meta.sync={device:'actual-ui',clock:0,tombstones:Object.fromEntries(LEGACY_COLLECTIONS.map(k=>[k,{}]))};
@@ -170,7 +181,7 @@ async function boot(){
         <button class="btn ghost block" id="sec-archive" type="button">Exportar snapshots referenciados verificados</button>
         <button class="btn ghost block" id="sec-rollback" type="button">Exportar V4 original (sem downgrade)</button>
         <details><summary>Integridade dos snapshots</summary><ul id="sec-snapshots"></ul></details>
-        <p class="hint">Drive desconectado. Política remota: alerta em ${V5_SNAPSHOT_WARNING} snapshots, novos envios bloqueados em ${V5_SNAPSHOT_LIMIT}; histórico preservado até checkpoint verificado.</p>
+        <button class="btn ghost block" id="sec-drive-retention" type="button" ${connection?'':'disabled'}>Consultar retenção do Drive</button><p id="sec-drive-result" role="status"></p><p class="hint">Política remota: alerta em ${V5_SNAPSHOT_WARNING} snapshots, novos envios bloqueados em ${V5_SNAPSHOT_LIMIT}; histórico preservado até checkpoint verificado.</p>
       </section>
       <section class="card"><h3>Importação e recuperação seletiva</h3>
         <label class="field-label" for="sec-file">Arquivo JSON V4 ou V5 fictício (até 5 MiB)</label><input class="input" id="sec-file" type="file" accept=".json,application/json">
@@ -186,6 +197,14 @@ async function boot(){
         <div id="sec-rows"></div><button class="btn primary block" id="sec-apply" type="button" disabled>Revisar seleção</button>
       </section>
     </div>`,{onMount(sh){
+      const retention=sh.querySelector('#sec-drive-retention');
+      retention.onclick=async()=>{
+        if(!connection||retention.disabled)return;
+        retention.disabled=true;
+        const result=sh.querySelector('#sec-drive-result');
+        try{const r=await connection.transport.retention();result.textContent=r.count+' / '+r.limit+' snapshots · '+(r.blocked?'Envios bloqueados':r.warning?'Atenção ao limite':'Retenção integral')+' · nenhuma exclusão';}
+        catch(e){result.textContent=e.message}finally{retention.disabled=false}
+      };
       mountSecurityPanel(sh.querySelector('#actual-security'),{runtime,adapter,onCommitted:refresh,download:(name,text)=>{
         const url=URL.createObjectURL(new Blob([text],{type:'application/json'})),a=document.createElement('a');
         a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -202,6 +221,12 @@ async function boot(){
   });
   document.getElementById('app').inert=false;
   switchTab('tasks');
+  if(connection)mountActualSync(document,{runtime,adapter,connection,canRefresh:()=>{
+    if(dialog.open||document.getElementById('sheet-root').firstChild)return false;
+    if(state.tab==='finance'||state.tab==='assistant')return false; // inline drafts and specialized previews
+    if(document.activeElement?.matches('input:not(#actual-sync-auto),textarea,select,[contenteditable=true]'))return false;
+    return !document.querySelector('#quick-task-input')?.value;
+  },refresh});
 }
 if(typeof document!=='undefined')boot().catch(e=>{
   document.getElementById('actual-ui-status').textContent='Bloqueado: '+e.message;
