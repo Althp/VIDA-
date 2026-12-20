@@ -2,7 +2,7 @@
 
 Site (PWA): **https://althp.github.io/VIDA-/** — repo: `Althp/VIDA-` (público).
 
-**Estado deste candidato:** versão 1.9.2 — VIDA+ Glass Aurora (P10.1/P10.2/P10.3), preparada tecnicamente, não distribuída. Schema V4 ativo; homologação V5 1.9.0 isolada e migração desativada. A política `release-policy.json` bloqueia a distribuição até validações físicas e autorização específica. Não confundir com a versão publicada na URL acima.
+**Estado deste candidato:** versão 1.9.3 — VIDA+ Glass Aurora (P10.1/P10.2/P10.3/P10.4), preparada tecnicamente, não distribuída. Schema V4 ativo; homologação V5 1.9.0 isolada e migração desativada. A política `release-policy.json` bloqueia a distribuição até validações físicas e autorização específica. Não confundir com a versão publicada na URL acima.
 
 App completo em HTML/CSS/JS (mobile-first, em português) empacotado para iOS com Capacitor. Os dados ficam no aparelho (`localStorage`) e podem ser sincronizados opcionalmente com uma pasta privada do Google Drive.
 

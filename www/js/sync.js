@@ -280,7 +280,7 @@ function driveLastSyncLabel() {
 function driveSaveLastSync() {
   try { const at=new Date().toISOString();localStorage.setItem(DRIVE_LAST_SYNC_KEY,at);if(localStorage.getItem(DRIVE_LAST_SYNC_KEY)!==at)throw new Error('horário não confirmado'); } catch (e) { driveDiagnosticsError='O envio foi concluído, mas o horário local não pôde ser registrado.'; }
   if (typeof document !== 'undefined') {
-    for (const id of ['set-sync-last', 'home-sync-last']) {
+    for (const id of ['set-sync-last', 'home-sync-last', 'desktop-sync-last']) {
       const label = document.getElementById(id);
       if (label) label.textContent = driveLastSyncLabel();
     }

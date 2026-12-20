@@ -261,7 +261,7 @@ Critério de aceite: ampliação involuntária corrigida sem regressão de acess
 
 ### Prioridade 10 — Visual premium e layouts adaptativos por dispositivo (VIDA+ Glass)
 
-Estado: **Aurora escolhida pelo proprietário em 20/12/2026; fundação P10.1 integrada (PR #45); P10.2 integrada (PR #46); candidata V4 1.9.2 preparada (P10.3), distribuição bloqueada**. Incluída por solicitação do proprietário em 18/12/2026. Inspirar-se nos princípios de vidro translúcido, profundidade e materiais fluidos do ecossistema Apple, com identidade visual própria VIDA+, sem copiar interfaces proprietárias, ícones ou ativos Apple. Preservar a experiência e o motor de dados existentes.
+Estado: **Aurora escolhida pelo proprietário em 20/12/2026; fundação P10.1 integrada (PR #45); P10.2 integrada (PR #46); candidata V4 1.9.3 preparada (P10.4), distribuição bloqueada**. Incluída por solicitação do proprietário em 18/12/2026. Inspirar-se nos princípios de vidro translúcido, profundidade e materiais fluidos do ecossistema Apple, com identidade visual própria VIDA+, sem copiar interfaces proprietárias, ícones ou ativos Apple. Preservar a experiência e o motor de dados existentes.
 
 #### P10.1 — Sistema visual premium
 
@@ -284,7 +284,8 @@ Estado: **Aurora escolhida pelo proprietário em 20/12/2026; fundação P10.1 in
 - [ ] Validar retrato e paisagem, inclusive iPad em janela dividida; manter teclado, toque e acessibilidade.
 
 #### P10.4 — Layout PC
-- [ ] Navegação lateral persistente quando houver espaço, cabeçalho com busca e sincronização, painéis de múltiplas colunas, tabelas e gráficos aproveitando a largura, listas e detalhes lado a lado onde fizer sentido.
+**1.9.3 — implementação:** comparação explícita da versão local com o worker publicado, sem confundir candidato no GitHub com produção; cabeçalho desktop com busca global, sincronização e horário local, novo registro, navegação persistente e painéis financeiros adaptados. Sem alteração de lógica ou dados; validação geométrica real em navegador continua pendente.
+- [x] Navegação lateral persistente quando houver espaço, cabeçalho com busca e sincronização, painéis de múltiplas colunas, tabelas e gráficos aproveitando a largura, listas e detalhes lado a lado onde fizer sentido.
 - [ ] Suporte a mouse, teclado, redimensionamento da janela, foco e zoom; não ampliar artificialmente o layout de celular.
 
 #### P10.5 — Implementação e validação

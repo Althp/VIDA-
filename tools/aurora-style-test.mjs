@@ -43,3 +43,15 @@ test('Aurora tablet uses adaptive rail and two columns without reordering or hid
   assert.match(tablet,/#view-home\.active, #view-agenda\.active \{[^}]*repeat\(2, minmax\(0, 1fr\)\)/);
   assert.doesNotMatch(tablet,/grid-auto-flow:\s*dense|\border:\s*[-\d]/);
 });
+
+test('Aurora desktop scopes header, panel grids and hover to available width and preserves responsive fallback',()=>{
+  const desktop=css.split('/* VIDA+ Glass Aurora — P10.4:')[1];
+  assert.match(desktop,/\.aurora-desktop-header \{ display: none; \}/);
+  assert.match(desktop,/@media \(min-width: 1200px\)/);
+  assert.match(desktop,/#app\.aurora-desktop-ready \.aurora-desktop-header \{/);
+  assert.match(desktop,/#app\.aurora-desktop-ready #txn-list:has/);
+  assert.match(desktop,/@media \(min-width: 1560px\)/);
+  assert.match(desktop,/repeat\(3, minmax\(0, 1fr\)\)/);
+  assert.match(desktop,/\(hover: hover\) and \(pointer: fine\)/);
+  assert.doesNotMatch(desktop,/grid-auto-flow:\s*dense|zoom:\s|user-select:\s*none/);
+});

@@ -6,7 +6,7 @@ assert.equal(url.hostname,'127.0.0.1','Apenas loopback');
 const {chromium}=await import(process.env.VIDA_PLAYWRIGHT_MODULE||'playwright');
 const browser=await chromium.launch({headless:true,...(process.env.VIDA_CHROMIUM_PATH?{executablePath:process.env.VIDA_CHROMIUM_PATH}:{})});
 try {
-  for(const [width,height] of [[390,844],[600,900],[768,1024],[820,1180],[1024,768],[1194,834],[1366,1024]]){
+  for(const [width,height] of [[390,844],[600,900],[768,1024],[820,1180],[1024,768],[1194,834],[1366,1024],[1440,900],[1920,1080]]){
     const ctx=await browser.newContext({viewport:{width,height},hasTouch:true,serviceWorkers:'block'});
     try{
       await ctx.route('**/*',r=>new URL(r.request().url()).origin===url.origin?r.continue():r.abort());
@@ -37,12 +37,12 @@ try {
             }
           }
         }
-        const drive=page.locator('.mobile-drive-tab');const rect=await drive.boundingBox();
+        const drive=page.locator(width>=1200?'[data-desktop-action=sync]':'.mobile-drive-tab');const rect=await drive.boundingBox();
         assert.ok(rect&&rect.width>=44&&rect.height>=44,JSON.stringify({width,rect}));
         await drive.click();await page.locator('#sheet-root.open').waitFor();await page.locator('#sheet-root [data-close]').first().click();
         await page.locator('#sheet-root.open').waitFor({state:'detached'});
         await page.locator('.tab[data-tab=home]').click();
-        await page.locator('#fab').click();await page.locator('[data-add=expense]').click();
+        await page.locator(width>=1200?'[data-desktop-action=add]':'#fab').click();await page.locator('[data-add=expense]').click();
         await page.locator('#tx-amount').fill('25,00');
         const sheet=await page.locator('.sheet').boundingBox();
         assert.ok(sheet.x>=-1&&sheet.x+sheet.width<=width+1,JSON.stringify({width,sheet}));

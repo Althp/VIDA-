@@ -1208,3 +1208,84 @@ body {
   #fin-body:has(> .net-row) > .section:has(.accounts-scroll) { grid-column: 1 / -1; }
   #fin-body:has(> .net-row) > .section { margin-top: 0; }
 }
+
+/* VIDA+ Glass Aurora — P10.4: desktop workspace, V4 presentation only. */
+.aurora-desktop-header { display: none; }
+@media (min-width: 1200px) {
+  #app.aurora-desktop-ready {
+    --aurora-rail-width: 184px;
+    --aurora-rail-offset: calc(var(--aurora-rail-width) + max(12px, env(safe-area-inset-left, 0px)) + 12px);
+    --aurora-desktop-header-h: 76px;
+  }
+  #app.aurora-desktop-ready .aurora-desktop-header {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    position: fixed; z-index: 55; left: var(--aurora-rail-offset); right: max(16px, env(safe-area-inset-right, 0px));
+    top: calc(12px + env(safe-area-inset-top, 0px)); min-height: 64px;
+    padding: 8px 16px; border: 1px solid var(--aurora-edge); border-radius: 20px;
+    background: var(--bar-bg); box-shadow: var(--shadow);
+  }
+  @supports ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
+    #app.aurora-desktop-ready .aurora-desktop-header {
+      background: var(--aurora-glass);
+      -webkit-backdrop-filter: saturate(135%) blur(18px); backdrop-filter: saturate(135%) blur(18px);
+    }
+  }
+  .aurora-desktop-brand { font-size: 21px; letter-spacing: -.04em; font-weight: 800; color: var(--accent); white-space: nowrap; }
+  .aurora-desktop-actions { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .aurora-desktop-actions .btn { min-height: 44px; gap: 8px; white-space: nowrap; }
+  .aurora-desktop-sync { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  #desktop-sync-last { max-width: 240px; font-size: 11px; line-height: 1.3; color: var(--muted); }
+  #app.aurora-desktop-ready .mobile-drive-tab, #app.aurora-desktop-ready .fab { display: none; }
+  #app.aurora-desktop-ready .view {
+    max-width: 1640px;
+    padding: calc(var(--aurora-desktop-header-h) + env(safe-area-inset-top, 0px) + 24px)
+      max(28px, env(safe-area-inset-right, 0px)) 48px 24px;
+  }
+  #app.aurora-desktop-ready #view-assistant.active {
+    top: calc(var(--aurora-desktop-header-h) + env(safe-area-inset-top, 0px) + 12px);
+    padding: 0; max-width: none;
+  }
+  #app.aurora-desktop-ready .chat-inner, #app.aurora-desktop-ready .chat-inputbar-inner { max-width: 960px; }
+  #app.aurora-desktop-ready .accounts-scroll {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr)); overflow: visible; padding: 4px;
+  }
+  #app.aurora-desktop-ready .acc-card { min-width: 0; min-height: 96px; }
+  #app.aurora-desktop-ready .acc-name { max-width: none; white-space: normal; overflow-wrap: anywhere; }
+  #app.aurora-desktop-ready .acc-bal { overflow-wrap: anywhere; }
+  #app.aurora-desktop-ready #fin-body:has(> .projection-hero),
+  #app.aurora-desktop-ready #fin-body:has(> .close-card) {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 20px;
+  }
+  #app.aurora-desktop-ready #fin-body > .projection-hero { grid-column: 1 / -1; }
+  #app.aurora-desktop-ready #fin-body > .projection-accounts-card,
+  #app.aurora-desktop-ready #fin-body > .projection-events-card,
+  #app.aurora-desktop-ready #fin-body > .close-card { min-width: 0; margin-top: 0; }
+  #app.aurora-desktop-ready #txn-list:has(> .txn-day) {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px;
+  }
+  #app.aurora-desktop-ready #txn-list > .txn-summary { grid-column: 1 / -1; }
+  #app.aurora-desktop-ready #txn-list > .txn-day { min-width: 0; margin-top: 0; }
+  #app.aurora-desktop-ready .txn-day-head { flex-wrap: wrap; gap: 4px; }
+  #app.aurora-desktop-ready .txn-title, #app.aurora-desktop-ready .txn-sub { display: block; white-space: normal; overflow-wrap: anywhere; }
+  #app.aurora-desktop-ready #fin-body > .section:has(> .goal-card) {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;
+  }
+  #app.aurora-desktop-ready #fin-body > .section > .goal-card { min-width: 0; margin-top: 0; }
+  #app.aurora-desktop-ready #fin-body > .section:has(> .goal-card) > :not(.goal-card) { grid-column: 1 / -1; }
+  #app.aurora-desktop-ready .goal-title, #app.aurora-desktop-ready .goal-amounts > * { min-width: 0; overflow-wrap: anywhere; }
+  #app.aurora-desktop-ready .goal-actions { flex-wrap: wrap; }
+  :root[data-mobile-keyboard] #app.aurora-desktop-ready .aurora-desktop-header { visibility: hidden; }
+  :root[data-mobile-keyboard] #app.aurora-desktop-ready #view-assistant.active { top: var(--mobile-vv-top, 0px); left: 0; }
+}
+@media (min-width: 1200px) and (hover: hover) and (pointer: fine) {
+  #app.aurora-desktop-ready .tab:hover:not(.active),
+  #app.aurora-desktop-ready .txn-row:hover,
+  #app.aurora-desktop-ready .event-row:hover,
+  #app.aurora-desktop-ready .task-body:hover { background: var(--fill); }
+}
+@media (min-width: 1560px) {
+  #app.aurora-desktop-ready #view-home.active,
+  #app.aurora-desktop-ready #fin-body:has(> .net-row) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #app.aurora-desktop-ready #view-home > .hero { grid-column: 1 / -1; }
+  #app.aurora-desktop-ready #view-agenda.active { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+}
