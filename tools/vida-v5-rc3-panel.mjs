@@ -1,7 +1,7 @@
 import {inspectReleaseReadiness,READINESS_VERSION} from '../www/js/release-readiness.mjs';
 export function mountRC3Panel(root,{runtime,journal,environment,download,cryptoProvider=globalThis.crypto}){
   const doc=root.ownerDocument;
-  root.innerHTML='<h3>Prontidão operacional RC3</h3><p><strong>NO-GO — produção bloqueada.</strong> Diagnóstico local, sem gravações ou acesso ao Drive. A aprovação técnica não substitui os testes físicos nem autoriza liberação.</p><div class="form-actions"><button type="button" class="btn primary" data-ready="check">Executar diagnóstico</button><button type="button" class="btn ghost" data-ready="export" disabled>Exportar checklist</button></div><p data-ready="status" role="status" aria-live="polite">Aguardando verificação.</p><div data-ready="rows"></div>';
+  root.innerHTML='<h3>Prontidão operacional 1.9.0</h3><p><strong>NO-GO — versão preparada, distribuição bloqueada.</strong> Diagnóstico local, sem gravações ou acesso ao Drive. A aprovação técnica não substitui os testes físicos nem autoriza liberação.</p><div class="form-actions"><button type="button" class="btn primary" data-ready="check">Executar diagnóstico</button><button type="button" class="btn ghost" data-ready="export" disabled>Exportar checklist</button></div><p data-ready="status" role="status" aria-live="polite">Aguardando verificação.</p><div data-ready="rows"></div>';
   const el=k=>root.querySelector('[data-ready="'+k+'"]');let report=null,busy=false;
   const labels={pass:'Verificado',fail:'Bloqueado',pending:'Pendente'};
   const scopes={technical:'Verificações locais',distribution:'Distribuição — pendências externas',activation:'Migração — pendências privadas'};

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.0 — Versão tecnicamente preparada (NÃO DISTRIBUÍDA)
+
+- Consolidação de RC1 (ponte V4/V5, bloqueio de downgrade, atualização segura), RC2 (ensaio controlado, recuperação e quarentena) e RC3 (diagnóstico de prontidão, validação de Drive/PWA e limites).
+- Identificadores de versão 1.9.0 harmonizados no app, pacote, workers e Central. Schema produtivo 4, ativação V5 falsa; chaves, backups e namespace de homologação preservados.
+- Política explícita de distribuição V4 fail-closed: Pages depende de testes, main, versão/schema compatíveis, verificações físicas e autorização separada registradas. Estado atual preparado e bloqueado.
+- 305 testes locais aprovados; nenhum gate físico pendente considerado concluído. PR #42 em rascunho, sem merge, tag, release pública ou publicação produtiva.
+
 ## 1.8.18 — Candidato 7D (auditoria técnica e protocolo de liberação)
 
 - Ensaio sem réplicas não certifica reconciliação; relatório financeiro independente verifica conservação em centavos e sinaliza categorias pendentes.

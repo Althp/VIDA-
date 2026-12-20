@@ -58,3 +58,45 @@ test('production Pages job cannot run on candidate branch; readiness code not lo
   const pages=readFileSync(new URL('../.github/workflows/pages.yml',import.meta.url),'utf8'),index=readFileSync(new URL('../www/index.html',import.meta.url),'utf8');
   assert.match(pages,/deploy:\s*\n\s*#.*\n\s*if: github\.ref == 'refs\/heads\/main'/);assert(!index.includes('release-readiness'));assert(!index.includes('migration-rc2'));
 });
+
+test('1.9.0 prepared policy blocks deployment on main and candidate branch, independent of CI',async()=>{
+  const {readReleaseGate}=await import('./release-distribution-gate.mjs');const {fileURLToPath}=await import('node:url');
+  const root=fileURLToPath(new URL('../',import.meta.url));
+  const p=JSON.parse(readFileSync(new URL('../release-policy.json',import.meta.url),'utf8'));
+  assert.equal(p.version,'1.9.0');assert.equal(p.status,'prepared');assert.equal(p.activeSchema,4);
+  assert.equal(p.distributionAuthorized,false);assert.equal(p.physicalChecksConfirmed,false);assert.equal(p.activationEnabled,false);
+  for(const ref of ['refs/heads/main','refs/heads/feat/ciclo-7d-formularios-oauth-isolado',undefined])assert.equal(readReleaseGate(root,ref).allowed,false);
+  const pages=readFileSync(new URL('../.github/workflows/pages.yml',import.meta.url),'utf8');
+  assert.match(pages,/if: github\.ref == 'refs\/heads\/main' && needs\.test\.outputs\.distribution_allowed == 'true'/);
+  assert.match(pages,/run: node tools\/release-distribution-gate\.mjs/);
+});
+test('distribution gate fails closed unless all separate V4 approval fields and exact main ref agree',async()=>{
+  const {evaluateDistribution}=await import('./release-distribution-gate.mjs');
+  const policy={version:'1.9.0',status:'approved-v4',activeSchema:4,activationEnabled:false,distributionAuthorized:true,physicalChecksConfirmed:true,approvalReference:'approval-fixture'};
+  const valid={policy,version:'1.9.0',ref:'refs/heads/main',dbVersion:4,activeSchema:4,activationEnabled:false};
+  assert.equal(evaluateDistribution(valid).allowed,true);
+  for(const patch of [{status:'prepared'},{version:'1.9.1'},{activeSchema:5},{activationEnabled:true},{distributionAuthorized:false},{physicalChecksConfirmed:false},{approvalReference:''},{approvalReference:null}]){
+    assert.equal(evaluateDistribution({...valid,policy:{...policy,...patch}}).allowed,false);
+  }
+  for(const patch of [{ref:'refs/heads/other'},{ref:undefined},{version:'1.9.0-rc.3'},{dbVersion:5},{activeSchema:5},{activationEnabled:true},{activationEnabled:undefined},{policy:null}]){
+    assert.equal(evaluateDistribution({...valid,...patch}).allowed,false);
+  }
+});
+test('stable version identifiers match without changing active schema or homologation storage keys',async()=>{
+  const pkg=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')),lock=JSON.parse(readFileSync(new URL('../package-lock.json',import.meta.url),'utf8'));
+  const core=readFileSync(new URL('../www/js/core.js',import.meta.url),'utf8'),sw=readFileSync(new URL('./vida-v5-sw.js',import.meta.url),'utf8');
+  const {ACTIVE_SCHEMA,V5_ACTIVATION_ENABLED}=await import('../www/js/schema-v5.mjs');
+  const {RELEASE_CANDIDATE,PRODUCTION_ENABLED,LAB_PREFIX}=await import('../www/js/vida-v5-runtime.mjs');
+  assert.equal(pkg.version,'1.9.0');assert.equal(lock.version,pkg.version);assert.equal(lock.packages[''].version,pkg.version);
+  assert.equal(READINESS_VERSION,pkg.version);assert.equal(RELEASE_CANDIDATE,pkg.version);
+  assert.match(core,/const DB_VERSION = 4;/);assert.match(core,/const STORAGE_KEY = 'vidaplus\.v2';/);
+  assert.equal(LAB_PREFIX,'vidaplus.homologacao.v5.');assert.equal(ACTIVE_SCHEMA,4);assert.equal(V5_ACTIVATION_ENABLED,false);assert.equal(PRODUCTION_ENABLED,false);
+  assert.match(sw,/const CACHE='vida-v5-homologacao-shell-1\.9\.0'/);assert.match(sw,/Homologação HTTPS 1\.9\.0/);
+});
+test('stable candidate preserves preexisting V5 envelope, backup keys and data on re-open and readiness inspection',async()=>{
+  const {m,storage,runtime}=await fixture(),before=[...m];const state=runtime.get();
+  const reopened=createV5LabRuntime({storage,device:'rc3-device',exclusive:async(_,fn)=>fn(),cryptoProvider:webcrypto});
+  assert.deepEqual(reopened.get(),state);
+  const r=await inspectReleaseReadiness({runtime:reopened,journal,environment:env,cryptoProvider:webcrypto});
+  assert.equal(r.releaseStatus,'prepared');assert.equal(r.activationAllowed,false);assert.equal(r.distributionAllowed,false);assert.deepEqual([...m],before);
+});

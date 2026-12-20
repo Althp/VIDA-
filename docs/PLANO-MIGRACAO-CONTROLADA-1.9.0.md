@@ -1,5 +1,5 @@
 # VIDA+ 1.9.0 — Plano de migração controlada V4 → V5
-Data: 20/12/2026. Status: **RC3 autorizada e implementada em branch candidata; sem autorização de merge, deploy de produção ou migração**.
+Data: 20/12/2026. Status: **1.9.0 preparada tecnicamente em branch candidata; sem autorização de merge, deploy de produção ou migração**.
 
 ## 1. Evidências e decisão atual
 
@@ -110,3 +110,15 @@ Aprovar somente a implementação de **1.9.0-RC1 — ponte V4/V5 e distribuiçã
 8. PR específico de ativação, janela aprovada e um aparelho piloto; nova autorização para expansão. Qualquer alteração V5 posterior exige recuperação seletiva, não downgrade.
 
 Todos os gates externos acima permanecem independentes e pendentes até comprovação explícita. Verificações físicas declaradas em 1.8.18 não equivalem a RC1/RC2/RC3. Não há autorização de merge, distribuição ou ativação.
+
+
+## 10. Preparação técnica da 1.9.0 — 20/12/2026
+
+**Situação: PREPARED / NO-GO de distribuição e ativação.** O número 1.9.0 é a versão estável preparada, não uma liberação pública; sem tag, release, merge ou Pages produtivo.
+
+- Consolidação de RC1, RC2 e RC3 sem alteração de schemas, chaves, dados ou funcionalidades. O shell V4 permanece em `www/`; a homologação conserva origem, credencial de teste, pasta e armazenamento existentes. Não copiar dados reais para o GitHub.
+- Versões alinhadas no package/lock, APP_VERSION, runtime, Central e caches V4/V5; a nomenclatura RC2 no ensaio representa o cenário histórico e permanece intencionalmente.
+- Política `release-policy.json` com status prepared, distribuição/validações físicas false e aprovação null. O job de implantação Pages da candidata exige CI, ref main e gate de distribuição explicitamente verdadeiro; arquivo ausente/ilegível, versão/schema incompatíveis ou aprovação ausente fecham o gate. Não é autorização administrativa nem modifica workflow já implantado na main. Uma autorização futura requer registro explícito e revisão em PR; não autoriza V5.
+- Auditoria GitHub: main no commit `ac2b8394abd6e0933540eb53f4b03ad874fce8b3`, protegida; required_status_checks `test` com enforcement_level everyone; auto-merge do repositório false; PR #42 aberto em rascunho. Endpoint de proteção administrativa completa respondeu 403; rulesets listados vazios, não inferir requisitos de revisão/bypass adicionais. Confirmar os detalhes administrativos antes de qualquer aprovação de distribuição. Nenhuma regra foi alterada.
+- Regressão local: 93 smoke + 28 UI + 184 módulos = 305 casos, quatro novos de política, consistência de versão e preservação de envelope; gate testado em main e branch candidata com resultado bloqueado.
+- Pendências: todas as verificações físicas RC1/RC2/RC3 não confirmadas e a atualização/validação da 1.9.0, proteção administrativa detalhada, capacidade e autorização de distribuição. Para a posterior ativação, manter requisitos privados de inventário, congelamento global, conciliação e backup verificado. Nenhuma aprovação é inferida de teste automatizado ou publicação da homologação.

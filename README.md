@@ -2,6 +2,8 @@
 
 Site (PWA): **https://althp.github.io/VIDA-/** — repo: `Althp/VIDA-` (público).
 
+**Estado deste candidato (PR #42):** versão 1.9.0 preparada tecnicamente; não distribuída. O schema produtivo continua V4 e a V5 permanece restrita à homologação fictícia. A política `release-policy.json` mantém a publicação bloqueada até validações físicas e autorização específica. Não confundir este README da branch candidata com a versão publicada na URL acima.
+
 App completo em HTML/CSS/JS (mobile-first, em português) empacotado para iOS com Capacitor. Os dados ficam no aparelho (`localStorage`) e podem ser sincronizados opcionalmente com uma pasta privada do Google Drive.
 
 ## Funcionalidades
@@ -52,7 +54,7 @@ tools/export-csv.mjs   gera o CSV de lançamentos no PC a partir de um backup JS
 tools/smoke-test.mjs   testes automatizados do núcleo, assessor, backup e versão
 tools/ui-test.mjs      testes de interface com jsdom
 .github/workflows/ci.yml   roda npm test em Pull Requests
-.github/workflows/pages.yml  testa e publica www/ no GitHub Pages a cada push na main
+.github/workflows/pages.yml  testa e publica www/ no GitHub Pages somente na main e com política de distribuição V4 aprovada
 .github/workflows/ios.yml  build do IPA sem assinatura (manual)
 capacitor.config.json
 ROADMAP.md           fases de publicação (GitHub Pages), atualização e proteção de dados

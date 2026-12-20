@@ -3,10 +3,10 @@
 import {ACTIVE_SCHEMA,V5_ACTIVATION_ENABLED,readSchema,inventory,auditFinancialSnapshot,validatePersistedLegacy,canonical} from './schema-v5.mjs';
 import {PRODUCTION_ENABLED,RELEASE_CANDIDATE,rehearseArchiveRecovery} from './vida-v5-runtime.mjs';
 
-export const READINESS_VERSION='1.9.0-rc.3';
+export const READINESS_VERSION='1.9.0';
 const limit=3*1024*1024; // advisory browser-local measurement; not free-space proof
 const pending=Object.freeze([
-  ['ci-final','CI do commit candidato e proteção da main','distribution'],
+  ['ci-final','CI do commit 1.9.0 preparado e proteção da main','distribution'],
   ['physical-rc1','Verificações físicas RC1 ainda não confirmadas','distribution'],
   ['physical-rc2','RC2 real na Central: interrupção, reabertura e recuperação','distribution'],
   ['physical-pwa','RC3: iPhone/Safari, PWA, atualização, offline, rascunhos e reconexão','distribution'],
@@ -14,7 +14,7 @@ const pending=Object.freeze([
   ['physical-parity','RC3: finanças, cartões/faturas, agenda, tarefas, metas, Assessor, busca e preferências','distribution'],
   ['physical-backup','RC3: exportação, restauração isolada e disponibilidade de espaço','distribution'],
   ['physical-native','Notificações e vibração nativas: validar ou decidir escopo explicitamente','distribution'],
-  ['distribution-authorization','Autorização separada para distribuição V4 e revisão do PR','distribution'],
+  ['distribution-authorization','Autorização separada para distribuição V4, revisão do PR e política de release','distribution'],
   ['device-inventory','Inventário privado de todos os dispositivos e versões atualizadas','activation'],
   ['writer-fence','Congelamento comprovado de todos os escritores V4, inclusive offline','activation'],
   ['reconciliation','Conciliação privada da V4 real, histórico/centavos/tombstones e Drive','activation'],
@@ -86,6 +86,6 @@ export async function inspectReleaseReadiness({runtime,journal,environment={},cr
     for(const r of rows)if(['schema','finance','quarantine','archive','storage','rollback','recovery'].includes(r.id)&&r.status==='pass'){r.status='pending';r.evidence='Revisão mudou; execute o diagnóstico novamente';}
     push('revision','Revisão estável durante diagnóstico','fail','A base mudou ou não pôde ser conferida');
   }
-  return {format:'vida-rc3-readiness-1',version:READINESS_VERSION,at:now(),revision,fictional:true,activationEnabled:false,decision:'NO-GO',distributionAllowed:false,activationAllowed:false,
+  return {format:'vida-rc3-readiness-1',version:READINESS_VERSION,releaseStatus:'prepared',at:now(),revision,fictional:true,activationEnabled:false,decision:'NO-GO',distributionAllowed:false,activationAllowed:false,
     gates:[...rows,...pending.map(r=>({...r}))]};
 }
