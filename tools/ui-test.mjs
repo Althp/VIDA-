@@ -624,6 +624,27 @@ await check('Aurora P10.2: viewport de teclado e retorno ao normal sem bloquear 
   assert($$('.mobile-drive-tab').length===1,'atalho duplicado');
   run('closeSheet(true)');
 });
+await check('PWA: distingue ausência de registro, offline, download, espera e erro sem afirmar versão atualizada', async()=>{
+  const nav=window.navigator,raw=run("JSON.stringify(db)");
+  let registration=null,updates=0;
+  const reg={waiting:null,installing:null,update:async()=>{updates++;}};
+  Object.defineProperty(nav,'serviceWorker',{configurable:true,value:{getRegistration:async()=>registration}});
+  Object.defineProperty(nav,'onLine',{configurable:true,value:true});
+  const verify=async(pattern)=>{await run('checkForUpdates(true)');assert(pattern.test($('#toast-root').textContent),$('#toast-root').textContent);};
+  try{
+    await verify(/ainda não verificável/);
+    registration=reg;
+    Object.defineProperty(nav,'onLine',{configurable:true,value:false});
+    await verify(/Sem conexão/);assert(updates===0,'tentou atualizar offline');
+    reg.waiting={};await verify(/Atualização pronta/);assert(updates===0,'não reconheceu worker em espera');
+    reg.waiting=null;Object.defineProperty(nav,'onLine',{configurable:true,value:true});
+    reg.installing={};await verify(/Baixando atualização/);
+    reg.installing=null;await verify(/Nenhuma atualização disponível no servidor/);
+    reg.update=async()=>{throw Error('rede indisponível')};
+    await verify(/Não foi possível verificar/);
+    assert(run("JSON.stringify(db)")===raw,'alterou dados ao verificar');
+  }finally{delete nav.serviceWorker;delete nav.onLine;run('swReg=null');}
+});
 let fail = 0;
 for (const r of results) {
   if (!r.ok) fail++;
