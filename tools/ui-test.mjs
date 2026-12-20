@@ -677,6 +677,29 @@ await check('Aurora P10.4: desktop shortcuts reuse dialogs, protect drafts and r
   finally{if(old===null)run('localStorage.removeItem(DRIVE_LAST_SYNC_KEY)');else run('localStorage.setItem(DRIVE_LAST_SYNC_KEY,'+JSON.stringify(old)+')');}
   assert(run('JSON.stringify(db)')===before && doc.body.dataset.tab==='tasks','dados ou tela alterados');
 });
+await check('Aurora: diálogo nomeado, foco contido e restaurado sem alterar dados', async () => {
+  run('closeSheet(true)');
+  const before=run('JSON.stringify(db)'), trigger=$('#fab');
+  trigger.focus();
+  run(`openSheet(sheetHead('Teste acessível')+'<input hidden><button disabled>Ignorar</button><input id="draft-focus"><button id="last-focus">Último</button>')`);
+  const sheet=$('.sheet'), first=$('[data-close]',sheet), last=$('#last-focus');
+  assert($('#app').hasAttribute('inert'),'fundo não isolado');
+  assert(doc.activeElement===sheet && sheet.getAttribute('aria-labelledby')===$('h2',sheet).id,'nome/foco inicial');
+  const tab=(shiftKey=false)=>doc.activeElement.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Tab',shiftKey,bubbles:true,cancelable:true}));
+  tab();assert(doc.activeElement===first,'primeiro controle');
+  tab(true);assert(doc.activeElement===last,'ciclo reverso');
+  tab();assert(doc.activeElement===first,'ciclo direto');
+  $('#draft-focus').value='rascunho';$('#draft-focus').focus();
+  assert($('#draft-focus').value==='rascunho' && run('JSON.stringify(db)')===before,'rascunho/dados');
+  run('closeSheet(true)');assert(!$('#app').hasAttribute('inert') && doc.activeElement===trigger,'restauração do foco');
+});
+await check('Aurora: fechar e reabrir rapidamente não remove o novo modal', async () => {
+  run(`openSheet(sheetHead('Anterior'));closeSheet();openSheet(sheetHead('Novo')+'<input id="new-draft">')`);
+  $('#new-draft').value='preservado';
+  await new Promise(r=>setTimeout(r,360));
+  assert($('#new-draft')?.value==='preservado' && $('#sheet-root').classList.contains('open'),'novo modal removido');
+  run('closeSheet(true)');
+});
 let fail = 0;
 for (const r of results) {
   if (!r.ok) fail++;
