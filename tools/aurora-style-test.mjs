@@ -32,3 +32,14 @@ test('foundation does not activate V5 or authorize distribution',()=>{
   assert.match(html,/href="styles.css"/);
   assert.doesNotMatch(css,/@import\s+url\s*\(/i);
 });
+
+test('Aurora tablet uses adaptive rail and two columns without reordering or hiding safety controls',()=>{
+  const tablet=css.split('/* VIDA+ Glass Aurora — P10.3:')[1];
+  assert.match(tablet,/@media \(min-width: 768px\)/);
+  assert.match(tablet,/\.tabbar\s*\{[^}]*flex-direction: column/);
+  assert.match(tablet,/\.mobile-drive-tab \{ display: flex/);
+  assert.match(tablet,/#view-assistant\.active \{ left: var\(--aurora-rail-offset\)/);
+  assert.match(tablet,/@media \(min-width: 1024px\)/);
+  assert.match(tablet,/#view-home\.active, #view-agenda\.active \{[^}]*repeat\(2, minmax\(0, 1fr\)\)/);
+  assert.doesNotMatch(tablet,/grid-auto-flow:\s*dense|\border:\s*[-\d]/);
+});
