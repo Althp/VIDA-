@@ -630,7 +630,14 @@ await check('Aurora P10.2: viewport de teclado e retorno ao normal sem bloquear 
 });
 await check('PWA: distingue ausência de registro, offline, download, espera e erro sem afirmar versão atualizada', async()=>{
   const nav=window.navigator,raw=run("JSON.stringify(db)");
-  let registration=null,updates=0;
+  let registration=null,updates=0,serverVersion=run('APP_VERSION'),fetches=0,invalidResponse=false;
+  const oldFetch=window.fetch;
+  window.fetch=async(url,opts)=>{
+    fetches++;
+    assert(new URL(url).origin==='http://localhost'&&new URL(url).pathname==='/sw.js'&&new URL(url).searchParams.has('version-check'),'consulta não é do servidor atual');
+    assert(opts.cache==='no-store'&&opts.redirect==='error','consulta cacheada ou redirecionada');
+    return {ok:true,text:async()=>invalidResponse?'<!doctype html>':"const CACHE = 'vidaplus-"+serverVersion+"';"};
+  };
   const reg={waiting:null,installing:null,update:async()=>{updates++;}};
   Object.defineProperty(nav,'serviceWorker',{configurable:true,value:{getRegistration:async()=>registration}});
   Object.defineProperty(nav,'onLine',{configurable:true,value:true});
@@ -643,11 +650,15 @@ await check('PWA: distingue ausência de registro, offline, download, espera e e
     reg.waiting={};await verify(/Atualização pronta/);assert(updates===0,'não reconheceu worker em espera');
     reg.waiting=null;Object.defineProperty(nav,'onLine',{configurable:true,value:true});
     reg.installing={};await verify(/Baixando atualização/);
-    reg.installing=null;await verify(/Nenhuma atualização disponível no servidor/);
+    reg.installing=null;await verify(/Em uso: .*Publicada: .*Nenhuma atualização disponível/);
+    serverVersion='99.0.0';await verify(/Nova versão encontrada, mas ainda não está pronta/);
+    serverVersion='1.8.5';await verify(/servidor está em versão anterior/);
+    invalidResponse=true;await verify(/Não foi possível verificar a versão publicada/);
+    assert(fetches===4,'consulta omitida ou repetida');
     reg.update=async()=>{throw Error('rede indisponível')};
     await verify(/Não foi possível verificar/);
     assert(run("JSON.stringify(db)")===raw,'alterou dados ao verificar');
-  }finally{delete nav.serviceWorker;delete nav.onLine;run('swReg=null');}
+  }finally{delete nav.serviceWorker;delete nav.onLine;if(oldFetch)window.fetch=oldFetch;else delete window.fetch;run('swReg=null');}
 });
 await check('Aurora P10.4: desktop shortcuts reuse dialogs, protect drafts and refresh sync timestamp',async()=>{
   run('closeSheet(true);switchTab("tasks");initAuroraDesktop();initAuroraDesktop()');
