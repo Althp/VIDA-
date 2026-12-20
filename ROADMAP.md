@@ -276,6 +276,8 @@ Estado: **Aurora escolhida pelo proprietário em 20/12/2026; fundação P10.1 in
 - [ ] Barra inferior de navegação, ações rápidas alcançáveis pelo polegar, cartões em coluna, formulários e modais ajustados à tela e áreas seguras do iPhone/PWA, calendário legível e sincronização sempre acessível.
 - [ ] Garantir leitura e ações sem rolagem horizontal involuntária, com alvos de toque adequados; teclado virtual e orientação retrato/paisagem testados.
 
+**Ajuste PWA pré-publicação:** verificação de atualização informa separadamente offline, ausência de registro, download, espera, erro e ausência de atualização disponível no servidor. Mantém atualização não forçada, versão candidata 1.9.1 e gate de distribuição intactos.
+
 #### P10.3 — Layout tablet
 - [ ] Navegação lateral compacta ou adaptativa conforme largura e orientação; grades de dois painéis quando houver espaço, podendo exibir resumo + agenda ou lista + detalhe, sem sacrificar a ergonomia por toque.
 - [ ] Validar retrato e paisagem, inclusive iPad em janela dividida; manter teclado, toque e acessibilidade.

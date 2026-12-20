@@ -129,7 +129,7 @@ function registerServiceWorker() {
     if (hadController) promptNewVersion(false);
   });
   const start = () => {
-    navigator.serviceWorker.register('sw.js').then((reg) => {
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
       swReg = reg;
       if (reg.waiting) promptNewVersion(false);
       reg.addEventListener('updatefound', () => {
@@ -155,18 +155,28 @@ function checkForUpdates(manual) {
     if (manual) toast('Atualização automática disponível somente no navegador/PWA');
     return;
   }
-  navigator.serviceWorker.getRegistration().then((reg) => {
+  return navigator.serviceWorker.getRegistration().then((reg) => {
     if (!reg) {
-      if (manual) toast('Você está na versão mais recente');
+      if (manual) toast('Atualização ainda não verificável. Aguarde a instalação do PWA e tente novamente.');
       return;
     }
     swReg = reg;
+    if (reg.waiting) {
+      promptNewVersion(manual);
+      return;
+    }
+    if (navigator.onLine === false) {
+      if (manual) toast('Sem conexão. Não foi possível verificar novas versões.');
+      return;
+    }
     return reg.update().then(() => {
-      if (reg.waiting || reg.installing) promptNewVersion(true);
-      else if (manual) toast('Você está na versão mais recente');
+      if (reg.waiting) promptNewVersion(manual);
+      else if (reg.installing) {
+        if (manual) toast('Baixando atualização. Continue usando o app; aguarde o aviso de conclusão.');
+      } else if (manual) toast('Nenhuma atualização disponível no servidor. Versão em uso: ' + APP_VERSION);
     });
   }).catch(() => {
-    if (manual) toast('Não foi possível verificar atualizações');
+    if (manual) toast('Não foi possível verificar atualizações. Tente novamente quando estiver conectado.');
   });
 }
 
