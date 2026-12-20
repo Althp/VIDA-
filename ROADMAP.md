@@ -284,7 +284,7 @@ Estado: **Aurora escolhida pelo proprietário em 20/12/2026; fundação P10.1 in
 - [ ] Validar retrato e paisagem, inclusive iPad em janela dividida; manter teclado, toque e acessibilidade.
 
 #### P10.4 — Layout PC
-**1.9.3 — implementação:** cabeçalho desktop com busca global, sincronização e horário local, novo registro, navegação persistente e painéis financeiros adaptados. Sem alteração de lógica ou dados; validação geométrica real em navegador continua pendente.
+**1.9.3 — implementação:** comparação explícita da versão local com o worker publicado, sem confundir candidato no GitHub com produção; cabeçalho desktop com busca global, sincronização e horário local, novo registro, navegação persistente e painéis financeiros adaptados. Sem alteração de lógica ou dados; validação geométrica real em navegador continua pendente.
 - [x] Navegação lateral persistente quando houver espaço, cabeçalho com busca e sincronização, painéis de múltiplas colunas, tabelas e gráficos aproveitando a largura, listas e detalhes lado a lado onde fizer sentido.
 - [ ] Suporte a mouse, teclado, redimensionamento da janela, foco e zoom; não ampliar artificialmente o layout de celular.
 
