@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.17 — Candidato 7D (PWA e offline isolados)
+
+- PWA HTTPS com manifest próprio e cache de recursos estáticos verificado por SHA-256, sem tokens ou dados e sem atualização forçada durante uso.
+- Abertura explícita da base V5 já verificada no aparelho sem OAuth ativo; reconexão somente à mesma pasta e identidade.
+- Cópias locais de campos de rascunhos com revisão e recuperação manual; sem execução de comandos, sem exclusão automática.
+- Retomada do ciclo de sincronização após reconexão quando opt-in, autorização e guardas permitem.
+- 258 testes locais aprovados. Instalação e funcionamento físico em iPhone/Android/desktop, notificações nativas e vibração ainda não comprovados. Migração e merge desativados.
+
 ## 1.8.16 — Candidato 7D (paridade funcional)
 
 - Restaura Início personalizável, busca global, atalhos e FAB completo no shell V5 isolado; layout local por aparelho/pasta, sem chaves V4.

@@ -1,3 +1,4 @@
+import {createDraftJournal,mountDraftJournal,mountPWA} from './vida-v5-offline.mjs';
 import {mountActualSync,prepareActualOAuth} from './vida-v5-actual-sync.mjs';
 import {mountSecurityPanel} from './vida-v5-security.mjs';
 import {V5_SNAPSHOT_LIMIT,V5_SNAPSHOT_WARNING} from '../www/js/drive-v5.mjs';
@@ -81,7 +82,7 @@ async function boot(){
   const status=document.getElementById('actual-ui-status');
   const dialog=document.getElementById('actual-ui-review');
   const oauth=document.body.dataset.actualOauth==='true';
-  const connection=oauth?await prepareActualOAuth(document,localStorage):null;
+  let connection=oauth?await prepareActualOAuth(document,localStorage):null;
   const storage=connection?.storage||isolatedStorage(localStorage),device=connection?.device||'actual-ui';
   const runtime=createV5LabRuntime({storage,device,exclusive:webLockProvider(navigator.locks)});
   const layoutKey=LAB_PREFIX+device+'.home-layout';
@@ -92,8 +93,10 @@ async function boot(){
   seed.meta.sync={device:'actual-ui',clock:0,tombstones:Object.fromEntries(LEGACY_COLLECTIONS.map(k=>[k,{}]))};
   // Fictitious bank account; additional non-credit accounts use the reviewed real form.
   seed.accounts=[{id:'demo-bank',name:'Banco fictício',type:'checking',initial:0,color:'#007aff'}];
-  let initial=await runtime.initialize(JSON.stringify(seed));
+  let initial=connection&&!connection.transport?runtime.get():await runtime.initialize(JSON.stringify(seed));
+  if(connection&&!connection.transport&&(initial.db.version!==5||initial.db.meta.sync.device!==device))throw Error("Base offline não corresponde ao aparelho verificado");
   if(initial.db.version===4)initial=await runtime.migrate(initial.revision,true);
+  const journal=createDraftJournal(storage,LAB_PREFIX+device+'.drafts-v1');
   const update=s=>{db=s.db;applyTheme();status.textContent='V5 fictício · revisão '+s.revision+' · '+s.backupCount+' backup(s)'};
   const review=(proposal,commands)=>new Promise(resolve=>{
     const list=dialog.querySelector('ul');
@@ -141,7 +144,7 @@ async function boot(){
     readLayout:()=>storage.getItem(layoutKey),
     writeLayout:raw=>{storage.setItem(layoutKey,raw);if(storage.getItem(layoutKey)!==raw)throw Error('Preferências não persistidas');},
     syncLabel:()=>{const last=runtime.get().lastSync;return last?'Último envio confirmado: '+new Date(last).toLocaleString('pt-BR'):'Nenhum envio confirmado neste aparelho';},
-    sync:()=>{if(connection)document.getElementById('actual-sync-now').click();else toast('Conecte o Drive no ambiente HTTPS de homologação');},
+    sync:()=>{if(connection?.transport)document.getElementById('actual-sync-now').click();else toast('Conecte o Drive no ambiente HTTPS de homologação');},
     security:()=>openSecurity(),
     mount(body,tab){
     const cards=tab==='cartoes',key=cards?'cards':'invoices',kind=cards?'card':'invoice';
@@ -217,7 +220,7 @@ async function boot(){
         <button class="btn ghost block" id="sec-archive" type="button">Exportar snapshots referenciados verificados</button>
         <button class="btn ghost block" id="sec-rollback" type="button">Exportar V4 original (sem downgrade)</button>
         <details><summary>Integridade dos snapshots</summary><ul id="sec-snapshots"></ul></details>
-        <button class="btn ghost block" id="sec-drive-retention" type="button" ${connection?'':'disabled'}>Consultar retenção do Drive</button><p id="sec-drive-result" role="status"></p><button class="btn ghost block" id="sec-drive-checkpoint" type="button" ${connection?'':'disabled'}>Exportar checkpoint verificado do Drive</button><p class="hint">Política remota: alerta em ${V5_SNAPSHOT_WARNING} snapshots, novos envios bloqueados em ${V5_SNAPSHOT_LIMIT}; histórico preservado integralmente; checkpoint não autoriza exclusões.</p>
+        <button class="btn ghost block" id="sec-drive-retention" type="button" ${connection?.transport?'':'disabled'}>Consultar retenção do Drive</button><p id="sec-drive-result" role="status"></p><button class="btn ghost block" id="sec-drive-checkpoint" type="button" ${connection?.transport?'':'disabled'}>Exportar checkpoint verificado do Drive</button><p class="hint">Política remota: alerta em ${V5_SNAPSHOT_WARNING} snapshots, novos envios bloqueados em ${V5_SNAPSHOT_LIMIT}; histórico preservado integralmente; checkpoint não autoriza exclusões.</p>
       </section>
       <section class="card"><h3>Ensaio de migração e recuperação</h3>
         <p class="hint">Verificação offline, sem substituir a base. Use somente dados fictícios.</p>
@@ -245,7 +248,7 @@ async function boot(){
     </div>`,{onMount(sh){
       const retention=sh.querySelector('#sec-drive-retention');
       retention.onclick=async()=>{
-        if(!connection||retention.disabled)return;
+        if(!connection?.transport||retention.disabled)return;
         retention.disabled=true;
         const result=sh.querySelector('#sec-drive-result');
         try{const r=await connection.transport.retention();result.textContent=r.count+' / '+r.limit+' snapshots · '+(r.blocked?'Envios bloqueados':r.warning?'Atenção ao limite':'Retenção integral')+' · nenhuma exclusão';}
@@ -257,7 +260,7 @@ async function boot(){
       };
       const checkpoint=sh.querySelector('#sec-drive-checkpoint');
       checkpoint.onclick=async()=>{
-        if(!connection||checkpoint.disabled||retention.disabled)return;
+        if(!connection?.transport||checkpoint.disabled||retention.disabled)return;
         checkpoint.disabled=true;retention.disabled=true;const result=sh.querySelector('#sec-drive-result');
         try{result.textContent='Verificando histórico em duas leituras…';const raw=await connection.transport.exportCheckpoint();if(sh.isConnected){download('vida-ficticio-drive-checkpoint.json',raw);result.textContent='Checkpoint verificado. Guarde a cópia e valide-a pela Central. Nenhum arquivo removido.';}}
         catch(e){result.textContent=e.message}finally{checkpoint.disabled=false;retention.disabled=false}
@@ -285,7 +288,38 @@ async function boot(){
   remind();const reminderTimer=setInterval(remind,30000);
   document.addEventListener('visibilitychange',remind);
   window.addEventListener('pagehide',()=>{clearInterval(reminderTimer);document.removeEventListener('visibilitychange',remind)},{once:true});
-  if(connection)mountActualSync(document,{runtime,adapter,connection,canRefresh:options=>canRefreshActualUI(document,state.tab,options),refresh});
+  const attach=live=>{
+    connection=live;
+    mountActualSync(document,{runtime,adapter,connection,canRefresh:options=>canRefreshActualUI(document,state.tab,options),refresh});
+    document.getElementById('actual-oauth-disconnect').onclick=()=>{
+      if(!globalThis.VidaV5Panels.canNavigate()){toast('Salve ou descarte os rascunhos primeiro');return;}
+      location.reload();
+    };
+  };
+  if(connection?.transport)attach(connection);
+  else if(connection?.whenConnected)connection.whenConnected.then(attach).catch(e=>toast(e.message));
+  const draftStatus=document.createElement('p');draftStatus.setAttribute('role','status');draftStatus.className='hint';status.insertAdjacentElement('afterend',draftStatus);
+  const draftsButton=document.createElement('button');draftsButton.type='button';draftsButton.className='btn small ghost';draftsButton.textContent='Rascunhos salvos';draftStatus.insertAdjacentElement('afterend',draftsButton);
+  draftsButton.onclick=()=>{
+    try{
+      const rows=journal.list();
+      openSheet(`${sheetHead('Rascunhos locais')}<p class="hint">Cópias de campos para recuperação manual. Nenhuma alteração será aplicada à base. Descarte os que já foram concluídos.</p><div id="saved-drafts"></div>`,{onMount(sh){
+        const root=sh.querySelector('#saved-drafts');
+        if(!rows.length)root.textContent='Nenhum rascunho local.';
+        for(const row of rows.slice().reverse()){
+          const section=document.createElement('section'),title=document.createElement('h3'),pre=document.createElement('pre'),remove=document.createElement('button');
+          title.textContent=row.context+' · revisão '+row.revision+' · '+new Date(row.at).toLocaleString('pt-BR');
+          pre.textContent=row.fields.map(f=>f.field+': '+String(f.value)).join('\n');pre.style.whiteSpace='pre-wrap';pre.style.overflowWrap='anywhere';
+          remove.type='button';remove.className='btn ghost';remove.textContent='Descartar cópia';remove.onclick=()=>{try{journal.discard(row.id);section.remove()}catch(e){toast(e.message)}};
+          section.append(title,pre,remove);root.append(section);
+        }
+      }});
+    }catch(e){toast(e.message)}
+  };
+  mountDraftJournal(document,{journal,revision:adapter.revision,tab:()=>state.tab,report:message=>{draftStatus.textContent=message}});
+  const pwaStatus=document.getElementById('actual-pwa-status');
+  if(pwaStatus)mountPWA(document,{canUpdate:()=>globalThis.VidaV5Panels.canNavigate(),report:message=>{pwaStatus.textContent=message}});
+
 }
 if(typeof document!=='undefined')boot().catch(e=>{
   document.getElementById('actual-ui-status').textContent='Bloqueado: '+e.message;

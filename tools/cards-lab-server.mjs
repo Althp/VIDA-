@@ -2,6 +2,7 @@
 import http from 'node:http';
 import {readFile} from 'node:fs/promises';
 const files=new Map([
+  ['/tools/vida-v5-offline.mjs',['./vida-v5-offline.mjs','text/javascript; charset=utf-8']],
   ['/tools/vida-v5-actual-sync.mjs',['./vida-v5-actual-sync.mjs','text/javascript; charset=utf-8']],
   ['/tools/vida-v5-app-oauth.html',['../www/index.html','text/html; charset=utf-8']],
   ['/tools/vida-v5-app.html',['../www/index.html','text/html; charset=utf-8']],

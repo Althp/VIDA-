@@ -107,3 +107,58 @@ test('review dialog requires a deliberate choice and sends exact revision and di
  assert.deepEqual(options,{retryCausal:true,choices:{['peer:'+path]:'remote'},reviewDigests:{peer:'test-hash'},reviewRevision:7});
  assert.equal(review.hidden,true);dom.window.close();
 });
+
+import {rememberVerifiedFolder,readVerifiedFolder,createDraftJournal,captureDraft,mountDraftJournal} from './vida-v5-offline.mjs';
+test('offline identity only opens previously verified folder with existing V5 state; never creates new identity',()=>{
+  const storage=memory(),a=actualOAuthStorage(storage,'folder-a',webcrypto),b=actualOAuthStorage(storage,'folder-b',webcrypto);
+  assert.equal(readVerifiedFolder(storage),null);
+  rememberVerifiedFolder(storage,'folder-a',a.device);assert.equal(readVerifiedFolder(storage),null);
+  a.storage.setItem(LAB_PREFIX+a.device+'.state',JSON.stringify({revision:2,raw:JSON.stringify({version:5})}));
+  assert.deepEqual(readVerifiedFolder(storage),{folder:'folder-a',device:a.device});
+  rememberVerifiedFolder(storage,'folder-a',b.device);assert.equal(readVerifiedFolder(storage),null);
+  assert.equal(storage.getItem('vidaplus.v2'),'original');
+});
+test('offline selection requires explicit click, remains tied to original folder without OAuth token',async()=>{
+  const {prepareActualOAuth}=await import('./vida-v5-actual-sync.mjs');
+  const storage=memory(),a=actualOAuthStorage(storage,'folder-a',webcrypto);
+  a.storage.setItem(LAB_PREFIX+a.device+'.state',JSON.stringify({revision:1,raw:'{"version":5}'}));
+  rememberVerifiedFolder(storage,'folder-a',a.device);
+  const dom=new JSDOM('<section id="actual-oauth-setup"><input id="actual-oauth-client"><input id="actual-oauth-folder"><button id="actual-oauth-connect"></button><button id="actual-oauth-disconnect"></button><p id="actual-oauth-message"></p></section>');
+  const doc=dom.window.document,p=prepareActualOAuth(doc,storage);
+  doc.querySelector('#actual-oauth-setup button:last-child').click();
+  const connection=await p;assert.equal(connection.device,a.device);assert.equal(connection.transport,null);assert.equal(connection.valid(),false);assert.equal(doc.getElementById('actual-oauth-folder').readOnly,true);
+  assert.equal(storage.getItem('vidaplus.v2'),'original');dom.window.close();
+});
+test('draft journal isolates fields, keeps revisions and recovers after reload without modifying records',()=>{
+  const storage=memory(),journal=createDraftJournal(storage,'drafts'),dom=new JSDOM('<div id="view-finance"><input id="amount" value="12,30"><input id="secret" type="password" value="never"><input type="file" id="file"><input type="search" id="search"><input data-close-account="bank" value="20"></div>');
+  const doc=dom.window.document,root=doc.querySelector('#view-finance');
+  assert.deepEqual(captureDraft(root).map(x=>x.field),['amount','saldo:bank']);
+  let revision=1,counter=0;const stop=mountDraftJournal(doc,{journal,revision:()=>revision,tab:()=> 'finance',report:()=>{},uid:()=>String(++counter)});
+  doc.querySelector('#amount').dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+  revision++;doc.querySelector('#amount').value='33';doc.querySelector('#amount').dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+  const reopened=createDraftJournal(storage,'drafts');assert.equal(reopened.list().length,2);assert.equal(reopened.list()[0].fields[0].value,'12,30');assert.equal(reopened.list()[1].fields[0].value,'33');
+  reopened.discard('1');assert.equal(reopened.list().length,1);assert.equal(storage.getItem('vidaplus.v2'),'original');stop();dom.window.close();
+});
+test('draft limit and quota fail closed without deleting previous copies',()=>{
+  const storage=memory(),journal=createDraftJournal(storage,'drafts',{max:1});
+  const row={id:'one',revision:1,context:'task',fields:[{field:'title',value:'abc'}]};journal.save(row);
+  assert.throws(()=>journal.save({...row,id:'two'}),/Limite/);assert.equal(journal.list()[0].id,'one');
+  storage.setItem=()=>{throw Error('quota')};assert.throws(()=>journal.save({...row,context:'changed'}),/quota/);assert.equal(journal.list()[0].context,'task');
+});
+test('PWA only installs complete integrity-checked shell, serves exact static files, and retains foreign cache',async()=>{
+  const {readFileSync}=await import('node:fs'),vm=await import('node:vm'),{createHash}=await import('node:crypto');
+  const source=readFileSync(new URL('./vida-v5-sw.js',import.meta.url),'utf8'),events={},origin='https://example.test';
+  const assets=vm.runInNewContext(source+'\nASSETS',{self:{addEventListener(){}}});
+  const content=p=>p==='/'?'<html>Homologação HTTPS 1.8.17</html>':'test '+p;
+  const integrity=Object.fromEntries(assets.map(p=>[p,createHash('sha256').update(content(p)).digest('hex')]));
+  const stores=new Map([['foreign-cache',new Map()],['vida-v5-homologacao-shell-1.8.16',new Map()]]);let fail=true;
+  const caches={open:async k=>{if(!stores.has(k))stores.set(k,new Map());const m=stores.get(k);return {put:async(p,r)=>m.set(p,r),match:async p=>m.get(p)}},keys:async()=>[...stores.keys()],delete:async k=>stores.delete(k)};
+  vm.runInNewContext(source.replace('const INTEGRITY=null;','const INTEGRITY='+JSON.stringify(integrity)+';'),{self:{location:{origin},addEventListener:(k,fn)=>events[k]=fn},caches,URL,Request,Response,Uint8Array,crypto:webcrypto,fetch:async req=>{const p=new URL(req.url).pathname;return new Response(fail&&p.endsWith('core.js')?'tampered':content(p),{headers:{'content-type':p==='/'?'text/html':p.endsWith('.js')||p.endsWith('.mjs')?'text/javascript':'text/plain'}})}});
+  const run=k=>new Promise((resolve,reject)=>events[k]({waitUntil:p=>p.then(resolve,reject)}));
+  await assert.rejects(run('install'),/Integridade/);assert.equal(stores.get('vida-v5-homologacao-shell-1.8.17').size,0);
+  fail=false;await run('install');assert.equal(stores.get('vida-v5-homologacao-shell-1.8.17').size,assets.length);assert.equal(stores.has('vida-v5-homologacao-shell-1.8.16'),true);
+  await run('activate');assert.equal(stores.has('foreign-cache'),true);assert.equal(stores.has('vida-v5-homologacao-shell-1.8.16'),false);
+  let hit;events.fetch({request:new Request(origin+'/www/js/core.js'),respondWith:p=>hit=p});assert.equal(await(await hit).text(),content('/www/js/core.js'));
+  hit=null;events.fetch({request:new Request('https://www.googleapis.com/drive/v3/files'),respondWith:p=>hit=p});assert.equal(hit,null);
+  hit=null;events.fetch({request:new Request(origin+'/www/js/core.js?token=x'),respondWith:p=>hit=p});assert.equal(hit,null);
+});

@@ -2,6 +2,7 @@
 import {createHomologationDrive,requestLabToken} from './vida-v5-oauth.mjs';
 import {createV5OperationalRoutes} from '../www/js/vida-v5-operations.mjs';
 import {createV5AutoSync} from '../www/js/vida-v5-auto.mjs';
+import {rememberVerifiedFolder,readVerifiedFolder} from './vida-v5-offline.mjs';
 import {LAB_PREFIX} from '../www/js/vida-v5-runtime.mjs';
 const need=(ok,msg)=>{if(!ok)throw Error(msg)};
 const folderPattern=/^[A-Za-z0-9_-]{1,80}$/;
@@ -15,24 +16,44 @@ export function actualOAuthStorage(storage,folder,cryptoProvider=globalThis.cryp
   return {device,storage:{getItem:k=>storage.getItem(key(k)),setItem:(k,v)=>storage.setItem(key(k),v),removeItem:k=>storage.removeItem(key(k))}};
 }
 export function prepareActualOAuth(doc,storage){
-  const $=id=>doc.getElementById(id);
+  const $=id=>doc.getElementById(id),setup=$('actual-oauth-setup');
+  const remembered=readVerifiedFolder(storage);
+  let selected=null,resolveConnected;
+  const whenConnected=new Promise(resolve=>{resolveConnected=resolve});
   return new Promise(resolve=>{
+    if(remembered){
+      const offline=doc.createElement('button');offline.type='button';offline.className='btn ghost block';offline.textContent='Abrir base local verificada (sem Drive)';
+      setup.append(offline);
+      offline.onclick=()=>{
+        if(selected||$('actual-oauth-connect').disabled)return;
+        const info=readVerifiedFolder(storage);if(!info||info.folder!==remembered.folder||info.device!==remembered.device){$('actual-oauth-message').textContent='Base local não verificada';return;}
+        const identity=actualOAuthStorage(storage,info.folder);
+        if(identity.device!==info.device){$('actual-oauth-message').textContent='Identidade alterada; reconecte online';return;}
+        selected=info;offline.disabled=true;$('actual-oauth-folder').value=info.folder;$('actual-oauth-folder').readOnly=true;
+        $('actual-oauth-message').textContent='Modo local: nenhuma autorização Drive ativa. Reconecte a mesma pasta quando houver rede.';
+        resolve({...identity,folder:info.folder,transport:null,valid:()=>false,whenConnected});
+      };
+    }
     $('actual-oauth-connect').onclick=async()=>{
       const button=$('actual-oauth-connect'),message=$('actual-oauth-message');
       if(button.disabled)return;
       button.disabled=true;
       try{
         const client=$('actual-oauth-client').value.trim(),requested=$('actual-oauth-folder').value.trim();
+        need(!selected||requested===selected.folder,'Reconecte somente a pasta local selecionada');
         need(!requested||folderPattern.test(requested),'ID da pasta inválido');
         const auth=await requestLabToken(client);
         const session=createHomologationDrive(auth);
         const folder=requested?await session.verify(requested):await session.createFolder();
         const identity=actualOAuthStorage(storage,folder);
+        need(!selected||identity.device===selected.device,'Identidade local alterada');
+        rememberVerifiedFolder(storage,folder,identity.device);
         $('actual-oauth-folder').value=folder;
         $('actual-oauth-folder').readOnly=true;$('actual-oauth-client').readOnly=true;
         $('actual-oauth-disconnect').hidden=false;$('actual-oauth-disconnect').onclick=()=>doc.defaultView.location.reload();
         message.textContent='Pasta de homologação verificada. Guarde o ID para reconectar. Cada navegador recebe identidade própria.';
-        resolve({...identity,folder,transport:session.transport(folder,identity.device),valid:session.valid});
+        const connection={...identity,folder,transport:session.transport(folder,identity.device),valid:session.valid};
+        if(selected)resolveConnected(connection);else resolve(connection);
       }catch(e){message.textContent=e.message;button.disabled=false}
     };
   });
@@ -132,7 +153,7 @@ export function mountActualSync(doc,{runtime,adapter,connection,canRefresh,refre
     }else{controller.auto.stop();status.textContent='Automática desativada.'}
   };
   doc.defaultView.addEventListener('offline',()=>{status.textContent='Sem rede; sincronização aguardando conexão.'});
-  doc.defaultView.addEventListener('online',()=>{status.textContent='Rede disponível; sincronize manualmente ou aguarde o próximo ciclo.'});
+  doc.defaultView.addEventListener('online',()=>{status.textContent='Rede disponível; sincronize manualmente ou aguarde o próximo ciclo.';if(toggle.checked&&connection.valid())void controller.auto.tick()});
   doc.defaultView.addEventListener('pagehide',()=>{controller.auto.stop();toggle.checked=false});
   return controller;
 }

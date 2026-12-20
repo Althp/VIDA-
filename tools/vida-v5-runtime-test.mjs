@@ -697,3 +697,17 @@ test('V5 navigation cannot discard a protected inline draft',async()=>{
     f.w.VidaV5Panels.canNavigate=()=>true;f.run('switchTab("home")');assert.equal(f.doc.body.dataset.tab,'home');
   }finally{f.close()}
 });
+test('offline verified device reopens real persisted V5 and commits reviewed task before reconnecting',async()=>{
+  const {actualOAuthStorage}=await import('./vida-v5-actual-sync.mjs'),{rememberVerifiedFolder,readVerifiedFolder}=await import('./vida-v5-offline.mjs');
+  const storage=memory(),identity=actualOAuthStorage(storage,'offline-test',webcrypto);
+  const a=make(identity.storage,identity.device,exclusive());await a.initialize(raw());await a.migrate(0,true);
+  rememberVerifiedFolder(storage,'offline-test',identity.device);
+  const saved=readVerifiedFolder(storage);assert.equal(saved.device,identity.device);
+  const reopened=make(actualOAuthStorage(storage,saved.folder,webcrypto).storage,saved.device,exclusive());
+  const f=createV5FormController(reopened),before=reopened.get(),plan=globalThis.VidaOperationalPlan;
+  const proposal=f.preview(before.revision,plan.upsert(before.db,'tasks','offline-task',{title:'Tarefa offline'}));
+  const result=await f.confirm(proposal,true);
+  assert.equal(result.state.db.tasks.find(r=>r.id==='offline-task').title,'Tarefa offline');
+  assert.equal(result.state.revision,before.revision+1);assert.equal(result.state.backupCount,before.backupCount+1);
+  assert.equal(storage.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED');
+});
