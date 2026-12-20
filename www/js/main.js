@@ -115,10 +115,37 @@ function bindImportFile() {
 let swReg = null;
 let updateNotified = false;
 
+function reportUpdate(message, opts) {
+  const status = document.getElementById('set-update-status');
+  if (status) status.textContent = message;
+  toast(message, opts);
+}
+
+// Consult the worker actually served by this app's origin. Unlike the GitHub
+// branch, this is the published shell. Never use a cached or offline response.
+async function readPublishedVersion() {
+  const url = new URL('sw.js', location.href);
+  url.searchParams.set('version-check', Date.now().toString());
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(url.href, {
+      cache: 'no-store', credentials: 'same-origin', redirect: 'error', signal: controller.signal
+    });
+    if (!response.ok) throw Error('Versão publicada indisponível');
+    const source = await response.text();
+    const version = source.match(/^const CACHE = 'vidaplus-(\d+\.\d+\.\d+(?:-rc\.\d+)?)';$/m)?.[1];
+    if (!version) throw Error('Identificador de versão não reconhecido');
+    return version;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function promptNewVersion(force) {
   if (updateNotified && !force) return;
   updateNotified = true;
-  toast('Atualização pronta. Salve os rascunhos, conclua a sincronização e feche todas as janelas do app antes de reabrir.', {duration:12000});
+  reportUpdate('Atualização pronta. Salve os rascunhos, conclua a sincronização e feche todas as janelas do app antes de reabrir.', {duration:12000});
 }
 
 function registerServiceWorker() {
@@ -152,12 +179,12 @@ function registerServiceWorker() {
 function checkForUpdates(manual) {
   const hasSW = typeof navigator !== 'undefined' && 'serviceWorker' in navigator && (location.protocol === 'http:' || location.protocol === 'https:');
   if (!hasSW) {
-    if (manual) toast('Atualização automática disponível somente no navegador/PWA');
+    if (manual) reportUpdate('Atualização automática disponível somente no navegador/PWA');
     return;
   }
-  return navigator.serviceWorker.getRegistration().then((reg) => {
+  return navigator.serviceWorker.getRegistration().then(async (reg) => {
     if (!reg) {
-      if (manual) toast('Atualização ainda não verificável. Aguarde a instalação do PWA e tente novamente.');
+      if (manual) reportUpdate('Atualização ainda não verificável. Aguarde a instalação do PWA e tente novamente.');
       return;
     }
     swReg = reg;
@@ -166,17 +193,27 @@ function checkForUpdates(manual) {
       return;
     }
     if (navigator.onLine === false) {
-      if (manual) toast('Sem conexão. Não foi possível verificar novas versões.');
+      if (manual) reportUpdate('Sem conexão. Não foi possível verificar novas versões.');
       return;
     }
-    return reg.update().then(() => {
-      if (reg.waiting) promptNewVersion(manual);
-      else if (reg.installing) {
-        if (manual) toast('Baixando atualização. Continue usando o app; aguarde o aviso de conclusão.');
-      } else if (manual) toast('Nenhuma atualização disponível no servidor. Versão em uso: ' + APP_VERSION);
-    });
+    await reg.update();
+    if (reg.waiting) promptNewVersion(manual);
+    else if (reg.installing) {
+      if (manual) reportUpdate('Baixando atualização. Continue usando o app; aguarde o aviso de conclusão.');
+    } else if (manual) {
+      const published = await readPublishedVersion();
+      // The worker may finish while the explicit network request runs.
+      if (reg.waiting) { promptNewVersion(true); return; }
+      if (reg.installing) { reportUpdate('Baixando atualização. Continue usando o app; aguarde o aviso de conclusão.'); return; }
+      const cmp = driveCompareVersions(published, APP_VERSION);
+      const versions = 'Em uso: ' + APP_VERSION + ' · Publicada: ' + published + '.';
+      if (cmp === 0) reportUpdate(versions + ' Nenhuma atualização disponível.');
+      else if (cmp > 0) reportUpdate(versions + ' Nova versão encontrada, mas ainda não está pronta. Preserve os dados e tente novamente.');
+      else if (cmp < 0) reportUpdate(versions + ' O servidor está em versão anterior. Nenhuma reversão será iniciada.');
+      else throw Error('Comparação de versão indisponível');
+    }
   }).catch(() => {
-    if (manual) toast('Não foi possível verificar atualizações. Tente novamente quando estiver conectado.');
+    if (manual) reportUpdate('Não foi possível verificar a versão publicada. Versão em uso: ' + APP_VERSION + '. Tente novamente quando estiver conectado.');
   });
 }
 
