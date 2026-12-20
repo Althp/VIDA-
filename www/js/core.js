@@ -1434,7 +1434,8 @@ function openSettingsSheet() {
       ${getRawAutoBackup() ? `<button class="btn ghost small block" type="button" id="set-auto-restore" style="margin-top:8px">${icon('undo')}Restaurar backup automático</button>` : ''}
       <p class="hint" id="set-backup-hint">Os dados ficam neste aparelho e podem ser sincronizados manualmente com sua pasta privada Vida+ no Google Drive.${db.meta.lastBackupAt ? ` Último backup exportado: ${esc(humanDate(db.meta.lastBackupAt))}.` : ''}</p>
     </div>
-    <p class="hint" style="text-align:center">Vida+ · versão ${esc(APP_VERSION)} · <button class="link-btn" type="button" id="set-update">Procurar atualização</button></p>`, {
+    <p class="hint" style="text-align:center">Vida+ · versão ${esc(APP_VERSION)} · <button class="link-btn" type="button" id="set-update">Procurar atualização</button></p>
+    <p id="set-update-status" class="hint" style="text-align:center" role="status" aria-live="polite"></p>`, {
     onMount(sheet) {
       const nameInput = sheet.querySelector('#set-name');
       nameInput.addEventListener('change', () => {
