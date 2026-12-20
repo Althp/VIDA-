@@ -31,7 +31,7 @@ function refresh() {
 }
 
 function switchTab(tab) {
-  if (ISOLATED_V5_APP && !['tasks','agenda','finance','assistant'].includes(tab)) { toast('Módulo ainda não integrado'); return; }
+  if (ISOLATED_V5_APP && tab!==state.tab && globalThis.VidaV5Panels?.canNavigate?.()===false) { toast('Salve ou descarte o rascunho antes de mudar de área'); return; }
   if (!['home', 'finance', 'agenda', 'tasks', 'assistant'].includes(tab)) tab = 'home';
   state.tab = tab;
   haptic('light');

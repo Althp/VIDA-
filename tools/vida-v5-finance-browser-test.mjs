@@ -14,7 +14,7 @@ for(const [width,height] of [[390,844],[768,1024],[1440,900]]){
  const db=()=>page.evaluate(()=>JSON.parse(JSON.parse(localStorage.getItem('vidaplus.homologacao.v5.actual-ui.state')).raw));
  const approve=async()=>{const old=await status();await page.click('[data-lab-approve]');await page.waitForFunction(s=>document.querySelector('#actual-ui-status').textContent!==s,old);await page.waitForFunction(()=>!document.querySelector('#actual-ui-review').open)};
  const click=async sel=>page.locator(sel).first().click();
- const tx=async(type,amount,note)=>{await click('#fab');await click('#tx-type [data-type='+type+']');await page.fill('#tx-amount',amount);await page.fill('#tx-note',note);};
+ const tx=async(type,amount,note)=>{await click('#fab');await click('[data-add='+type+']');await click('#tx-type [data-type='+type+']');await page.fill('#tx-amount',amount);await page.fill('#tx-note',note);};
  await click('[data-tab=finance]');
  await click('[data-fin-act=add-account]');await page.fill('#acc-name','Carteira fictícia');await page.selectOption('#acc-type','cash');await page.fill('#acc-initial','10,00');await click('#acc-save');await approve();
  let ledger=await db();const wallet=ledger.accounts.find(a=>a.name==='Carteira fictícia');assert.equal(wallet.initial,1000);
@@ -29,7 +29,7 @@ for(const [width,height] of [[390,844],[768,1024],[1440,900]]){
  await tx('transfer','50,00','Transferência fictícia');await page.selectOption('#tx-toacc',wallet.id);await click('#tx-save');await approve();
  ledger=await db();assert.equal(ledger.transactions.find(t=>t.note==='Transferência fictícia').toAccountId,wallet.id);assert.equal(ledger.transactions.length,5);
  const net=ledger.accounts.reduce((sum,a)=>sum+(a.initial||0),0)+ledger.transactions.reduce((sum,t)=>sum+(t.type==='income'?t.amount:t.type==='expense'?-t.amount:0),0);assert.equal(net,16000);
- await click('[data-fin-act=categories]');await click('#set-add-cat');await page.fill('#cat-name','Categoria fictícia');await click('#cat-save');await approve();assert.ok((await db()).categories.some(c=>c.name==='Categoria fictícia'));await click('#sheet-root [data-close]');
+ await click('[data-fin-act=settings]');await click('#set-add-cat');await page.fill('#cat-name','Categoria fictícia');await click('#cat-save');await approve();assert.ok((await db()).categories.some(c=>c.name==='Categoria fictícia'));await click('#sheet-root [data-close]');
  await click('[data-fintab=orcamentos]');await click('[data-budget-cat="cat-food"]');await page.fill('#bd-amount','300,00');await click('#bd-save');await approve();assert.equal((await db()).categories.find(c=>c.id==='cat-food').budget,30000);
  await click('[data-fintab=metas]');await click('[data-fin-act=new-goal]');await page.fill('#goal-name','Reserva fictícia');await page.fill('#goal-target','500,00');await click('#goal-save');await approve();await click('[data-goal-deposit]');await page.fill('#dep-amount','25,00');await click('#dep-add');await approve();assert.equal((await db()).goals[0].saved,2500);
  await click('[data-fintab=transacoes]');await click('[data-fin-act=templates]');await click('#template-new');await page.fill('#template-description','Modelo fictício');await page.fill('#template-amount','9,90');await click('#template-save');await approve();assert.equal((await db()).transactionTemplates.length,1);await click('[data-template-use]');await click('#tx-save');await approve();assert.equal((await db()).transactions.length,6);

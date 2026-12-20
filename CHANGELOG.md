@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.16 — Candidato 7D (paridade funcional)
+
+- Restaura Início personalizável, busca global, atalhos e FAB completo no shell V5 isolado; layout local por aparelho/pasta, sem chaves V4.
+- Ajustes com nome, tema e preferências, revisão/backup antes de gravar; integração com Central de segurança e sincronização.
+- Recorrências de novo mês revisáveis e determinísticas; lembretes em primeiro plano opt-in, sem alterações automáticas de histórico. Navegação bloqueada quando há rascunho protegido.
+- 252 testes locais aprovados; paridade física, notificações nativas, PWA offline e fluxos destrutivos ainda não habilitados na homologação. Sem merge ou ativação da migração.
+
 ## 1.8.15 — Candidato 7D (migração e recuperação segura)
 
 - Auditoria V4/V5 sem ativação, verificação de inventário e recusa de réplicas divergentes marcadas como conciliadas.

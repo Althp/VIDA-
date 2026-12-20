@@ -15,6 +15,19 @@ function performRuleAndOccurrences(id,fields,edit,success) {
   catch(e) { toast(e.message); }
 }
 
+function pendingRecurringHTML() {
+  try { const n=VidaOperationalPlan.recurring(db,todayISO(),{deterministic:true}).length;
+    return n ? `<button class="btn ghost block" type="button" data-review-recurring>Revisar ${n} lançamento(s) recorrente(s) pendente(s)</button>` : '';
+  } catch(e) { return '<p class="hint">Não foi possível verificar as recorrências.</p>'; }
+}
+function reviewPendingRecurring() {
+  if (ISOLATED_V5_APP && globalThis.VidaV5Panels?.canNavigate?.()===false) { toast('Salve ou descarte o rascunho antes de revisar recorrências'); return; }
+  try { const commands=VidaOperationalPlan.recurring(db,todayISO(),{deterministic:true});
+    if(!commands.length){toast('Nenhuma recorrência pendente');return;}
+    return performOperationalPlan(commands,()=>{refresh();toast('Recorrências registradas');});
+  } catch(e) { toast(e.message); }
+}
+
 function materializeRules() {
   try {
     const commands=VidaOperationalPlan.recurring(db,todayISO(),{uid});
@@ -54,10 +67,11 @@ function renderFinance() {
         <p class="eyebrow">${icon('wallet')} Finanças</p>
         <h1>Seu dinheiro</h1>
       </div>
-      ${ISOLATED_V5_APP ? `<button class="link-btn" type="button" data-fin-act="categories">Categorias</button>` : `<button class="icon-btn" type="button" data-fin-act="settings" aria-label="Ajustes">${icon('settings')}</button>`}
+      <button class="icon-btn" type="button" data-fin-act="settings" aria-label="Ajustes">${icon('settings')}</button>
     </div>
     ${warning}
     ${legacyWarning}
+    ${ISOLATED_V5_APP && !['cartoes','faturas'].includes(state.finTab) ? pendingRecurringHTML() : ''}
     <div class="seg" id="fin-seg" role="tablist" aria-label="Seções financeiras">
       ${tabs.map(([k, l]) => `<button class="seg-btn ${state.finTab === k ? 'active' : ''}" id="fin-tab-${k}" role="tab" aria-selected="${state.finTab === k}" aria-controls="fin-body" tabindex="${state.finTab === k ? '0' : '-1'}" type="button" data-fintab="${k}">${l}</button>`).join('')}
     </div>
@@ -84,6 +98,7 @@ function onFinanceKeydown(e) {
   const next = e.key === 'Home' ? tabs[0] : e.key === 'End' ? tabs[tabs.length - 1]
     : tabs[(index + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
   e.preventDefault();
+  if (ISOLATED_V5_APP && globalThis.VidaV5Panels?.canNavigate?.()===false) { toast('Salve ou descarte o rascunho primeiro'); return; }
   state.finTab = next.dataset.fintab;
   renderFinance();
   $(`#fin-tab-${state.finTab}`)?.focus();
@@ -102,9 +117,10 @@ function renderFinBody() {
 }
 
 function onFinanceClick(e) {
+  if (ISOLATED_V5_APP && e.target.closest('[data-review-recurring]')) { reviewPendingRecurring(); return; }
   if (ISOLATED_V5_APP && e.target.closest('#cards-lab,#invoices-lab')) return;
   const tabBtn = e.target.closest('[data-fintab]');
-  if (tabBtn) { state.finTab = tabBtn.dataset.fintab; renderFinance(); return; }
+  if (tabBtn) { if (ISOLATED_V5_APP && globalThis.VidaV5Panels?.canNavigate?.()===false) { toast('Salve ou descarte o rascunho primeiro'); return; } state.finTab = tabBtn.dataset.fintab; renderFinance(); return; }
   const closeSave = e.target.closest('[data-close-save]');
   if (closeSave) { saveDailyClosing(); return; }
 
@@ -154,7 +170,7 @@ function onFinanceClick(e) {
   const actBtn = e.target.closest('[data-fin-act]');
   if (!actBtn) return;
   const act = actBtn.dataset.finAct;
-  if (act === 'settings') { if (!ISOLATED_V5_APP) openSettingsSheet(); }
+  if (act === 'settings') { if (ISOLATED_V5_APP && globalThis.VidaV5Panels?.canNavigate?.()===false) { toast('Salve ou descarte o rascunho primeiro'); return; } openSettingsSheet(); }
   else if (act === 'categories' && ISOLATED_V5_APP) openSettingsSheet();
   else if (act === 'month-prev') { state.finMonth = monthAdd(state.finMonth, -1); renderFinance(); }
   else if (act === 'month-next') { state.finMonth = monthAdd(state.finMonth, 1); renderFinance(); }

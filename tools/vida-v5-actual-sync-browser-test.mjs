@@ -42,7 +42,7 @@ try{
   const db=async()=>JSON.parse((await state()).raw);
   const quick=async title=>{await page.fill('#quick-task-input',title);await page.press('#quick-task-input','Enter');await page.click('[data-lab-approve]');await page.waitForFunction(()=>!document.querySelector('#actual-ui-review').open)};
   const sync=async(expect='confirmado')=>{await page.click('#actual-sync-now');await page.waitForFunction(s=>document.querySelector('#actual-sync-status').textContent.includes(s),expect);};
-  await quick('Tarefa dispositivo '+width);console.log('Tarefa criada');
+  await page.click('[data-tab=tasks]');await quick('Tarefa dispositivo '+width);console.log('Tarefa criada');
   await sync();console.log('Primeiro envio');
   assert.equal((await state()).lastSync!==null,true);
   assert.ok((await db()).tasks.some(t=>t.title==='Tarefa dispositivo 390'));
@@ -63,7 +63,7 @@ try{
     await quick('Offline preservada');deny=true;await sync('HTTP 401');deny=false;
     assert.ok((await db()).tasks.some(t=>t.title==='Offline preservada'));await sync();
     // Saved financial transactions upload directly from Finance.
-    await page.click('[data-tab=finance]');await page.click('#fab');
+    await page.click('[data-tab=finance]');await page.click('#fab');await page.click('[data-add=expense]');
     await page.fill('#tx-amount','20,00');await page.fill('#tx-note','Despesa sync fictícia');await page.click('#tx-save');
     await page.click('[data-lab-approve]');await page.waitForFunction(()=>!document.querySelector('#sheet-root').firstChild);
     await sync();assert.ok(JSON.parse(JSON.parse([...files.values()].at(-1).raw).raw).transactions.some(t=>t.note==='Despesa sync fictícia'));

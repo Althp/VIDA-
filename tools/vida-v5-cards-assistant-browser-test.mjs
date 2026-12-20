@@ -20,7 +20,7 @@ for(const [width,height] of [[390,844],[768,1024],[1440,900]]){
  await page.locator('#preview').waitFor({state:'visible'});await confirm('#cards-lab #confirm');
  let d=await db(),card=d.cardProfiles[0];assert.equal(d.cardTerms[0].creditLimit,100000);
  assert.equal(d.accounts.find(a=>a.id===card.accountId).type,'credit');
- await click('[data-fintab=transacoes]');await click('#fab');await page.selectOption('#tx-acc',card.accountId);await page.fill('#tx-amount','100,00');await page.fill('#tx-note','Compra fictícia');await click('#tx-save');await confirm();
+ await click('[data-fintab=transacoes]');await click('#fab');await click('[data-add=expense]');await page.selectOption('#tx-acc',card.accountId);await page.fill('#tx-amount','100,00');await page.fill('#tx-note','Compra fictícia');await click('#tx-save');await confirm();
  const purchase=(await db()).transactions[0];
  await click('[data-fintab=faturas]');await page.selectOption('#operation','generate');await click('#invoice-form button[type=submit]');await confirm('#invoices-lab #confirm');
  await page.selectOption('#operation','link-item');await page.selectOption('#transaction',purchase.id);await click('#invoice-form button[type=submit]');await confirm('#invoices-lab #confirm');

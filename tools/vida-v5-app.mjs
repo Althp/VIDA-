@@ -82,7 +82,9 @@ async function boot(){
   const dialog=document.getElementById('actual-ui-review');
   const oauth=document.body.dataset.actualOauth==='true';
   const connection=oauth?await prepareActualOAuth(document,localStorage):null;
-  const runtime=createV5LabRuntime({storage:connection?.storage||isolatedStorage(localStorage),device:connection?.device||'actual-ui',exclusive:webLockProvider(navigator.locks)});
+  const storage=connection?.storage||isolatedStorage(localStorage),device=connection?.device||'actual-ui';
+  const runtime=createV5LabRuntime({storage,device,exclusive:webLockProvider(navigator.locks)});
+  const layoutKey=LAB_PREFIX+device+'.home-layout';
   const seed=defaultDB('Homologação');
   if(oauth)seed.meta.createdAt=0; // identical V4 ancestry across all new test devices
   seed.settings.onboarded=true;
@@ -92,7 +94,7 @@ async function boot(){
   seed.accounts=[{id:'demo-bank',name:'Banco fictício',type:'checking',initial:0,color:'#007aff'}];
   let initial=await runtime.initialize(JSON.stringify(seed));
   if(initial.db.version===4)initial=await runtime.migrate(initial.revision,true);
-  const update=s=>{db=s.db;status.textContent='V5 fictício · revisão '+s.revision+' · '+s.backupCount+' backup(s)'};
+  const update=s=>{db=s.db;applyTheme();status.textContent='V5 fictício · revisão '+s.revision+' · '+s.backupCount+' backup(s)'};
   const review=(proposal,commands)=>new Promise(resolve=>{
     const list=dialog.querySelector('ul');
     list.replaceChildren();
@@ -100,7 +102,7 @@ async function boot(){
     const labels={tasks:'tarefa',events:'evento',transactions:'lançamento',accounts:'conta',categories:'categoria/orçamento',goals:'meta',rules:'recorrência',transactionTemplates:'modelo',accountClosings:'fechamento',settings:'configuração',chat:'mensagem'};
     const amountFields=new Set(['amount','initial','budget','target','saved','balance']);
     const typeLabels={expense:'Despesa',income:'Receita',transfer:'Transferência',checking:'Conta corrente',savings:'Poupança',cash:'Dinheiro',invest:'Investimentos'};
-    const fieldLabels={text:'Mensagem',role:'Autor',title:'Título',name:'Nome',note:'Descrição',description:'Descrição',type:'Tipo',date:'Data',due:'Prazo',time:'Hora',start:'Início',end:'Fim',location:'Local',notes:'Notas',priority:'Prioridade',done:'Concluída',active:'Ativa',accountId:'Conta',toAccountId:'Destino',categoryId:'Categoria',amount:'Valor',initial:'Saldo inicial',budget:'Limite',target:'Objetivo',saved:'Guardado',balance:'Saldo informado',deadline:'Prazo',day:'Dia',installment:'Parcela',color:'Cor',icon:'Ícone',reminder:'Lembrete',ruleId:'Recorrência vinculada'};
+    const fieldLabels={text:'Mensagem',role:'Autor',title:'Título',name:'Nome',note:'Descrição',description:'Descrição',type:'Tipo',date:'Data',due:'Prazo',time:'Hora',start:'Início',end:'Fim',location:'Local',notes:'Notas',priority:'Prioridade',done:'Concluída',active:'Ativa',accountId:'Conta',toAccountId:'Destino',categoryId:'Categoria',amount:'Valor',initial:'Saldo inicial',budget:'Limite',target:'Objetivo',saved:'Guardado',balance:'Saldo informado',deadline:'Prazo',day:'Dia',installment:'Parcela',color:'Cor',icon:'Ícone',reminder:'Lembrete',ruleId:'Recorrência vinculada',theme:'Tema',notifications:'Lembretes',haptics:'Vibração'};
     const display=(key,value)=>{
       if(value==null||value==='')return '—';
       if(amountFields.has(key))return fmtMoney(value);
@@ -134,7 +136,14 @@ async function boot(){
   });
   const adapter=createUIAdapter(createV5FormController(runtime),initial,review,update,()=>{if(dialog.open)dialog.close()},(p,approved)=>runtime.confirm(p,approved),revision=>runtime.backup(revision));
   bindOperationalLab(adapter,initial);
-  globalThis.VidaV5Panels={mount(body,tab){
+  globalThis.VidaV5Panels={
+    canNavigate:()=>!adapter.busy()&&canRefreshActualUI(document,state.tab,{manual:true}),
+    readLayout:()=>storage.getItem(layoutKey),
+    writeLayout:raw=>{storage.setItem(layoutKey,raw);if(storage.getItem(layoutKey)!==raw)throw Error('Preferências não persistidas');},
+    syncLabel:()=>{const last=runtime.get().lastSync;return last?'Último envio confirmado: '+new Date(last).toLocaleString('pt-BR'):'Nenhum envio confirmado neste aparelho';},
+    sync:()=>{if(connection)document.getElementById('actual-sync-now').click();else toast('Conecte o Drive no ambiente HTTPS de homologação');},
+    security:()=>openSecurity(),
+    mount(body,tab){
     const cards=tab==='cartoes',key=cards?'cards':'invoices',kind=cards?'card':'invoice';
     body.replaceChildren(document.getElementById('tpl-'+key).content.cloneNode(true));
     const root=body.querySelector('#'+key+'-lab');
@@ -255,17 +264,27 @@ async function boot(){
       };
       mountSecurityPanel(sh.querySelector('#actual-security'),{runtime,adapter,onCommitted:refresh,download});
     }});
-  document.getElementById('actual-ui-security').addEventListener('click',openSecurity);
+  document.getElementById('actual-ui-security').addEventListener('click',()=>{if(globalThis.VidaV5Panels.canNavigate())openSecurity();else toast('Salve ou descarte o rascunho primeiro');});
   update(initial);
   applyTheme();
   document.getElementById('tabbar').addEventListener('click',e=>{
     const button=e.target.closest('[data-tab]');if(button)switchTab(button.dataset.tab);
   });
-  document.getElementById('fab').addEventListener('click',()=>{
-    if(state.tab==='agenda')openEventSheet({date:state.agDay});else if(state.tab==='finance')openTransactionSheet({type:'expense',date:state.finMonth===currentMonth()?todayISO():state.finMonth+'-01'});else openTaskSheet();
-  });
+  document.getElementById('fab').addEventListener('click',()=>{if(globalThis.VidaV5Panels.canNavigate())openAddSheet();else toast('Salve ou descarte o rascunho primeiro');});
   document.getElementById('app').inert=false;
-  switchTab('tasks');
+  switchTab('home');
+  const shown=new Set();
+  const remind=()=>{
+    if(document.visibilityState!=='visible'||adapter.busy()||!db.settings.notifications)return;
+    for(const ev of db.events){
+      const at=eventReminderDate(ev),start=eventStartDate(ev),key=JSON.stringify([ev.id,ev.date,ev.start,ev.reminder]);
+      if(ev.notified||!at||!start||!Number.isFinite(at.getTime())||!Number.isFinite(start.getTime())||at.getTime()>Date.now()||start.getTime()+3600000<=Date.now()||shown.has(key))continue;
+      shown.add(key);toast('Lembrete: '+ev.title+(ev.start?' às '+ev.start:''),{duration:6000});
+    }
+  };
+  remind();const reminderTimer=setInterval(remind,30000);
+  document.addEventListener('visibilitychange',remind);
+  window.addEventListener('pagehide',()=>{clearInterval(reminderTimer);document.removeEventListener('visibilitychange',remind)},{once:true});
   if(connection)mountActualSync(document,{runtime,adapter,connection,canRefresh:options=>canRefreshActualUI(document,state.tab,options),refresh});
 }
 if(typeof document!=='undefined')boot().catch(e=>{

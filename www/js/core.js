@@ -4,7 +4,7 @@
    Vida+ — núcleo: utilitários, armazenamento, cálculos, UI base
    ============================================================ */
 
-const APP_VERSION = '1.8.15';
+const APP_VERSION = '1.8.16';
 const STORAGE_KEY = 'vidaplus.v2';
 const DB_VERSION = 4;
 const AUTOBACKUP_KEY = 'vidaplus.autobackup';
@@ -1302,11 +1302,35 @@ function openSettingsSheet() {
     </div>`).join('');
 
   if (ISOLATED_V5_APP) {
-    openSheet(`${sheetHead('Categorias')}<div class="list-card">${catRows}</div>
-      <button class="btn ghost small block" type="button" id="set-add-cat">${icon('plus')}Nova categoria</button>`, {
+    openSheet(`${sheetHead('Ajustes')}
+      <div class="settings-group"><p class="settings-title">Perfil e aparência</p>
+        <label class="field-label" for="set-name">Nome</label><input class="input" id="set-name" maxlength="40" value="${esc(s.name)}">
+        <label class="field-label" for="set-theme">Tema</label><select class="input" id="set-theme">${[['auto','Automático'],['light','Claro'],['dark','Escuro']].map(([k,l])=>`<option value="${k}" ${s.theme===k?'selected':''}>${l}</option>`).join('')}</select>
+        <label><input type="checkbox" id="set-notif" ${s.notifications?'checked':''}> Lembretes com aplicativo aberto</label>
+        <label><input type="checkbox" id="set-haptics" ${s.haptics?'checked':''}> Preferência de vibração</label>
+        <p class="hint">Notificações nativas e vibração física não são ativadas na homologação.</p>
+        <button class="btn primary block" type="button" id="set-save">Revisar e salvar preferências</button>
+      </div>
+      <div class="settings-group"><p class="settings-title">Categorias</p><div class="list-card">${catRows}</div>
+        <button class="btn ghost small block" type="button" id="set-add-cat">${icon('plus')}Nova categoria</button></div>
+      <div class="settings-group"><p class="settings-title">Dados</p>
+        <button class="btn ghost block" type="button" id="set-security">Central de segurança — exportar, importar e recuperar</button>
+        <button class="btn ghost block" type="button" id="set-sync">Sincronizar Drive de teste</button>
+        <p class="hint">Substituição integral, dados de exemplo e exclusão total não são permitidos neste ambiente.</p></div>
+      <p class="hint">Vida+ · versão ${esc(APP_VERSION)}</p>`, {
       onMount(sheet) {
-        sheet.querySelector('#set-add-cat').addEventListener('click',openCategorySheet);
-        sheet.addEventListener('click',e=>{const b=e.target.closest('[data-del-cat]');if(b)deleteCategory(b.dataset.delCat);});
+        const read=()=>({name:sheet.querySelector('#set-name').value.trim(),theme:sheet.querySelector('#set-theme').value,notifications:sheet.querySelector('#set-notif').checked,haptics:sheet.querySelector('#set-haptics').checked});
+        const dirty=()=>Object.entries(read()).some(([k,v])=>v!==db.settings[k]);
+        const leave=fn=>{if(dirty()){toast('Salve ou feche os ajustes para descartar as alterações');return;}fn();};
+        sheet.querySelector('#set-save').onclick=()=>{
+          if(!dirty()){toast('Nenhuma alteração');return;}
+          try { performOperationalPlan(VidaOperationalPlan.settings(db,read()),()=>{closeSheet(true);applyTheme();refresh();toast('Preferências salvas');}); }
+          catch(e){toast(e.message);}
+        };
+        sheet.querySelector('#set-add-cat').onclick=()=>leave(openCategorySheet);
+        sheet.querySelector('#set-security').onclick=()=>leave(()=>globalThis.VidaV5Panels.security());
+        sheet.querySelector('#set-sync').onclick=()=>leave(()=>{closeSheet(true);globalThis.VidaV5Panels.sync();});
+        sheet.addEventListener('click',e=>{const b=e.target.closest('[data-del-cat]');if(b)leave(()=>deleteCategory(b.dataset.delCat));});
       },
     });
     return;

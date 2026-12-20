@@ -21,7 +21,7 @@ for(const [width,height] of [[390,844],[768,1024],[1440,900]]){
  const open=async()=>{await click('#actual-ui-security');await ready()};
  const close=async()=>{await click('#sheet-root [data-close]');await page.locator('#actual-security').waitFor({state:'detached'})};
  const quick=async text=>{await page.fill('#quick-task-input',text);await page.press('#quick-task-input','Enter');await approve()};
- await quick('Tarefa original');
+ await page.click('[data-tab=tasks]');await quick('Tarefa original');
  await quick('Tarefa a preservar');
  const original=(await db()).tasks.find(t=>t.title==='Tarefa original');
  await open();await click('#sec-backup');await ready();

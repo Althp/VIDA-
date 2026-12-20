@@ -629,3 +629,71 @@ test('legacy V4 divergence remains quarantined until each exact difference is re
  assert.ok((await a.retention()).snapshots.some(s=>s.digest===q.digest&&s.kinds.includes('reviewed-legacy')));
  assert.equal(storage.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED');
 });
+
+// V4/V5 parity: actual classic scripts, real V5 runtime/adapter, synthetic storage.
+async function parityFixture(){
+  const {JSDOM}=await import('jsdom'),{readFileSync}=await import('node:fs');
+  const dom=new JSDOM(readFileSync(new URL('../www/index.html',import.meta.url),'utf8'),{url:'http://127.0.0.1/tools/vida-v5-app.html',runScripts:'dangerously',pretendToBeVisual:true});
+  const w=dom.window,doc=w.document,storage=memory();w.VIDA_REAL_UI_LAB=true;w.scrollTo=()=>{};w.localStorage.setItem('vidaplus.home.layout.v1','PRODUCTION LAYOUT');w.localStorage.setItem('vidaplus.v2','PRODUCTION DATA');
+  for(const f of ['core','operational-form-plan','transaction-form-plan','finance','agenda','tasks','search','home','assistant','main']){
+    const script=doc.createElement('script');script.textContent=readFileSync(new URL('../www/js/'+f+'.js',import.meta.url),'utf8');doc.body.append(script);
+  }
+  const a=make(storage,'actual-ui',exclusive());const seed=JSON.parse(w.eval('JSON.stringify(defaultDB("Teste"))'));seed.meta.sync={device:"actual-ui",clock:0,tombstones:Object.fromEntries(LEGACY_COLLECTIONS.map(k=>[k,{}]))};await a.initialize(JSON.stringify(seed));await a.migrate(0,true);
+  let approved=true,reviewed=null;
+  const initial=a.get(),adapter=createUIAdapter(createV5FormController(a),initial,async p=>{reviewed=p;return approved;});
+  w.testAdapter=adapter;w.testInitial=initial;w.eval('bindOperationalLab(testAdapter,testInitial)');
+  let layout=null,sync=0,security=0;
+  w.VidaV5Panels={readLayout:()=>layout,writeLayout:v=>{layout=v},syncLabel:()=> 'Teste Drive',sync:()=>sync++,security:()=>security++};
+  const wait=async()=>{for(let i=0;i<100&&adapter.busy();i++)await new Promise(r=>setTimeout(r,2));assert.equal(adapter.busy(),false)};
+  return {w,doc,a,adapter,run:code=>w.eval(code),click:sel=>{const el=doc.querySelector(sel);assert.ok(el,sel);el.click()},wait,approve:v=>{approved=v},review:()=>reviewed,layout:()=>layout,counts:()=>[sync,security],close:()=>w.close()};
+}
+test('V5 home personalizes isolated layout, shows sync and backup actions without V4 access',async()=>{
+  const f=await parityFixture();try{
+    f.run('switchTab("home")');assert.equal(f.doc.body.dataset.tab,'home');
+    f.click('[data-home-customize]');const check=f.doc.querySelector('[data-home-visible="balance"]');check.checked=false;check.dispatchEvent(new f.w.Event('change',{bubbles:true}));f.click('#home-layout-save');
+    assert.equal(JSON.parse(f.layout()).find(r=>r.id==='balance').visible,false);
+    assert.equal(f.doc.querySelector('[data-home-card=balance]'),null);
+    f.click('[data-home-sync]');assert.deepEqual(f.counts(),[1,0]);
+    assert.equal(f.w.localStorage.getItem('vidaplus.home.layout.v1'),'PRODUCTION LAYOUT');assert.equal(f.w.localStorage.getItem('vidaplus.v2'),'PRODUCTION DATA');
+  }finally{f.close()}
+});
+test('V5 global search finds real saved task and opens its reviewed editor; full FAB exposes actions',async()=>{
+  const f=await parityFixture();try{
+    const plan=globalThis.VidaOperationalPlan;await f.adapter.commit(plan.upsert(f.a.get().db,'tasks','parity-task',{title:'Órgão de teste',done:false,priority:'med'}));
+    f.w.testState=f.a.get().db;f.run('db=testState;switchTab("home")');
+    f.click('[data-home-search]');const input=f.doc.querySelector('#global-search-input');input.value='orgao';input.dispatchEvent(new f.w.Event('input',{bubbles:true}));f.click('[data-search-id="parity-task"]');assert.equal(f.doc.body.dataset.tab,'tasks');
+    assert.match(f.doc.querySelector('#sheet-root').textContent,/tarefa/i);f.run('closeSheet(true);openAddSheet()');
+    for(const k of ['expense','income','transfer','task','event','goal','rule'])assert.ok(f.doc.querySelector('[data-add="'+k+'"]'),k);
+  }finally{f.close()}
+});
+test('V5 preferences save through revision and backup; cancel and stale drafts do not write',async()=>{
+  const f=await parityFixture();try{
+    f.run('switchTab("finance");openSettingsSheet()');const initial=f.a.get();f.doc.querySelector('#set-name').value='Novo teste';f.doc.querySelector('#set-theme').value='dark';
+    f.approve(false);f.click('#set-save');await f.wait();assert.deepEqual(f.a.get(),initial);
+    assert.equal(f.doc.querySelector('#set-name').value,'Novo teste');
+    f.approve(true);f.click('#set-save');await f.wait();
+    assert.equal(f.a.get().db.settings.name,'Novo teste');assert.equal(f.a.get().db.settings.theme,'dark');
+    assert.equal(f.a.get().revision,initial.revision+1);assert.equal(f.a.get().backupCount,initial.backupCount+1);assert.equal(f.doc.documentElement.dataset.theme,'dark');assert.equal(f.review().changes[0].collection,'settings');
+    assert.equal(f.w.localStorage.getItem('vidaplus.v2'),'PRODUCTION DATA');
+  }finally{f.close()}
+});
+test('V5 pending monthly recurrence uses reviewed deterministic transaction and cannot duplicate',async()=>{
+  const f=await parityFixture();try{
+    const plan=globalThis.VidaOperationalPlan,s=f.a.get(),account=s.db.accounts[0],cat=s.db.categories.find(c=>c.type==='expense');
+    await f.adapter.commit(plan.upsert(s.db,'rules','parity-rule',{description:'Vencimento',type:'expense',amount:1245,day:1,active:true,accountId:account.id,categoryId:cat.id}));
+    f.w.testState=f.a.get().db;f.run('db=testState;switchTab("home")');
+    const before=f.a.get();f.approve(false);f.click('[data-review-recurring]');await f.wait();assert.deepEqual(f.a.get(),before);
+    f.approve(true);f.click('[data-review-recurring]');await f.wait();
+    const after=f.a.get();assert.equal(after.db.transactions.filter(t=>t.ruleId==='parity-rule').length,1);
+    assert.match(after.db.transactions.find(t=>t.ruleId==='parity-rule').id,/^occurrence:/);
+    assert.equal(f.doc.querySelector('[data-review-recurring]'),null);
+  }finally{f.close()}
+});
+test('V5 navigation cannot discard a protected inline draft',async()=>{
+  const f=await parityFixture();try{
+    f.run('switchTab("tasks")');const input=f.doc.querySelector('#quick-task-input');input.value='Rascunho';
+    f.w.VidaV5Panels.canNavigate=()=>false;
+    f.run('switchTab("home")');assert.equal(f.doc.body.dataset.tab,'tasks');assert.equal(input.value,'Rascunho');
+    f.w.VidaV5Panels.canNavigate=()=>true;f.run('switchTab("home")');assert.equal(f.doc.body.dataset.tab,'home');
+  }finally{f.close()}
+});

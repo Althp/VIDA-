@@ -81,7 +81,7 @@ export function buildDriveReview(state){
 
 export function mountActualSync(doc,{runtime,adapter,connection,canRefresh,refresh}){
   const $=id=>doc.getElementById(id),app=$('app'),status=$('actual-sync-status'),toggle=$('actual-sync-auto'),manual=$('actual-sync-now');
-  const stamp=()=>{const last=runtime.get().lastSync;$('actual-sync-last').textContent=last?'Último envio confirmado: '+new Date(last).toLocaleString('pt-BR'):'Nenhum envio confirmado neste aparelho';};
+  const stamp=()=>{const last=runtime.get().lastSync,label=last?'Último envio confirmado: '+new Date(last).toLocaleString('pt-BR'):'Nenhum envio confirmado neste aparelho';$('actual-sync-last').textContent=label;if($('home-sync-last'))$('home-sync-last').textContent=label;};
   const reviewButton=doc.createElement('button'),dialog=doc.createElement('dialog');
   reviewButton.type='button';reviewButton.className='btn ghost';reviewButton.textContent='Revisar conflito de sincronização';reviewButton.hidden=true;
   manual.insertAdjacentElement('afterend',reviewButton);

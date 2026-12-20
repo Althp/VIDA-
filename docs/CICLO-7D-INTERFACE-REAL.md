@@ -19,3 +19,22 @@
 ## Gates pendentes
 
 Formulários reais de Finanças e demais módulos, Assessor integral, importação/recuperação no mesmo shell e sincronização automática no mesmo controlador. OAuth e Drive reais em pasta apartada, testes físicos iPhone/tablet/PC, revisão e aprovação do proprietário continuam bloqueando promoção/migração. O laboratório anterior permanece disponível. Não mesclar nem ativar V5.
+
+## Auditoria de paridade 1.8.16
+Comparação dos caminhos de interface V4 com o shell V5 e os controladores de 7D. A versão V4 continua schema 4; o boot V5 segue restrito à homologação fictícia.
+
+| Área V4 | Candidato V5 / evidência |
+|---|---|
+| Início, atalhos, ordem e visibilidade de cartões | Reativados usando a interface original; preferências locais na chave isolada de aparelho/pasta. Ações de backup/sync redirecionadas à Central/Drive de teste. |
+| Busca global | Reativada usando os registros da base corrente; ordenação por prazo de tarefa e rótulo de prioridade média corrigidos. |
+| FAB | Menu V4 completo, incluindo pagamento quando existe cartão; comandos já protegidos pela fronteira de revisão. |
+| Ajustes | Nome, tema, preferência de lembrete e vibração passam pela revisão/backup; cancelamento não grava. Categorias e Central disponíveis. |
+| Finanças, lançamentos, contas, orçamento, metas, fechamento diário/mensal, projeção, modelos, recorrências e CSV | Reuso da interface existente; recorrências pendentes no mês podem ser revistas em lote com IDs determinísticos e respeito a tombstones. Sem lançamento financeiro automático silencioso. |
+| Cartões, faturas e Assessor | Fluxos específicos V5 preservados e regressão de motor/controlador executada; não há regressão intencional para pagamento genérico. |
+| Agenda e tarefas | Formulários e revisão preservados; lembretes opt-in em primeiro plano, deduplicados por sessão, sem gravar marca de notificação compartilhada. |
+| Drive, backup, restauração | Central e sincronização isoladas; último envio atualizado também na Home. Sem poda ou substituição total de dados. |
+| Navegação | Bloqueio da troca de área/seção quando houver rascunho inline protegido, além do gate de sincronização existente. |
+| Notificações nativas / vibração física / PWA offline | Preferências preservadas, mas execução nativa e service worker não habilitados no candidato HTTPS; falta comprovar comportamento físico. |
+| Redefinir / dados de exemplo / importação integral | Deliberadamente não habilitados; recuperação seletiva e ensaio offline verificado continuam como alternativas. Nenhum dado produtivo lido ou alterado. |
+
+Evidência: 87 smoke + 28 interface V4 + 137 Node (inclui 5 novos cenários DOM V5 com runtime real) = 252. Scripts Playwright adaptados para navegação inicial e FAB; execução física/Chromium não comprovada. Paridade de fluxos críticos não significa equivalência completa das plataformas. Não promover, mesclar ou ativar antes dos gates restantes.

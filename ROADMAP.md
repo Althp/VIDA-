@@ -529,3 +529,5 @@ Execução em branches isoladas e PRs com revisão, sem merge pelo agente. 7A–
 **Correção 7D — proposta 1.8.14:** reconciliação causal comprovada por snapshots, sem desempate por relógio, com revisão explícita de conflitos de registro, reavaliação de falsa quarentena, exclusões e recuperação entre três dispositivos simulados. 238 testes locais; confirmação física desta versão permanece gate. Sem merge/migração.
 
 **Correção 7D — proposta 1.8.15:** auditoria de migração e réplicas V4, ensaio offline de recuperação integral, checkpoint verificável do Drive sem poda e revisão explícita de divergências V4. 247 testes locais; validação física e paridade integral ainda são gates. Sem merge ou ativação.
+
+**Correção 7D — proposta 1.8.16:** restauração de Início, busca, FAB, ajustes revisados, recorrências pendentes e lembretes em primeiro plano; proteção de rascunho entre áreas. 252 testes locais. Gates restantes: ensaio físico Safari/Drive, offline PWA, notificações nativas e decisão explícita sobre fluxos de substituição integral. Sem merge ou ativação.

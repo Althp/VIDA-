@@ -10,7 +10,7 @@ function globalSearchEntries() {
   const entries = [];
   const add = (entry) => {
     entry.searchText = normalizeText(entry.searchParts.filter(Boolean).join(' '));
-    entry.sortKey = `${entry.record.date || '0000-00-00'}T${entry.record.time || ''}`;
+    entry.sortKey = `${entry.record.date || entry.record.due || '0000-00-00'}T${entry.record.time || ''}`;
     entries.push(entry);
   };
 
@@ -55,7 +55,7 @@ function globalSearchEntries() {
     if (!task || !task.id) continue;
     const date = task.due ? humanDate(task.due) : '';
     const status = task.done ? 'Concluída' : 'Em aberto';
-    const priority = ({ low: 'Baixa', medium: 'Média', high: 'Alta' })[task.priority] || '';
+    const priority = ({ low: 'Baixa', med: 'Média', medium: 'Média', high: 'Alta' })[task.priority] || '';
     const subtitle = [task.done ? 'Concluída' : date || 'Sem data', task.time, priority].filter(Boolean).join(' · ');
     const title = String(task.title || '').trim() || 'Tarefa';
     add({

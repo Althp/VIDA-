@@ -51,7 +51,7 @@ function normalizeHomeLayout(value) {
   return result;
 }
 function homeLayout() {
-  try { return normalizeHomeLayout(JSON.parse(localStorage.getItem(HOME_LAYOUT_KEY))); }
+  try { return normalizeHomeLayout(JSON.parse(ISOLATED_V5_APP ? globalThis.VidaV5Panels?.readLayout() : localStorage.getItem(HOME_LAYOUT_KEY))); }
   catch (_) { return normalizeHomeLayout(null); }
 }
 function openHomeLayoutSheet() {
@@ -87,7 +87,7 @@ function openHomeLayoutSheet() {
     });
     sh.querySelector('#home-layout-reset').onclick = () => { draft = normalizeHomeLayout(null); draw(); };
     sh.querySelector('#home-layout-save').onclick = () => {
-      try { localStorage.setItem(HOME_LAYOUT_KEY, JSON.stringify(draft)); }
+      try { if (ISOLATED_V5_APP) globalThis.VidaV5Panels.writeLayout(JSON.stringify(draft)); else localStorage.setItem(HOME_LAYOUT_KEY, JSON.stringify(draft)); }
       catch (_) { toast('Não foi possível salvar as preferências'); return; }
       closeSheet(); renderHome(); toast('Início personalizado');
     };
@@ -195,12 +195,13 @@ function homeHTML() {
 
     <button class="home-sync-card" type="button" data-home-sync aria-label="Abrir sincronização do Google Drive">
       <span class="home-sync-icon">${icon('cloud')}</span>
-      <span class="home-sync-copy"><b>Sincronizar no Google Drive</b><small id="home-sync-last">${typeof driveLastSyncLabel === 'function' ? esc(driveLastSyncLabel()) : 'Sincronize seus dados entre aparelhos'}</small></span>
+      <span class="home-sync-copy"><b>Sincronizar no Google Drive</b><small id="home-sync-last">${ISOLATED_V5_APP ? esc(globalThis.VidaV5Panels.syncLabel()) : typeof driveLastSyncLabel === 'function' ? esc(driveLastSyncLabel()) : 'Sincronize seus dados entre aparelhos'}</small></span>
       <span class="home-sync-cta">Sincronizar</span>
     </button>
 
     ${tipHtml}
     ${backupNudgeHTML()}
+    ${ISOLATED_V5_APP ? pendingRecurringHTML() : ''}
 
     <div class="section" data-home-card="quick">
       <div class="section-head"><h3 class="section-title">${icon('zap')}Ações rápidas</h3></div>
@@ -237,6 +238,7 @@ function homeHTML() {
 }
 
 function onHomeClick(e) {
+  if (e.target.closest('[data-review-recurring]')) { reviewPendingRecurring(); return; }
   if (e.target.closest('[data-home-customize]')) { openHomeLayoutSheet(); return; }
   if (e.target.closest('[data-home-search]')) {
     openGlobalSearch();
@@ -244,7 +246,8 @@ function onHomeClick(e) {
   }
 
   if (e.target.closest('[data-home-sync]')) {
-    if (typeof openDriveSyncSheet === 'function') openDriveSyncSheet();
+    if (ISOLATED_V5_APP) globalThis.VidaV5Panels.sync();
+    else if (typeof openDriveSyncSheet === 'function') openDriveSyncSheet();
     return;
   }
 
@@ -279,7 +282,7 @@ function onHomeClick(e) {
     else if (dest === 'agenda') switchTab('agenda');
     else if (dest === 'assistant') switchTab('assistant');
     else if (dest === 'tasks') { state.taskFilter = 'open'; switchTab('tasks'); }
-    else if (dest === 'backup') openExportSheet();
+    else if (dest === 'backup') { if (ISOLATED_V5_APP) globalThis.VidaV5Panels.security(); else openExportSheet(); }
   }
 }
 
