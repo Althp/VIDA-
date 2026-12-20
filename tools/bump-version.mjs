@@ -6,6 +6,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pkgPath = path.join(root, 'package.json');
 const lockPath = path.join(root, 'package-lock.json');
 const corePath = path.join(root, 'www', 'js', 'core.js');
+const policyPath = path.join(root, 'release-policy.json');
 const swPath = path.join(root, 'www', 'sw.js');
 
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
@@ -73,6 +74,19 @@ const outputs = [
   [corePath, coreText.replace(APP_RE, `const APP_VERSION = '${next}';`)],
   [swPath, swText.replace(CACHE_RE, `const CACHE = 'vidaplus-${next}';`)],
 ];
+
+// A version bump must not inherit a previous release approval.
+if (next !== current) {
+  const policy = JSON.parse(fs.readFileSync(policyPath, 'utf8'));
+  if (policy.version !== current || policy.activeSchema !== 4 || policy.activationEnabled !== false) {
+    throw new Error('Política de publicação incompatível; revisão explícita necessária.');
+  }
+  delete policy.physicalExceptionAccepted;
+  delete policy.physicalExceptionVersion;
+  Object.assign(policy, { version: next, status: 'prepared', distributionAuthorized: false,
+    physicalChecksConfirmed: false, approvalReference: null });
+  outputs.push([policyPath, JSON.stringify(policy, null, 2) + '\n']);
+}
 
 for (const [file, content] of outputs) {
   const label = path.relative(root, file);
