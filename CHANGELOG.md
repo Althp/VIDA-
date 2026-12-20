@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.1 — VIDA+ Glass Aurora (candidata V4, não distribuída)
+
+- Consolida P10.1 e P10.2 (PRs #45 e #46): identidade Aurora, navegação móvel, atalho Drive, teclado e formulários.
+- Versão do app, pacote, lockfile, política preparada e cache PWA sincronizados; mantém instalação atômica e revisão de atualizações.
+- Schema V4, namespace, backups e homologação V5 1.9.0 preservados. Distribuição e ativação V5 bloqueadas; verificações físicas pendentes.
+
 ## 1.9.0 — Versão tecnicamente preparada (NÃO DISTRIBUÍDA)
 
 - Consolidação de RC1 (ponte V4/V5, bloqueio de downgrade, atualização segura), RC2 (ensaio controlado, recuperação e quarentena) e RC3 (diagnóstico de prontidão, validação de Drive/PWA e limites).
