@@ -65,14 +65,36 @@ test('versioned V4 policy permits only authorized main release and never activat
   const p=JSON.parse(readFileSync(new URL('../release-policy.json',import.meta.url),'utf8'));
   assert.equal(p.version,JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version);
   assert.equal(p.activeSchema,4);assert.equal(p.activationEnabled,false);assert.equal(p.physicalChecksConfirmed,false);
-  assert.equal(p.status,'approved-v4-pending-physical');assert.equal(p.distributionAuthorized,true);
-  assert.equal(p.physicalExceptionAccepted,true);assert.equal(p.physicalExceptionVersion,'1.9.3');
-  assert.equal(readReleaseGate(root,'refs/heads/main').allowed,true);
+  assert.equal(p.status,'prepared');assert.equal(p.distributionAuthorized,false);
+  assert.equal(p.physicalExceptionAccepted,undefined);assert.equal(p.physicalExceptionVersion,undefined);assert.equal(p.approvalReference,null);
+  assert.equal(readReleaseGate(root,'refs/heads/main').allowed,false);
   for(const ref of ['refs/heads/feat/ciclo-7d-formularios-oauth-isolado',undefined])assert.equal(readReleaseGate(root,ref).allowed,false);
   const pages=readFileSync(new URL('../.github/workflows/pages.yml',import.meta.url),'utf8');
   assert.match(pages,/if: github\.ref == 'refs\/heads\/main' && needs\.test\.outputs\.distribution_allowed == 'true'/);
   assert.match(pages,/run: node tools\/release-distribution-gate\.mjs/);
   assert.match(pages,/node --test tools\/v4-publication-preflight\.mjs/);
+});
+test('version bump resets prior V4 distribution approval, but same version does not',async()=>{
+  const {mkdtempSync,mkdirSync,copyFileSync,writeFileSync,rmSync}=await import('node:fs');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const {execFileSync}=await import('node:child_process');
+  const dir=mkdtempSync(join(tmpdir(),'vida-bump-'));
+  try {
+    for(const nested of ['tools','www','www/js'])mkdirSync(join(dir,nested));
+    for(const f of ['tools/bump-version.mjs','package.json','package-lock.json','www/js/core.js','www/sw.js','release-policy.json'])copyFileSync(new URL('../'+f,import.meta.url),join(dir,f));
+    const policy=JSON.parse(readFileSync(join(dir,'release-policy.json'),'utf8'));
+    Object.assign(policy,{status:'approved-v4-pending-physical',distributionAuthorized:true,physicalExceptionAccepted:true,physicalExceptionVersion:policy.version,approvalReference:'fixture'});
+    writeFileSync(join(dir,'release-policy.json'),JSON.stringify(policy));
+    const bump=(...args)=>execFileSync(process.execPath,[join(dir,'tools/bump-version.mjs'),...args]);
+    const read=()=>JSON.parse(readFileSync(join(dir,'release-policy.json'),'utf8'));
+    bump(policy.version);assert.deepEqual(read(),policy);
+    bump('patch','--dry-run');assert.deepEqual(read(),policy);
+    bump('patch');const next=read();
+    assert.notEqual(next.version,policy.version);assert.equal(next.status,'prepared');assert.equal(next.distributionAuthorized,false);
+    assert.equal(next.approvalReference,null);assert.equal(next.physicalExceptionVersion,undefined);assert.equal(next.physicalExceptionAccepted,undefined);
+    assert.equal(next.activeSchema,4);assert.equal(next.activationEnabled,false);
+  } finally {rmSync(dir,{recursive:true,force:true});}
 });
 test('owner exception is exact 1.9.3, pending physical checks, V4 only and never reusable',async()=>{
   const {evaluateDistribution}=await import('./release-distribution-gate.mjs');
