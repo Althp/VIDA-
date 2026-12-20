@@ -8,7 +8,7 @@
     "bump": "node tools/bump-version.mjs",
     "csv": "node tools/export-csv.mjs",
     "sync:ios": "cap sync ios",
-    "test": "node tools/smoke-test.mjs && node tools/ui-test.mjs && node --test tools/schema-v5-test.mjs tools/cards-v5-test.mjs tools/invoices-v5-test.mjs tools/vida-v5-runtime-test.mjs tools/drive-v5-test.mjs tools/vida-v5-actual-sync-test.mjs tools/migration-rc2-test.mjs tools/release-readiness-test.mjs tools/v5-pilot-checkpoint-test.mjs tools/v5-namespace-guard-test.mjs",
+    "test": "node tools/smoke-test.mjs && node tools/ui-test.mjs && node --test tools/schema-v5-test.mjs tools/cards-v5-test.mjs tools/invoices-v5-test.mjs tools/vida-v5-runtime-test.mjs tools/drive-v5-test.mjs tools/vida-v5-actual-sync-test.mjs tools/migration-rc2-test.mjs tools/release-readiness-test.mjs tools/v5-pilot-checkpoint-test.mjs tools/v5-namespace-guard-test.mjs tools/v5-cutover-controller-test.mjs",
     "test:smoke": "node tools/smoke-test.mjs",
     "test:ui": "node tools/ui-test.mjs",
     "test:schema-v5": "node --test tools/schema-v5-test.mjs",
