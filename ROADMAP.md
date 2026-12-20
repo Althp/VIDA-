@@ -290,13 +290,14 @@ Estado: **Aurora escolhida pelo proprietário em 20/12/2026; fundação P10.1 in
 
 **Publicação 1.9.3 (20/12/2026):** autorização expressa do proprietário para V4, aceitando pendências físicas sem declará-las concluídas. Exceção exclusiva da versão 1.9.3, sem liberar V5; CI, preflight V4 e deploy em main continuam obrigatórios. Nenhuma mudança no código produtivo, namespace ou dados nesta autorização.
 
-#### P10.5 — Implementação e validação (1.9.4 candidata)
+#### P10.5 — Implementação e validação (1.9.4 autorizada)
 - [x] Uma única aplicação responsiva, sem duplicar lógica financeira ou armazenamento; pontos de quebra < 768 px, 768–1199 px e >= 1200 px.
 - [x] Identidade Aurora escolhida; fundamentos, celular, tablet e PC implementados em PRs separados.
 - [x] Consolidação técnica: nome acessível de diálogos, contenção e restauração de foco, proteção de modais recém-abertos, redução de transparência, alto contraste e quebra de títulos longos.
 - [x] Versionamento consistente; autorização de distribuição anterior não é herdada em novos incrementos. V4 ativo, V5 desativada e regras financeiras e armazenamento preservados.
 - [ ] Validar visualmente em 320, 375/390, 768, 1024, 1280, 1440 e 1920 px; Safari/iPhone físico, iPad quando disponível, Chrome/Edge desktop, tema claro/escuro, teclado, toque, zoom, desempenho e carregamento offline. Verificações não comprovadas permanecem pendentes.
-- [ ] Aprovar e publicar especificamente a 1.9.4 após CI e preflight. Produção permanece 1.9.3; nenhuma autorização de ativação V5.
+- [x] Aprovação específica do proprietário em 20/12/2026 para publicar a 1.9.4 após apresentação do PR #53 e das pendências físicas. Exceção restrita à 1.9.4, sem ativação V5.
+- [ ] Confirmar deploy verde após merge do PR #53; produção anterior 1.9.3 permanece até a publicação efetiva.
 
 Critério de aceite: experiência visual responsiva, sem regressões funcionais, perda de dados ou ocultação de segurança. CI verde e autorização específica antes do deploy.
 
