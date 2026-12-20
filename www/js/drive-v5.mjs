@@ -8,6 +8,7 @@ const safe=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(value);
 // Conservative retention: no deletion or chain truncation. A full chain is
 // still required by observe(); stop append until a verified checkpoint exists.
 export const V5_SNAPSHOT_LIMIT=500;
+export const V5_SNAPSHOT_WARNING=400;
 const api='https://www.googleapis.com/drive/v3';
 const upload='https://www.googleapis.com/upload/drive/v3';
 
@@ -82,7 +83,7 @@ export function createDriveV5Transport({fetcher=globalThis.fetch,token,folderId,
   }
   async function retention(){
     const files=await list();
-    return {count:files.length,warning:files.length>=400,blocked:files.length>=V5_SNAPSHOT_LIMIT,limit:V5_SNAPSHOT_LIMIT,policy:'retain-all'};
+    return {count:files.length,warning:files.length>=V5_SNAPSHOT_WARNING,blocked:files.length>=V5_SNAPSHOT_LIMIT,limit:V5_SNAPSHOT_LIMIT,policy:'retain-all'};
   }
   async function publish(raw,expectedParent=''){
     need(readSchema(raw).version===5,'Apenas snapshots V5');

@@ -16,3 +16,10 @@
 #cards-lab ul,#invoices-lab ul{padding-left:20px}
 #cards-lab [aria-pressed=true]{outline:2px solid #007aff}
 @media(min-width:900px){#cards-lab,#invoices-lab{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#actual-security .card{margin:12px 0;padding:14px;min-width:0;overflow-wrap:anywhere}
+#actual-security .security-record{padding:8px 0;border-bottom:1px solid var(--line,#ccc)}
+#actual-security label:has(input[type="checkbox"]){display:flex;gap:8px;align-items:start}
+#actual-security pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.8rem;max-height:260px;overflow:auto}
+#actual-security [hidden]{display:none!important}
+#actual-security ul{padding-left:18px}
+#actual-security .btn{margin-top:6px}

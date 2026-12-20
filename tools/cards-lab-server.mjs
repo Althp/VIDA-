@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 const files=new Map([
   ['/tools/vida-v5-app.html',['../www/index.html','text/html; charset=utf-8']],
   ['/tools/vida-v5-app-flag.js',['./vida-v5-app-flag.js','text/javascript; charset=utf-8']],
+  ['/tools/vida-v5-security.mjs',['./vida-v5-security.mjs','text/javascript; charset=utf-8']],
   ['/tools/vida-v5-app.mjs',['./vida-v5-app.mjs','text/javascript; charset=utf-8']],
   ['/tools/vida-v5-panels.css',['./vida-v5-panels.css','text/css; charset=utf-8']],
   ['/www/styles.css',['../www/styles.css','text/css; charset=utf-8']],
@@ -32,7 +33,7 @@ http.createServer(async(req,res)=>{
         .replace(/<link rel="(?:manifest|apple-touch-icon|icon)"[^>]*>/g,'')
         .replace('href="styles.css"','href="/www/styles.css"')
         .replace('<div id="app">','<div id="app" inert>')
-        .replace('<main id="views">','<header style="padding:12px;text-align:center;background:#ffe6a0;color:#442d00"><strong>Homologação local — somente dados fictícios</strong><div id="actual-ui-status" role="status">Inicializando…</div></header><main id="views">')
+        .replace('<main id="views">','<header style="padding:12px;text-align:center;background:#ffe6a0;color:#442d00"><strong>Homologação local — somente dados fictícios</strong><div id="actual-ui-status" role="status">Inicializando…</div><button type="button" id="actual-ui-security" class="btn small ghost" style="margin-top:6px">Central de segurança</button></header><main id="views">')
         .replace(/<button class="tab[^"]*" type="button" data-tab="(?:home)"[^>]*>[\s\S]*?<\/button>/g,'')
         .replace(/<script src="js\/(?!core\.js|operational-form-plan\.js|transaction-form-plan\.js|finance\.js|assistant\.js|home\.js|tasks\.js|agenda\.js|main\.js)[^"]+"><\/script>/g,'')
         .replaceAll('src="js/','src="/www/js/')

@@ -1,3 +1,5 @@
+import {mountSecurityPanel} from './vida-v5-security.mjs';
+import {V5_SNAPSHOT_LIMIT,V5_SNAPSHOT_WARNING} from '../www/js/drive-v5.mjs';
 import {mountCardsLab} from './cards-lab.mjs';
 import {mountInvoicesLab} from './invoices-lab.mjs';
 import {LEGACY_COLLECTIONS} from '../www/js/schema-v5.mjs';
@@ -12,7 +14,7 @@ export function isolatedStorage(storage){
   };
   return {getItem:k=>storage.getItem(key(k)),setItem:(k,v)=>storage.setItem(key(k),v),removeItem:k=>storage.removeItem(key(k))};
 }
-export function createUIAdapter(forms,initial,review,onState=()=>{},onFinish=()=>{},specialConfirm=null){
+export function createUIAdapter(forms,initial,review,onState=()=>{},onFinish=()=>{},specialConfirm=null,backupConfirm=null){
   let revision=initial.revision,busy=false;
   async function execute(makeProposal,details){
     if(busy)throw Error('Outra revisão está em andamento');
@@ -30,6 +32,13 @@ export function createUIAdapter(forms,initial,review,onState=()=>{},onFinish=()=
     commit:commands=>execute(()=>forms.preview(revision,commands),commands),
     undo:receipt=>execute(()=>forms.previewUndo(receipt),null),
     revision:()=>revision,
+    backup:async expectedRevision=>{
+      if(busy)throw Error('Outra revisão está em andamento');
+      if(!backupConfirm||expectedRevision!==revision)throw Error('Revisão de backup desatualizada');
+      busy=true;
+      try{const state=await backupConfirm(revision);revision=state.revision;onState(state);return state;}
+      finally{busy=false;onFinish();}
+    },
     special:async(kind,preview,expectedRevision)=>{
       if(busy)throw Error('Outra revisão está em andamento');
       if(!specialConfirm||!['card','invoice','assistant'].includes(kind)||expectedRevision!==revision)throw Error('Prévia especial desatualizada ou indisponível');
@@ -95,7 +104,7 @@ async function boot(){
     dialog.oncancel=e=>{e.preventDefault();finish(false)};
     dialog.showModal();
   });
-  const adapter=createUIAdapter(createV5FormController(runtime),initial,review,update,()=>{if(dialog.open)dialog.close()},(p,approved)=>runtime.confirm(p,approved));
+  const adapter=createUIAdapter(createV5FormController(runtime),initial,review,update,()=>{if(dialog.open)dialog.close()},(p,approved)=>runtime.confirm(p,approved),revision=>runtime.backup(revision));
   bindOperationalLab(adapter,initial);
   globalThis.VidaV5Panels={mount(body,tab){
     const cards=tab==='cartoes',key=cards?'cards':'invoices',kind=cards?'card':'invoice';
@@ -151,6 +160,38 @@ async function boot(){
       };
     }});
   };
+  const openSecurity=()=>openSheet(`${sheetHead('Central de segurança')}
+    <div id="actual-security">
+      <p class="hint">Somente arquivos fictícios. Nenhuma migração, exclusão de snapshots ou substituição integral da base.</p>
+      <p id="sec-message" role="status" aria-live="polite"></p>
+      <section class="card"><h3>Backups e retenção</h3><p id="sec-retention">Verificando…</p>
+        <div class="form-actions"><button class="btn ghost" id="sec-refresh" type="button">Verificar</button><button class="btn primary" id="sec-backup" type="button">Criar backup</button></div>
+        <button class="btn ghost block" id="sec-current" type="button">Exportar V5 atual</button>
+        <button class="btn ghost block" id="sec-archive" type="button">Exportar snapshots referenciados verificados</button>
+        <button class="btn ghost block" id="sec-rollback" type="button">Exportar V4 original (sem downgrade)</button>
+        <details><summary>Integridade dos snapshots</summary><ul id="sec-snapshots"></ul></details>
+        <p class="hint">Drive desconectado. Política remota: alerta em ${V5_SNAPSHOT_WARNING} snapshots, novos envios bloqueados em ${V5_SNAPSHOT_LIMIT}; histórico preservado até checkpoint verificado.</p>
+      </section>
+      <section class="card"><h3>Importação e recuperação seletiva</h3>
+        <label class="field-label" for="sec-file">Arquivo JSON V4 ou V5 fictício (até 5 MiB)</label><input class="input" id="sec-file" type="file" accept=".json,application/json">
+        <button class="btn primary block" id="sec-inspect-file" type="button">Inspecionar arquivo</button>
+        <label class="field-label" for="sec-backup-list">Backup local</label><select class="input" id="sec-backup-list"></select>
+        <div class="form-actions"><button class="btn ghost" id="sec-export-backup" type="button">Exportar</button><button class="btn primary" id="sec-inspect-backup" type="button">Inspecionar backup</button></div>
+        <label class="field-label" for="sec-quarantine-list">Quarentena (sem remoção)</label><select class="input" id="sec-quarantine-list"></select>
+        <div class="form-actions"><button class="btn ghost" id="sec-export-quarantine" type="button">Exportar</button><button class="btn ghost" id="sec-inspect-quarantine" type="button">Inspecionar</button></div>
+      </section>
+      <section class="card" id="sec-selection" hidden><h3>Selecionar registros</h3><p id="sec-summary"></p>
+        <label class="field-label" for="sec-filter">Coleção</label><select class="input" id="sec-filter"></select>
+        <div class="form-actions"><button class="btn ghost" id="sec-previous" type="button">Anterior</button><button class="btn ghost" id="sec-next" type="button">Próxima</button></div><p id="sec-page" aria-live="polite"></p>
+        <div id="sec-rows"></div><button class="btn primary block" id="sec-apply" type="button" disabled>Revisar seleção</button>
+      </section>
+    </div>`,{onMount(sh){
+      mountSecurityPanel(sh.querySelector('#actual-security'),{runtime,adapter,onCommitted:refresh,download:(name,text)=>{
+        const url=URL.createObjectURL(new Blob([text],{type:'application/json'})),a=document.createElement('a');
+        a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      }});
+    }});
+  document.getElementById('actual-ui-security').addEventListener('click',openSecurity);
   update(initial);
   applyTheme();
   document.getElementById('tabbar').addEventListener('click',e=>{

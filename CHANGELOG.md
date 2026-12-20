@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.11 — 2026-12-19 (proposta, homologação)
+
+- Central de segurança real: importação/recuperação seletiva V4/V5, backup manual verificado, exportações, integridade SHA-256 de referências e retenção integral sem exclusão. Proteção de cartão, parcelamento, histórico executável, configurações e tombstones.
+- 222 testes locais aprovados; Chromium em três dimensões. Sincronização no shell, OAuth/Drive real e aparelhos físicos pendentes; produção V4 mantida.
+
 ## 1.8.10 — 2026-12-19 (proposta, homologação)
 
 - Cartões e Faturas no shell de Finanças V5 com revisão especializada, ledger real, pagamento parcial e associação explícita pelo Assessor. Parser real do Assessor prepara comandos puros com confirmação conjunta e undo por revisão.

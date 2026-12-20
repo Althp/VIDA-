@@ -522,3 +522,75 @@ test('real Assessor parser in isolated mode prepares ordinary commands without t
     assert.equal(w.localStorage.getItem('vidaplus.v2'),'DO NOT TOUCH');
   }finally{w.close();}
 });
+
+import {inspectSelectiveSource,selectiveCommands} from './vida-v5-security.mjs';
+test('selective import preserves local-only records, settings and metadata, and never applies unselected conflicts',async()=>{
+  const {a}=await setup(),forms=createV5FormController(a);
+  const p=globalThis.VidaOperationalPlan;
+  let state=a.get();
+  state=(await forms.confirm(forms.preview(state.revision,[...p.upsert(state.db,'tasks','original',{title:'Local'}),...p.upsert(state.db,'tasks','keep-local',{title:'Preservar'})]),true)).state;
+  const imported=JSON.parse(JSON.stringify(state.db));
+  imported.settings.name='Do not import';
+  imported.tasks=[{id:'original',title:'Outro conteúdo'},{id:'new-task',title:'Importar'}];
+  const inspection=inspectSelectiveSource(state.db,JSON.stringify(imported));
+  assert.equal(inspection.localOnly,1);
+  const selected=inspection.rows.filter(r=>r.id==='new-task').map(r=>r.key);
+  const commands=selectiveCommands(state.db,inspection,selected);
+  assert.equal(commands.length,1);assert.equal(commands[0].action,'create');assert.equal(a.get().revision,state.revision);
+  const result=await forms.confirm(forms.preview(state.revision,commands),true);
+  assert.equal(result.state.db.tasks.length,3);
+  assert.equal(result.state.db.tasks.find(t=>t.id==='original').title,'Local');
+  assert.equal(result.state.db.settings.name,state.db.settings.name);
+  assert.deepEqual(result.state.db.meta.schemaMigration,state.db.meta.schemaMigration);
+});
+test('selective V4 recovery restores only explicitly chosen deletion without downgrading or importing tombstones',async()=>{
+  const {a}=await setup(),forms=createV5FormController(a),p=globalThis.VidaOperationalPlan;
+  const initial=a.get(),created=(await forms.confirm(forms.preview(initial.revision,p.upsert(initial.db,'tasks','restore-me',{title:'Original'})),true)).state;
+  const deleted=(await forms.confirm(forms.preview(created.revision,p.remove(created.db,'tasks','restore-me')),true)).state;
+  const legacy=labV4();legacy.tasks=[{id:'restore-me',title:'Original'}];
+  const preview=inspectSelectiveSource(deleted.db,JSON.stringify(legacy)),row=preview.rows.find(r=>r.id==='restore-me');
+  assert.equal(row.kind,'recuperar exclusão');
+  const r=await forms.confirm(forms.preview(deleted.revision,selectiveCommands(deleted.db,preview,[row.key])),true);
+  assert.equal(r.state.db.version,5);assert.equal(r.state.db.tasks[0].id,'restore-me');assert.equal(r.state.db.meta.sync.tombstones.tasks['restore-me'],undefined);
+  assert.deepEqual(r.state.db.cardProfiles,deleted.db.cardProfiles);
+});
+test('selective source prevents partial installments, protected credit data and executable history import',async()=>{
+  const {a}=await setup(),state=a.get(),incoming=JSON.parse(JSON.stringify(state.db));
+  incoming.transactions.push(...[1,2].map(i=>({id:'new-part-'+i,type:'expense',amount:123,date:'2026-12-0'+i,accountId:'demo-bank',installment:{group:'new-group',index:i,total:2}})));
+  incoming.transactions.find(t=>t.id==='demo-single').note='Alteração protegida';
+  incoming.chat.push({id:'foreign-undo',role:'bot',text:'Outro',action:{entity:'transaction',entityId:'demo-single',revision:state.revision}});
+  const preview=inspectSelectiveSource(state.db,JSON.stringify(incoming));
+  for(const id of ['demo-single','foreign-undo']){
+    const row=preview.rows.find(r=>r.id===id);assert.ok(row.blocked);assert.throws(()=>selectiveCommands(state.db,preview,[row.key]),/protegida/);
+  }
+  const parts=preview.rows.filter(r=>r.id.startsWith('new-part-'));
+  assert.throws(()=>selectiveCommands(state.db,preview,[parts[0].key]),/parcelas/);
+  assert.equal(selectiveCommands(state.db,preview,parts.map(r=>r.key)).length,2);
+  assert.deepEqual(a.get(),state);
+});
+test('retention verifies referenced snapshots, deduplicates identical backup and exports exact bytes; damaged archive blocks',async()=>{
+  const {a,storage}=await setup();
+  const start=a.get(),first=await a.backup(start.revision),second=await a.backup(first.revision);
+  assert.equal(first.backupCount,second.backupCount);
+  await assert.rejects(a.backup(start.revision),/desatualizada/);
+  const report=await a.retention();
+  assert.equal(report.policy,'retain-all');assert.equal(report.invalid,0);assert.ok(report.snapshots.some(r=>r.kinds.includes('migration')));
+  const archive=JSON.parse(await a.exportArchive());
+  assert.equal(await digest(archive.envelope,webcrypto),archive.envelopeDigest);
+  for(const s of archive.snapshots)assert.equal(await digest(s.raw,webcrypto),s.digest);
+  const old=a.backupList()[0];storage.setItem(old.key,'corrupted');
+  const bad=await a.retention();assert.equal(bad.invalid,1);await assert.rejects(a.exportArchive(),/corrompido/);
+  await assert.rejects(a.readBackup(old.key),/corrompido/);
+  assert.deepEqual(a.get(),second);assert.equal(storage.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED');
+});
+test('security backup shares UI lock and respects revision, while failed import changes no state',async()=>{
+  const {a}=await setup(),initial=a.get(),forms=createV5FormController(a);
+  let resolve;const adapter=createUIAdapter(forms,initial,()=>new Promise(r=>{resolve=r}),()=>{},()=>{},null,rev=>a.backup(rev));
+  const cmd=globalThis.VidaOperationalPlan.upsert(initial.db,'tasks','security',{title:'Teste'});
+  const pending=adapter.commit(cmd);
+  await assert.rejects(adapter.backup(initial.revision),/andamento/);resolve(false);assert.equal(await pending,null);assert.deepEqual(a.get(),initial);
+  const backed=await adapter.backup(initial.revision);assert.equal(backed.revision,initial.revision+1);
+  await assert.rejects(adapter.backup(initial.revision),/desatualizada/);
+  assert.throws(()=>inspectSelectiveSource(backed.db,'{broken'));
+  assert.deepEqual(a.get(),backed);
+});

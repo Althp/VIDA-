@@ -501,6 +501,8 @@ Execução em branches isoladas e PRs com revisão, sem merge pelo agente. 7A–
 
 **Continuação 7D — proposta 1.8.10:** Cartões e Faturas especializados incorporados à interface de Finanças na mesma base V5; compras/transferências reais dos formulários, associação explícita de pagamento pelo Assessor, parser real com planejamento puro e lote de operação/histórico, undo por revisão. 217 testes locais aprovados; Chromium em três dimensões. Próximo: importação/recuperação, preferências completas e sincronização automática no mesmo shell; OAuth/Drive real e testes físicos continuam gates. Ver [docs/CICLO-7D-CARTOES-ASSESSOR-REAIS.md](docs/CICLO-7D-CARTOES-ASSESSOR-REAIS.md). Sem merge, promoção ou migração real.
 
+**Continuação 7D — proposta 1.8.11 (P1/P2):** Central de Segurança no shell real, importação/recuperação seletiva V4/V5 com diff por registro, proteção de vínculos/parcelas, backups manuais, exportação de cópias e arquivo de referências com SHA-256, retenção integral e alerta de espaço; política Drive 400/500 sem exclusão. 222 testes locais aprovados, Chromium em três dimensões. Recuperação especializada de cartão protegida; próximo: sincronização automática V5 no mesmo shell, OAuth/Drive real e homologação física. Ver [docs/CICLO-7D-SEGURANCA-REAL.md](docs/CICLO-7D-SEGURANCA-REAL.md). Sem merge, promoção ou migração real.
+
 ### C7.9 — Matriz mínima de critérios de aceite
 
 | Caso | Critério verificável |

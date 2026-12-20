@@ -176,7 +176,42 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
       after.meta.sync.clock=clock;return commit(r,e,after);
     });
   }
-  async function backup(){return lock(async()=>{const {r,e}=readEnvelope();const backups=await backed(e);saveEnvelope(r,{...e,backups,revision:e.revision+1});return get()})}
+  async function backup(revision){return lock(async()=>{const {r,e}=readEnvelope();if(revision!==undefined)expected(e,revision);const backups=await backed(e);saveEnvelope(r,{...e,backups,revision:e.revision+1});return get()})}
+  // No garbage collection: all referenced immutable bytes are kept. Verify
+  // every reference, including migration evidence and archived legacy copies.
+  async function inspectArchive({includeRaw=false}={}){
+    const {r,e}=readEnvelope();
+    const refs=[...e.backups.map(b=>({...b,kind:'backup'})),...(e.migrationBackup?[{...e.migrationBackup,kind:'migration'}]:[]),
+      ...e.quarantine.map(b=>({...b,kind:'quarantine'})),...(e.reviewedLegacy||[]).map(b=>({...b,kind:'reviewed-legacy'}))];
+    const unique=new Map();
+    for(const ref of refs){
+      need(typeof ref.key==='string'&&ref.key.startsWith(root)&&typeof ref.digest==='string','Referência de snapshot inválida');
+      const prior=unique.get(ref.key);
+      need(!prior||prior.digest===ref.digest,'Referências de snapshot divergentes');
+      if(!prior)unique.set(ref.key,{...ref,kinds:[ref.kind]});else if(!prior.kinds.includes(ref.kind))prior.kinds.push(ref.kind);
+    }
+    // Estimate UTF-16 storage, not browser-specific quota or free space.
+    let estimatedBytes=2*(stateKey.length+r.length);
+    const snapshots=[];
+    for(const ref of unique.values()){
+      const raw=storage.getItem(ref.key);
+      const valid=typeof raw==='string'&&await digest(raw,cryptoProvider)===ref.digest;
+      if(typeof raw==='string')estimatedBytes+=2*(ref.key.length+raw.length);
+      snapshots.push({...ref,valid,estimatedBytes:typeof raw==='string'?2*(ref.key.length+raw.length):0,...(includeRaw&&valid?{raw}:{})});
+    }
+    need(storage.getItem(stateKey)===r,'Base alterada durante verificação; repita');
+    const invalid=snapshots.filter(x=>!x.valid).length;
+    return {revision:e.revision,policy:'retain-all',estimatedBytes,warning:estimatedBytes>=3*1024*1024,invalid,snapshots,
+      ...(includeRaw?{envelope:r}:{})};
+  }
+  async function retention(){return inspectArchive();}
+  async function exportArchive(){
+    const report=await inspectArchive({includeRaw:true});
+    need(report.invalid===0,'Arquivo incompleto: há snapshot ausente ou corrompido');
+    const envelope=JSON.parse(report.envelope);strict(envelope.raw);
+    return JSON.stringify({format:'vida-v5-retained-archive-1',revision:report.revision,envelope:report.envelope,
+      envelopeDigest:await digest(report.envelope,cryptoProvider),snapshots:report.snapshots.map(({key,digest,raw,kinds})=>({key,digest,raw,kinds}))});
+  }
   async function readBackup(key){const {e}=readEnvelope();const b=e.backups.find(b=>b.key===key);need(b,'Backup não encontrado');const raw=storage.getItem(b.key);need(typeof raw==='string'&&await digest(raw,cryptoProvider)===b.digest,'Backup corrompido');return raw}
   async function previewRecovery(key,selection){
     const {e}=readEnvelope(),current=strict(e.raw),remote=strict(await readBackup(key));
@@ -330,5 +365,5 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
   }
   const backupList=()=>copy(readEnvelope().e.backups);
   async function exportQuarantine(key){const q=readEnvelope().e.quarantine.find(x=>x.key===key);need(q,'Quarentena ausente');const raw=storage.getItem(q.key);need(typeof raw==='string'&&await digest(raw,cryptoProvider)===q.digest,'Quarentena corrompida');return raw;}
-  return {initialize,migrate,get,preview,confirm,previewLedger,saveLedger,backup,backupList,readBackup,previewRecovery,previewLegacyRecovery,acknowledgeLegacy,rollbackExport,sync,syncDrive,exportQuarantine};
+  return {initialize,migrate,get,preview,confirm,previewLedger,saveLedger,backup,backupList,readBackup,retention,exportArchive,previewRecovery,previewLegacyRecovery,acknowledgeLegacy,rollbackExport,sync,syncDrive,exportQuarantine};
 }
