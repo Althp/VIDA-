@@ -1040,12 +1040,12 @@ check('RC1: comparação de RC e versão estável é correta',()=>{
 checkAsync('RC1: SW espera clientes, falha instalação parcial, fixa cache e preserva outros namespaces',async()=>{
   const handlers={},deleted=[],requests=[];let fail=true;
   const cache={addAll:async items=>{requests.push(...items);if(fail)throw Error('download incompleto');},match:async req=>String(req.url||req).endsWith('core.js')?new Response('versão fixada'):undefined};
-  const ctx=vm.createContext({URL,Request,Response,Set,Promise,self:{location:new URL('https://example.test/VIDA-/sw.js'),addEventListener:(k,v)=>handlers[k]=v},caches:{open:async()=>cache,keys:async()=>['vidaplus-1.8.18','vidaplus-1.9.0','vida-v5-homologacao-shell-1.8.18','outro-app'],delete:async k=>deleted.push(k)}});
+  const ctx=vm.createContext({URL,Request,Response,Set,Promise,self:{location:new URL('https://example.test/VIDA-/sw.js'),addEventListener:(k,v)=>handlers[k]=v},caches:{open:async()=>cache,keys:async()=>['vidaplus-1.8.18','vidaplus-1.9.0','vidaplus-1.9.1','vida-v5-homologacao-shell-1.8.18','outro-app'],delete:async k=>deleted.push(k)}});
   vm.runInContext(fs.readFileSync(path.join(root,'www/sw.js'),'utf8'),ctx);
   const invoke=k=>{let p;handlers[k]({waitUntil:v=>p=v});return p;};
   let rejected=false;try{await invoke('install')}catch(e){rejected=true;}
   assert(rejected,'instalação parcial aceita');fail=false;await invoke('install');await invoke('activate');
-  assert(requests.every(r=>r.cache==='reload')&&deleted.join()==='vidaplus-1.8.18','cache/namespace');
+  assert(requests.every(r=>r.cache==='reload')&&deleted.join()==='vidaplus-1.8.18,vidaplus-1.9.0','cache/namespace');
   const fetchLocal=url=>{let p;handlers.fetch({request:new Request(url),respondWith:v=>p=v});return p;};
   assert(await (await fetchLocal('https://example.test/VIDA-/js/core.js')).text()==='versão fixada','cache não fixado');
   assert((await fetchLocal('https://example.test/VIDA-/js/main.js')).status===503,'fallback indevido');

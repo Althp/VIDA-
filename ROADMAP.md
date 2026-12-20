@@ -261,7 +261,7 @@ Critério de aceite: ampliação involuntária corrigida sem regressão de acess
 
 ### Prioridade 10 — Visual premium e layouts adaptativos por dispositivo (VIDA+ Glass)
 
-Estado: **Aurora escolhida pelo proprietário em 20/12/2026; fundação P10.1 integrada (PR #45); P10.2 candidata em revisão**. Incluída por solicitação do proprietário em 18/12/2026. Inspirar-se nos princípios de vidro translúcido, profundidade e materiais fluidos do ecossistema Apple, com identidade visual própria VIDA+, sem copiar interfaces proprietárias, ícones ou ativos Apple. Preservar a experiência e o motor de dados existentes.
+Estado: **Aurora escolhida pelo proprietário em 20/12/2026; fundação P10.1 integrada (PR #45); P10.2 integrada (PR #46); candidata V4 1.9.1 preparada, distribuição bloqueada**. Incluída por solicitação do proprietário em 18/12/2026. Inspirar-se nos princípios de vidro translúcido, profundidade e materiais fluidos do ecossistema Apple, com identidade visual própria VIDA+, sem copiar interfaces proprietárias, ícones ou ativos Apple. Preservar a experiência e o motor de dados existentes.
 
 #### P10.1 — Sistema visual premium
 
@@ -272,7 +272,7 @@ Estado: **Aurora escolhida pelo proprietário em 20/12/2026; fundação P10.1 in
 
 #### P10.2 — Layout celular (mobile-first)
 
-**Candidata Aurora mobile (20/12/2026):** navegação inferior flutuante, atalho Drive em todas as áreas V4, zonas seguras, ações e formulários responsivos, calendário e tratamento progressivo de viewport durante edição. 345 verificações locais aprovadas (93 smoke, 30 UI, 217 módulos, 5 preflight); prévia privada com dados fictícios. Ver [documentação](docs/VIDA-GLASS-AURORA-P10.2.md). Inspeção da prévia em navegador realizada; matriz geométrica em aparelho/emulação e teclado Safari real ainda pendentes. Nenhuma publicação produtiva ou alteração na migração V5.
+**Aurora mobile (20/12/2026, PR #46 integrado, versão candidata 1.9.1):** navegação inferior flutuante, atalho Drive em todas as áreas V4, zonas seguras, ações e formulários responsivos, calendário e tratamento progressivo de viewport durante edição. 345 verificações locais aprovadas (93 smoke, 30 UI, 217 módulos, 5 preflight); prévia privada com dados fictícios. Ver [documentação](docs/VIDA-GLASS-AURORA-P10.2.md). Inspeção da prévia em navegador realizada; matriz geométrica em aparelho/emulação e teclado Safari real ainda pendentes. Nenhuma publicação produtiva ou alteração na migração V5.
 - [ ] Barra inferior de navegação, ações rápidas alcançáveis pelo polegar, cartões em coluna, formulários e modais ajustados à tela e áreas seguras do iPhone/PWA, calendário legível e sincronização sempre acessível.
 - [ ] Garantir leitura e ações sem rolagem horizontal involuntária, com alvos de toque adequados; teclado virtual e orientação retrato/paisagem testados.
 
