@@ -11,6 +11,9 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const prior='ac2b8394abd6e0933540eb53f4b03ad874fce8b3';
 const old=execFileSync('git',['show',prior+':www/js/core.js'],{cwd:root,encoding:'utf8'});
 const current=readFileSync(new URL('../www/js/core.js',import.meta.url),'utf8');
+const candidate=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
+assert.match(candidate,/^\d+\.\d+\.\d+$/);
+const candidateCache='vidaplus-'+candidate;
 const key='vidaplus.v2',backup='vidaplus.autobackup';
 const collections=['accounts','categories','transactions','events','tasks','goals','rules','transactionTemplates','chat','accountClosings'];
 const clone=x=>JSON.parse(JSON.stringify(x));
@@ -45,9 +48,9 @@ function fixture(){
   const raw=c.storage.get(key);
   return {raw,stale,db:c.persisted(),balances:clone(c.run('db.accounts.map(a=>[a.id,accountBalance(a)])'))};
 }
-test('1.8.5 → 1.9.1 V4: same namespace, all collections, cents, stamps, tombstones and raw bytes on open',()=>{
+test(`1.8.5 → ${candidate} V4: same namespace, all collections, cents, stamps, tombstones and raw bytes on open`,()=>{
   const f=fixture(),up=client(current,{[key]:f.raw,[backup]:f.raw});
-  assert.equal(up.run('APP_VERSION'),'1.9.1');assert.equal(up.run('DB_VERSION'),4);assert.equal(up.run('STORAGE_KEY'),key);
+  assert.equal(up.run('APP_VERSION'),candidate);assert.equal(up.run('DB_VERSION'),4);assert.equal(up.run('STORAGE_KEY'),key);
   assert.equal(up.storage.get(key),f.raw);assert.equal(sha(up.storage.get(backup)),sha(f.raw));
   for(const k of collections)assert.deepEqual(up.snapshot()[k],f.db[k],k);
   assert.deepEqual(up.snapshot().settings,f.db.settings);assert.deepEqual(up.snapshot().meta,f.db.meta);
@@ -56,7 +59,7 @@ test('1.8.5 → 1.9.1 V4: same namespace, all collections, cents, stamps, tombst
   for(const k of collections)assert.deepEqual(up.persisted()[k],f.db[k],k);
   assert.deepEqual(up.persisted().meta,f.db.meta);assert.equal(up.storage.get(backup),f.raw);
 });
-test('release V4 round-trip: synthetic 1.9.1 write is readable by 1.8.5 without downgrading schema',()=>{
+test(`release V4 round-trip: synthetic ${candidate} write is readable by 1.8.5 without downgrading schema`,()=>{
   const f=fixture(),up=client(current,{[key]:f.raw,[backup]:f.raw});
   up.run("db.tasks.push({id:'post-upgrade',title:'QA após atualização',done:false});db.transactions.push({id:'post-income',type:'income',amount:101,accountId:'acc-bank',categoryId:'cat-salary',date:'2026-12-05'})");
   assert.equal(up.run('saveDB()'),true);
@@ -91,9 +94,10 @@ test('corrupt/future schema is protected byte for byte; no forced V5 conversion'
 });
 test('candidate PWA declares complete local assets and rejects forced activation',async()=>{
   const sw=readFileSync(new URL('../www/sw.js',import.meta.url),'utf8'),listeners=new Map(),removed=[];
+  const historicalCaches=['vidaplus-1.8.5','vidaplus-1.9.0','vidaplus-1.9.1'].filter(k=>k!==candidateCache);
   let fail=true,requested=[];
   const ctx=vm.createContext({URL,Request,Response,self:{location:{href:'https://example.invalid/vida/sw.js'},addEventListener:(name,cb)=>listeners.set(name,cb),skipWaiting(){throw Error('forced activation')},clients:{claim(){throw Error('forced claim')}}},
-    caches:{open:async()=>({addAll:async req=>{requested=req.map(x=>x.url);if(fail)throw Error('synthetic asset unavailable')}}),keys:async()=>['vidaplus-1.8.5','vidaplus-1.9.0','vidaplus-1.9.1','other-app','vida-v5-homologacao-shell-1.9.0'],delete:async k=>{removed.push(k);return true}}});
+    caches:{open:async name=>{assert.equal(name,candidateCache);return {addAll:async req=>{requested=req.map(x=>x.url);if(fail)throw Error('synthetic asset unavailable')}}},keys:async()=>[...historicalCaches,candidateCache,'other-app','vida-v5-homologacao-shell-1.9.0'],delete:async k=>{removed.push(k);return true}}});
   vm.runInContext(sw,ctx);
   let pending;const event={waitUntil:p=>{pending=p}};
   listeners.get('install')(event);await assert.rejects(pending,/asset unavailable/);assert.equal(removed.length,0);
@@ -102,5 +106,5 @@ test('candidate PWA declares complete local assets and rejects forced activation
   const html=readFileSync(new URL('../www/index.html',import.meta.url),'utf8');
   for(const [,path] of html.matchAll(/<script src="([^"]+)"/g))assert.ok(requested.includes('https://example.invalid/vida/'+path),path);
   listeners.get('activate')(event);await pending;
-  assert.deepEqual(removed,['vidaplus-1.8.5','vidaplus-1.9.0']);
+  assert.deepEqual(removed,historicalCaches);
 });
