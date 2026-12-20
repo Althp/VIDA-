@@ -238,6 +238,32 @@ function initAuroraMobile(tabbar) {
   document.addEventListener('focusout', () => requestAnimationFrame(update));
 }
 
+// Desktop shortcuts reuse the existing dialogs; no additional storage or writes.
+function initAuroraDesktop() {
+  const app = document.getElementById('app');
+  const views = document.getElementById('views');
+  if (ISOLATED_V5_APP || !app || !views || app.querySelector('.aurora-desktop-header')) return;
+  const header = document.createElement('header');
+  header.className = 'aurora-desktop-header';
+  header.setAttribute('aria-label','Atalhos do Vida+');
+  header.innerHTML = '<span class="aurora-desktop-brand">VIDA+</span><div class="aurora-desktop-actions">' +
+    '<button class="btn ghost" type="button" data-desktop-action="search">' + icon('search') + 'Buscar</button>' +
+    '<div class="aurora-desktop-sync"><small id="desktop-sync-last"></small><button class="btn ghost" type="button" data-desktop-action="sync" aria-describedby="desktop-sync-last">' + icon('cloud') + 'Sincronizar</button></div>' +
+    '<button class="btn primary" type="button" data-desktop-action="add">' + icon('plus') + 'Novo</button></div>';
+  const stamp = header.querySelector('#desktop-sync-last');
+  stamp.textContent = typeof driveLastSyncLabel === 'function' ? driveLastSyncLabel() : 'Sincronização indisponível';
+  header.addEventListener('click', e => {
+    const button = e.target.closest('[data-desktop-action]');
+    // Do not replace an existing dialog (which may contain an unsaved draft).
+    if (!button || document.querySelector('#sheet-root .sheet')) return;
+    if (button.dataset.desktopAction === 'search') openGlobalSearch();
+    else if (button.dataset.desktopAction === 'sync' && typeof openDriveSyncSheet === 'function') openDriveSyncSheet();
+    else if (button.dataset.desktopAction === 'add') openAddSheet();
+  });
+  app.insertBefore(header, views);
+  app.classList.add('aurora-desktop-ready');
+}
+
 function init() {
   try { assertWritableLegacyStorage(); } catch (_) {
     renderProtectedBase(); registerServiceWorker(); return;
@@ -253,6 +279,7 @@ function init() {
     });
   }
   initAuroraMobile(tabbar);
+  initAuroraDesktop();
   const fab = document.getElementById('fab');
   if (fab) fab.addEventListener('click', openAddSheet);
   bindImportFile();
