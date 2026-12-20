@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {webcrypto} from 'node:crypto';
 import {actualOAuthStorage,createActualSync} from './vida-v5-actual-sync.mjs';
-import {createUIAdapter} from './vida-v5-app.mjs';
+import {JSDOM} from 'jsdom';
+import {canRefreshActualUI,createUIAdapter} from './vida-v5-app.mjs';
 import {requestLabToken} from './vida-v5-oauth.mjs';
 import {LAB_PREFIX} from '../www/js/vida-v5-runtime.mjs';
 const memory=()=>{const m=new Map([['vidaplus.v2','original']]);return {m,getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)}};
@@ -39,4 +40,43 @@ test('manual and automatic use same adapter, update revision after failure, and 
   outcome='synced';assert.equal((await c.manual()).status,'synced');assert.equal(adapter.revision(),4);
   outcome='quarantined';assert.equal((await c.auto.tick()).status,'quarantined');assert.equal((await c.auto.tick()).status,'skipped');
   valid=false;assert.equal((await c.manual()).status,'paused');assert.equal(calls,4);assert.deepEqual(reports,['synced','paused','synced','quarantined','paused']);
+});
+
+test('real view guard permits all clean areas while preserving only active drafts and reviews',()=>{
+  const doc=new JSDOM('<dialog id="actual-ui-review"></dialog><div id="sheet-root"></div><div id="view-finance"><input data-close-account value="10,00"><input type="search" id="txn-search"><div id="panel" data-sync-draft="false"></div></div><div id="view-assistant"><input id="chat-input"></div><div id="view-tasks"><input id="quick-task-input"></div><div id="view-agenda"></div>').window.document;
+  const ready=tab=>canRefreshActualUI(doc,tab);
+  for(const tab of ['finance','assistant','tasks','agenda'])assert.equal(ready(tab),true);
+  const close=doc.querySelector('[data-close-account]');close.value='20,00';assert.equal(ready('finance'),false);assert.equal(ready('agenda'),true);
+  close.value=close.defaultValue;assert.equal(ready('finance'),true);
+  const search=doc.querySelector('#txn-search');search.value='filtro';search.focus();assert.equal(ready('finance'),true);
+  const panel=doc.querySelector('#panel');panel.dataset.syncDraft='true';assert.equal(ready('finance'),false);panel.dataset.syncDraft='false';
+  const chat=doc.querySelector('#chat-input');chat.value='rascunho';assert.equal(ready('assistant'),false);chat.value='';chat.focus();assert.equal(ready('assistant'),false);assert.equal(canRefreshActualUI(doc,'assistant',{manual:true}),true);chat.value='rascunho';assert.equal(canRefreshActualUI(doc,'assistant',{manual:true}),false);chat.value='';chat.blur();assert.equal(ready('assistant'),true);
+  const task=doc.querySelector('#quick-task-input');task.value='rascunho';assert.equal(ready('tasks'),false);task.value='';
+  doc.querySelector('#actual-ui-review').setAttribute('open','');assert.equal(ready('agenda'),false);doc.querySelector('#actual-ui-review').removeAttribute('open');
+  doc.querySelector('#sheet-root').append(doc.createElement('div'));assert.equal(ready('finance'),false);
+});
+
+test('manual and automatic reach the same Drive route from every clean area; drafts never upload or refresh',async()=>{
+  const doc=new JSDOM('<dialog id="actual-ui-review"></dialog><div id="sheet-root"></div><div id="view-finance"><input data-close-account value=""><div id="panel" data-sync-draft="false"></div></div><div id="view-assistant"><input id="chat-input"></div><div id="view-tasks"><input id="quick-task-input"></div><div id="view-agenda"></div>').window.document;
+  let tab='finance',state={revision:0},uploads=0,refreshes=0;
+  const adapter=createUIAdapter({},state,async()=>true,()=>refreshes++);
+  const runtime={get:()=>state,previewLedger(){},saveLedger(){},async syncDrive(){uploads++;state={revision:state.revision+1};return {status:'synced'}}};
+  const controller=createActualSync({runtime,adapter,connection:{transport:{},valid:()=>true},ready:options=>canRefreshActualUI(doc,tab,options),schedule:()=>1,cancel:()=>{}});
+  controller.auto.start();
+  for(const area of ['finance','assistant','tasks','agenda']){
+    tab=area;
+    assert.equal((await controller.manual()).status,'synced');
+    assert.equal((await controller.auto.tick()).status,'synced');
+  }
+  assert.equal(uploads,8);assert.equal(refreshes,8);
+  for(const [area,selector] of [['finance','[data-close-account]'],['assistant','#chat-input'],['tasks','#quick-task-input']]){
+    tab=area;const input=doc.querySelector(selector);input.value='rascunho';const before=uploads,priorRefresh=refreshes;
+    assert.equal((await controller.auto.tick()).status,'skipped');
+    assert.equal((await controller.manual()).status,'paused');
+    assert.equal(input.value,'rascunho');assert.equal(uploads,before);assert.equal(refreshes,priorRefresh);
+    input.value='';assert.equal((await controller.manual()).status,'synced');
+  }
+  tab='finance';doc.querySelector('#panel').dataset.syncDraft='true';
+  assert.equal((await controller.manual()).status,'paused');assert.equal(uploads,11);
+  assert.equal((await controller.auto.tick()).status,'skipped');
 });

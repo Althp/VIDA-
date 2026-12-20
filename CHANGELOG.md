@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.13 — Candidato 7D (correção de sincronização)
+
+- Sincronização manual e automática em todas as áreas integradas da homologação, inclusive Finanças, Cartões, Faturas e Assessor.
+- Proteção específica dos rascunhos e revisões; descarte explícito de rascunhos especializados; clique manual compatível com foco persistente no Safari.
+- 227 testes locais aprovados; E2E ampliado, execução no Chromium e validação física/Drive real pendentes. Produção V4 inalterada; sem merge ou migração.
+
 ## 1.8.12 — Candidato 7D (P3/P4)
 
 - Sincronização manual e automática de 60 segundos no shell real V5 isolado; sem reautorização automática, sem sobrescrever rascunhos e sem sincronização em segundo plano.

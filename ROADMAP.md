@@ -523,3 +523,5 @@ Execução em branches isoladas e PRs com revisão, sem merge pelo agente. 7A–
 
 
 **Continuação 7D — proposta 1.8.12 (P3/P4):** sincronização manual/automática (60 s) no shell real V5 somente em rota de homologação OAuth, com identidade e namespace por pasta/aparelho, bloqueio de Client ID produtivo, verificação de pasta, token em memória, atualização de estado após falha e ancestral confirmado obrigatório. 225 testes locais; protocolo GIS/Drive simulado em Chromium. OAuth/Drive **reais** e homologação física ainda pendentes de credencial/teste humano. Consultar [docs/CICLO-7D-SYNC-OAUTH-REAL.md](docs/CICLO-7D-SYNC-OAUTH-REAL.md). Sem merge, promoção ou migração.
+
+**Correção 7D — proposta 1.8.13:** sincronização manual/automática sem bloqueio por área integrada, com proteção de rascunhos e revisões; 227 testes locais aprovados. Validação E2E e confirmação física com Drive real seguem gates. Homologação isolada autorizada; sem merge ou migração produtiva.

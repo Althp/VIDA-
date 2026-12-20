@@ -10,7 +10,7 @@ export function syntheticCards() {
 }
 const brl=n=>n===null?'Não informado':new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(n/100);
 export function mountCardsLab(root,{initial=syntheticCards(),asOf='2026-12-18',now=()=>new Date().toISOString(),onCommit=null,uid=null}={}) {
-  let db=JSON.parse(JSON.stringify(initial)),selected=db.cardProfiles[0]?.id,preview=null,counter=0;
+  let db=JSON.parse(JSON.stringify(initial)),selected=db.cardProfiles[0]?.id,preview=null,dirty=false,counter=0;
   const makeId=uid||(()=>{let id;do{id='lab-'+(++counter)}while(db.accounts.some(a=>a.id===id)||db.cardLimitAdjustments.some(a=>a.id===id));return id;});
   const $=id=>root.querySelector('#'+id);
   const val=id=>$(id).value;
@@ -76,6 +76,9 @@ export function mountCardsLab(root,{initial=syntheticCards(),asOf='2026-12-18',n
   $('filter').onchange=()=>{discard();render()};
   $('operation').onchange=()=>{discard();loadFields();say('')};
   $('card-form').oninput=discard;
+  const markEdited=()=>{dirty=true;};
+  $('card-form').addEventListener('input',markEdited);
+  $('card-form').addEventListener('change',markEdited);
   $('card-form').onsubmit=e=>{
     e.preventDefault();discard();
     try{
@@ -96,11 +99,11 @@ export function mountCardsLab(root,{initial=syntheticCards(),asOf='2026-12-18',n
   $('cancel').onclick=()=>{discard();say('Alteração cancelada.')};
   $('confirm').onclick=()=>{
     if(!preview)return;
-    const p=preview, finish=next=>{db=next;selected=p.summary.id;discard();$('filter').value='all';render();loadFields();say('Alteração confirmada somente na base de homologação.')}, fail=e=>{discard();say(e.message)};
+    const p=preview, finish=next=>{db=next;selected=p.summary.id;discard();$('filter').value='all';render();loadFields();say('Alteração confirmada somente na base de homologação.');dirty=false;root.dispatchEvent(new root.ownerDocument.defaultView.Event('vida-draft-state'))}, fail=e=>{discard();say(e.message)};
     try{if(onCommit){$('confirm').disabled=true;Promise.resolve(onCommit(p)).then(finish,fail).finally(()=>$('confirm').disabled=false);}
       else finish(confirmCardChange(db,p,{confirmed:true}));}catch(e){fail(e)}
   };
   render();loadFields();
-  return {snapshot:()=>JSON.parse(JSON.stringify(db))};
+  return {snapshot:()=>JSON.parse(JSON.stringify(db)),hasDraft:()=>dirty||preview!==null||val('reported')!==''};
 }
 if(typeof document!=='undefined'&&document.querySelector('#cards-lab'))mountCardsLab(document.querySelector('#cards-lab'));

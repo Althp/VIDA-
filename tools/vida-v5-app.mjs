@@ -59,6 +59,23 @@ export function createUIAdapter(forms,initial,review,onState=()=>{},onFinish=()=
   };
 }
 
+// Only a refresh of the active view can discard an inline edit. Navigation
+// controls and saved values are not drafts; hidden views are not refreshed.
+export function canRefreshActualUI(doc,tab,{manual=false}={}){
+  if(doc.getElementById('actual-ui-review')?.open||doc.getElementById('sheet-root')?.firstChild)return false;
+  const view=doc.getElementById('view-'+tab);
+  if(!view)return false;
+  if(view.querySelector('[data-sync-draft="true"]'))return false;
+  if([...view.querySelectorAll('#quick-task-input,#chat-input')].some(el=>el.value!==''))return false;
+  if([...view.querySelectorAll('[data-close-account]')].some(el=>el.value!==el.defaultValue))return false;
+  // An explicit manual request may refresh clean controls even on Safari,
+  // where clicking a button does not necessarily move focus.
+  if(manual)return true;
+  // The timer must not remove a focused editor/keyboard even when empty.
+  const active=doc.activeElement;
+  return !(view.contains(active)&&active.matches('input:not([type=search]),textarea,select,[contenteditable=true]'));
+}
+
 async function boot(){
   if(!ISOLATED_V5_APP)throw Error('Acesso restrito à homologação local');
   const status=document.getElementById('actual-ui-status');
@@ -130,8 +147,18 @@ async function boot(){
         revision=next.revision;return next.db;
       }finally{app.inert=false;}
     };
-    if(cards)mountCardsLab(root,{initial:db,asOf:todayISO(),uid:()=>crypto.randomUUID(),onCommit});
-    else mountInvoicesLab(root,{initial:db,referenceDate:todayISO(),onCommit});
+    const panel=cards?mountCardsLab(root,{initial:db,asOf:todayISO(),uid:()=>crypto.randomUUID(),onCommit}):
+      mountInvoicesLab(root,{initial:db,referenceDate:todayISO(),onCommit});
+    const discard=document.createElement('button');
+    discard.type='button';discard.className='btn ghost';discard.textContent='Descartar rascunho do painel';
+    discard.hidden=true;root.append(discard);
+    const markDraft=()=>{const dirty=panel.hasDraft();root.dataset.syncDraft=String(dirty);discard.hidden=!dirty;};
+    root.addEventListener('input',markDraft);root.addEventListener('change',markDraft);
+    root.addEventListener('click',markDraft);
+    root.addEventListener('submit',markDraft);
+    root.addEventListener('vida-draft-state',markDraft);
+    discard.onclick=()=>{if(!adapter.busy())refresh();};
+    markDraft();
   }};
   globalThis.VidaV5Panels.associate=()=>{
     const transfers=db.transactions.filter(t=>t.type==='transfer'&&db.cardProfiles.some(p=>p.accountId===t.toAccountId));
@@ -221,12 +248,7 @@ async function boot(){
   });
   document.getElementById('app').inert=false;
   switchTab('tasks');
-  if(connection)mountActualSync(document,{runtime,adapter,connection,canRefresh:()=>{
-    if(dialog.open||document.getElementById('sheet-root').firstChild)return false;
-    if(state.tab==='finance'||state.tab==='assistant')return false; // inline drafts and specialized previews
-    if(document.activeElement?.matches('input:not(#actual-sync-auto),textarea,select,[contenteditable=true]'))return false;
-    return !document.querySelector('#quick-task-input')?.value;
-  },refresh});
+  if(connection)mountActualSync(document,{runtime,adapter,connection,canRefresh:options=>canRefreshActualUI(document,state.tab,options),refresh});
 }
 if(typeof document!=='undefined')boot().catch(e=>{
   document.getElementById('actual-ui-status').textContent='Bloqueado: '+e.message;

@@ -43,7 +43,7 @@ export function prepareActualOAuth(doc,storage){
 export function createActualSync({runtime,adapter,connection,ready,report=()=>{},setBusy=()=>{},schedule,cancel}){
   const routes=createV5OperationalRoutes(runtime,connection.transport);
   async function sync(automatic=false){
-    need(ready()&&!adapter.busy(),'Feche revisões e rascunhos antes de sincronizar');
+    need(ready({manual:!automatic})&&!adapter.busy(),'Feche revisões e rascunhos antes de sincronizar');
     need(connection.valid(),'Autorização expirada; reconecte a homologação');
     return adapter.synchronize(async()=>{
       setBusy(true);
@@ -64,7 +64,7 @@ export function createActualSync({runtime,adapter,connection,ready,report=()=>{}
 export function mountActualSync(doc,{runtime,adapter,connection,canRefresh,refresh}){
   const $=id=>doc.getElementById(id),app=$('app'),status=$('actual-sync-status'),toggle=$('actual-sync-auto'),manual=$('actual-sync-now');
   const stamp=()=>{const last=runtime.get().lastSync;$('actual-sync-last').textContent=last?'Último envio confirmado: '+new Date(last).toLocaleString('pt-BR'):'Nenhum envio confirmado neste aparelho';};
-  const ready=()=>doc.visibilityState==='visible'&&doc.defaultView.navigator.onLine&&!app.inert&&canRefresh();
+  const ready=options=>doc.visibilityState==='visible'&&doc.defaultView.navigator.onLine&&!app.inert&&canRefresh(options);
   let lastRevision=adapter.revision();
   const report=r=>{
     if(adapter.revision()!==lastRevision){lastRevision=adapter.revision();refresh()}

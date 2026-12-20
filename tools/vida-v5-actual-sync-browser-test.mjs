@@ -62,6 +62,27 @@ try{
     await page.uncheck('#actual-sync-auto');
     await quick('Offline preservada');deny=true;await sync('HTTP 401');deny=false;
     assert.ok((await db()).tasks.some(t=>t.title==='Offline preservada'));await sync();
+    // Saved financial transactions upload directly from Finance.
+    await page.click('[data-tab=finance]');await page.click('#fab');
+    await page.fill('#tx-amount','20,00');await page.fill('#tx-note','Despesa sync fictícia');await page.click('#tx-save');
+    await page.click('[data-lab-approve]');await page.waitForFunction(()=>!document.querySelector('#sheet-root').firstChild);
+    await sync();assert.ok(JSON.parse(JSON.parse([...files.values()].at(-1).raw).raw).transactions.some(t=>t.note==='Despesa sync fictícia'));
+    // Inline financial draft pauses without losing a typed amount.
+    await page.click('[data-fintab=fechamentos]');await page.fill('[data-close-account]','12,34');
+    const cleanWrites=writes;await sync('Feche revisões');assert.equal(await page.inputValue('[data-close-account]'),'12,34');assert.equal(writes,cleanWrites);
+    await page.click('[data-close-save]');await page.click('[data-lab-approve]');await page.waitForFunction(()=>!document.querySelector('#actual-ui-review').open);
+    await page.check('#actual-sync-auto');await page.clock.fastForward(60000);await page.waitForFunction(()=>document.querySelector('#actual-sync-status').textContent.includes('Envio confirmado'));assert.equal(writes,cleanWrites+1);
+    await page.uncheck('#actual-sync-auto');
+    await page.click('[data-fintab=cartoes]');await sync('nenhum envio');
+    await page.fill('#name','Rascunho cartão');await sync('Feche revisões');assert.equal(await page.inputValue('#name'),'Rascunho cartão');
+    await page.getByRole('button',{name:'Descartar rascunho do painel'}).click();await sync('nenhum envio');
+    await page.click('[data-fintab=faturas]');await sync('nenhum envio');
+    await page.click('[data-tab=assistant]');await page.fill('#chat-input','Rascunho assessor');await sync('Feche revisões');assert.equal(await page.inputValue('#chat-input'),'Rascunho assessor');
+    await page.fill('#chat-input','Qual meu saldo?');await page.press('#chat-input','Enter');await page.click('[data-lab-approve]');await page.waitForFunction(()=>!document.querySelector('#actual-ui-review').open);
+    await sync();assert.ok(JSON.parse(JSON.parse([...files.values()].at(-1).raw).raw).chat.some(t=>t.text==='Qual meu saldo?'));
+    await page.check('#actual-sync-auto');await page.clock.fastForward(60000);await page.waitForFunction(()=>document.querySelector('#actual-sync-status').textContent.includes('nenhum envio'));await page.uncheck('#actual-sync-auto');
+    await page.click('[data-tab=agenda]');await sync('nenhum envio');await page.click('[data-tab=tasks]');
+
   }
   const keys=await page.evaluate(()=>Object.keys(localStorage));assert.ok(keys.every(k=>k==='vidaplus.v2'||k.startsWith('vidaplus.oauth-homologacao.actual.test-folder.')));
   assert.ok(!(await page.evaluate(()=>JSON.stringify(localStorage))).includes('fake-token'));assert.equal(await page.evaluate(()=>localStorage.getItem('vidaplus.v2')),'PRODUCTION-SENTINEL');
