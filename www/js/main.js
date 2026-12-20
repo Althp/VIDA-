@@ -191,6 +191,43 @@ function renderProtectedBase() {
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   });
 }
+// Aurora mobile navigation is presentation-only. Reuse the existing Drive dialog.
+function initAuroraMobile(tabbar) {
+  if (tabbar && !tabbar.querySelector('.mobile-drive-tab')) {
+    const drive = document.createElement('button');
+    drive.type = 'button';
+    drive.className = 'tab mobile-drive-tab';
+    drive.setAttribute('aria-label', 'Abrir sincronização do Google Drive');
+    drive.innerHTML = icon('cloud') + '<span>Drive</span>';
+    drive.addEventListener('click', () => {
+      if (typeof openDriveSyncSheet === 'function') openDriveSyncSheet();
+    });
+    tabbar.appendChild(drive);
+  }
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const root = document.documentElement;
+  const update = () => {
+    const field = document.activeElement;
+    const editing = field && field.matches('textarea, input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=file]), [contenteditable=true]');
+    const keyboard = window.innerWidth < 768 && editing && Math.abs(vv.scale - 1) < 0.02 && window.innerHeight - vv.height > 120;
+    if (keyboard) {
+      root.style.setProperty('--mobile-vv-height', vv.height + 'px');
+      root.style.setProperty('--mobile-vv-top', vv.offsetTop + 'px');
+      root.setAttribute('data-mobile-keyboard', '');
+    } else {
+      root.removeAttribute('data-mobile-keyboard');
+      root.style.removeProperty('--mobile-vv-height');
+      root.style.removeProperty('--mobile-vv-top');
+    }
+  };
+  vv.addEventListener('resize', update);
+  vv.addEventListener('scroll', update);
+  window.addEventListener('resize', update);
+  document.addEventListener('focusin', update);
+  document.addEventListener('focusout', () => requestAnimationFrame(update));
+}
+
 function init() {
   try { assertWritableLegacyStorage(); } catch (_) {
     renderProtectedBase(); registerServiceWorker(); return;
@@ -201,10 +238,11 @@ function init() {
   const tabbar = document.getElementById('tabbar');
   if (tabbar) {
     tabbar.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-tab]');
+      const b = e.target.closest('.tab[data-tab]');
       if (b) switchTab(b.dataset.tab);
     });
   }
+  initAuroraMobile(tabbar);
   const fab = document.getElementById('fab');
   if (fab) fab.addEventListener('click', openAddSheet);
   bindImportFile();
