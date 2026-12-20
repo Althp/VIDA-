@@ -2,7 +2,7 @@
 
 Site (PWA): **https://althp.github.io/VIDA-/** — repo: `Althp/VIDA-` (público).
 
-**Versão candidata 1.9.4 — VIDA+ Glass Aurora (P10.5):** consolidação de acessibilidade e responsividade, distribuição bloqueada até aprovação específica. **Produção: 1.9.3**, autorizada em 20/12/2026 e publicada via GitHub Pages. V4 ativo, migração V5 desativada e verificações físicas pendentes.
+**Versão 1.9.4 — VIDA+ Glass Aurora (P10.5):** publicação V4 autorizada pelo proprietário em 20/12/2026 após apresentação do PR #53, condicionada ao CI e deploy do GitHub Pages. Verificações físicas continuam pendentes. V4 ativo, migração V5 desativada. Confirme a versão servida no endereço do PWA acima.
 
 App completo em HTML/CSS/JS (mobile-first, em português) empacotado para iOS com Capacitor. Os dados ficam no aparelho (`localStorage`) e podem ser sincronizados opcionalmente com uma pasta privada do Google Drive.
 
