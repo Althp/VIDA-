@@ -10,6 +10,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Preflight V4 needs the prior deployed commit.
 
       - name: Configurar Node
         uses: actions/setup-node@v4
@@ -22,3 +24,6 @@ jobs:
 
       - name: Rodar testes
         run: npm test
+
+      - name: Pré-publicação V4 (dados fictícios)
+        run: node --test tools/v4-publication-preflight.mjs
