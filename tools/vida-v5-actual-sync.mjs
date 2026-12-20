@@ -117,9 +117,9 @@ export function mountActualSync(doc,{runtime,adapter,connection,canRefresh,refre
     status.textContent=r.status==='synced'?(r.uploaded===false?'Revisado: nenhum envio necessário.':'Envio confirmado ao Drive de teste.'):r.status==='quarantined'?'Conflito em quarentena. Revise os registros ou exporte na Central de segurança.':'Sincronização pausada: '+(r.message||r.status);
     if(r.status!=='synced'){toggle.checked=false;controller.auto.stop()}
   };
-  const controller=createActualSync({runtime,adapter,connection,ready,report,setBusy:value=>{app.inert=value;$('actual-oauth-disconnect').disabled=value;status.textContent=value?'Sincronizando…':status.textContent}});
+  const controller=createActualSync({runtime,adapter,connection,ready,report,setBusy:value=>{app.inert=value;manual.disabled=value;reviewButton.disabled=value;$('actual-oauth-disconnect').disabled=value;status.textContent=value?'Sincronizando…':status.textContent}});
   $('actual-sync-controls').hidden=false;stamp();showAvailable();
-  manual.onclick=()=>controller.manual();
+  manual.onclick=()=>controller.manual().catch(e=>{status.textContent=e.message;});
   reviewButton.onclick=()=>{
     if(!ready({manual:true})||adapter.busy()){status.textContent='Feche revisões e rascunhos antes de revisar o conflito.';return;}
     const plan=buildDriveReview(runtime.get());if(!plan)return;
@@ -142,7 +142,7 @@ export function mountActualSync(doc,{runtime,adapter,connection,canRefresh,refre
       if(confirm.disabled)return;
       const choices=Object.fromEntries(selections.map(([key,select])=>[key,select.value]));
       dialog.close();if(runtime.get().revision!==plan.revision){status.textContent='Revisão alterada; reabra o conflito.';return;}
-      void controller.manual({choices,reviewDigests:plan.digests,reviewRevision:plan.revision});
+      void controller.manual({choices,reviewDigests:plan.digests,reviewRevision:plan.revision}).catch(e=>{status.textContent=e.message;});
     };
     dialog.append(cancel,confirm);dialog.showModal();
   };

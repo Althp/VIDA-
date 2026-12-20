@@ -70,6 +70,21 @@ async function verifyHistory(files,cryptoProvider){
 
 const headRefs=heads=>heads.map(({device,fileId,digest})=>({device,fileId,digest})).sort((a,b)=>a.device.localeCompare(b.device));
 const sortedFiles=files=>[...files].sort((a,b)=>a.fileId.localeCompare(b.fileId));
+// Never silently drop a file in a reserved namespace: its unreadable or
+// malformed metadata may conceal a head, a fork or a legacy writer.
+function reservedFiles(files,prefix,folderId){
+  const selected=[],ids=new Set();
+  for(const f of files){
+    need(typeof f?.name==='string','Metadados Drive incompletos; revisão obrigatória');
+    if(!f.name.startsWith(prefix))continue;
+    need(f.name.length>prefix.length+5&&f.name.endsWith('.json')&&f.mimeType==='application/json'&&
+      Array.isArray(f.parents)&&f.parents.includes(folderId)&&typeof f.id==='string'&&f.id.length>0&&!ids.has(f.id),
+      'Arquivo de namespace reservado inválido ou duplicado; revisão obrigatória');
+    ids.add(f.id);selected.push(f);
+  }
+  return selected;
+}
+
 // Independent read-only verification of an exported checkpoint; it is never
 // a Drive checkpoint that authorizes truncation or a replacement of the base.
 export async function verifyDriveCheckpoint(raw,cryptoProvider=globalThis.crypto){
@@ -106,10 +121,11 @@ export function createDriveV5Transport({fetcher=globalThis.fetch,token,folderId,
       page=result.nextPageToken||'';
       need(!page||!pages.has(page),'Paginação V5 inválida');if(page)pages.add(page);
     }while(page);
-    return found.filter(f=>f.name?.startsWith(PREFIX)&&f.name?.endsWith('.json')&&f.mimeType==='application/json'&&f.parents?.includes(folderId));
+    return reservedFiles(found,PREFIX,folderId);
   };
-  async function readHistory(bounded=true){
+  async function readHistory(bounded=true,forPublish=false){
     const files=await list(),entries=[];let bytes=0;
+    if(forPublish)need(files.length<V5_SNAPSHOT_LIMIT,'Limite de retenção V5 atingido após nova leitura; nenhum envio');
     for(const file of files){
       const raw=await request(`${api}/files/${encodeURIComponent(file.id)}?alt=media`).then(r=>r.text());
       bytes+=new TextEncoder().encode(raw).length;
@@ -132,10 +148,10 @@ export function createDriveV5Transport({fetcher=globalThis.fetch,token,folderId,
       page=result.nextPageToken||'';need(!page||!pages.has(page),'Paginação V4 inválida');if(page)pages.add(page);
     }while(page);
     const snapshots=[];let bytes=0;
-    for(const file of files.filter(f=>f.name?.startsWith('vida-plus-device-')&&f.name?.endsWith('.json')&&f.mimeType==='application/json'&&f.parents?.includes(folderId))){
+    for(const file of reservedFiles(files,'vida-plus-device-',folderId)){
       const raw=await request(`${api}/files/${encodeURIComponent(file.id)}?alt=media`).then(r=>r.text());
       bytes+=new TextEncoder().encode(raw).length;need(bytes<=CHECKPOINT_MAX_BYTES,'Histórico V4 excede limite de memória; revisão especializada necessária');
-      need(readSchema(raw).version===4,'Arquivo legado alterado ou incompatível; revisão obrigatória');
+      const db=readSchema(raw);need(db.version===4,'Arquivo legado alterado ou incompatível; revisão obrigatória');inventory(db);validatePersistedLegacy(db);
       snapshots.push({fileId:file.id,raw,digest:await digest(raw,cryptoProvider)});
     }
     return snapshots;
@@ -155,10 +171,12 @@ export function createDriveV5Transport({fetcher=globalThis.fetch,token,folderId,
     return {count:files.length,warning:files.length>=V5_SNAPSHOT_WARNING,blocked:files.length>=V5_SNAPSHOT_LIMIT,limit:V5_SNAPSHOT_LIMIT,policy:'retain-all'};
   }
   async function publish(raw,expectedParent='',observed=[]){
+    need(typeof raw==='string'&&new TextEncoder().encode(raw).length<=CHECKPOINT_MAX_BYTES,'Snapshot excede limite de memória; nenhum envio');
     const candidate=readSchema(raw);need(candidate.version===5,'Apenas snapshots V5');
     inventory(candidate);validatePersistedLegacy(candidate);
     need(!(await retention()).blocked,'Limite de retenção V5 atingido; nenhum snapshot apagado. Exporte e revise o histórico.');
-    const heads=await observe(),own=heads.find(h=>h.device===device);
+    const {heads,entries}=await readHistory(true,true),own=heads.find(h=>h.device===device);
+    need(entries.length<V5_SNAPSHOT_LIMIT,'Limite de retenção V5 atingido após nova leitura; nenhum envio');
     need((own?device+':'+own.fileId:'')===expectedParent,'Outra aba ou aparelho alterou este histórico; sincronize novamente');
     need(validRefs(observed)&&observed.every(r=>r.device!==device),'Referências causais inválidas');
     const available=new Map(heads.flatMap(h=>[h,...h.history]).map(h=>[refKey(h),h]));
@@ -171,6 +189,8 @@ export function createDriveV5Transport({fetcher=globalThis.fetch,token,folderId,
     const snapshot={format:'vida-v5-immutable-1',device,parent:expectedParent,digest:hash,raw,observed};
     snapshot.causalDigest=await digest(canonical(receiptBody(snapshot)),cryptoProvider);
     const value=JSON.stringify(snapshot);
+    const bytes=new TextEncoder().encode(value).length+entries.reduce((sum,e)=>sum+new TextEncoder().encode(e.bytes).length,0);
+    need(bytes<=CHECKPOINT_MAX_BYTES,'Envio excederia o limite de leitura do histórico; preserve e revise os arquivos');
     const boundary='vida_v5_'+uuid.replace(/-/g,'');
     const metadata=JSON.stringify({name,mimeType:'application/json',parents:[folderId]});
     const body=`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${value}\r\n--${boundary}--`;

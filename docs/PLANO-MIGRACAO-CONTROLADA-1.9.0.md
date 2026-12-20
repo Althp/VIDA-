@@ -1,5 +1,5 @@
 # VIDA+ 1.9.0 — Plano de migração controlada V4 → V5
-Data: 20/12/2026. Status: **RC2 autorizada e implementada em branch candidata; sem autorização de merge, deploy de produção ou migração**.
+Data: 20/12/2026. Status: **RC3 autorizada e implementada em branch candidata; sem autorização de merge, deploy de produção ou migração**.
 
 ## 1. Evidências e decisão atual
 
@@ -76,3 +76,37 @@ Aprovar somente a implementação de **1.9.0-RC1 — ponte V4/V5 e distribuiçã
 - **Recuperação:** quota/readback inválido bloqueia o commit; interrupção antes ou depois da preparação mantém COMMIT_PENDING até retomada explícita; conteúdo de preparação conflitante pausa e não é sobrescrito. Repetir confirmação não duplica registro. Reversão simulada exige V5 sem edição e sem envio, preservando ambos os formatos; caso contrário, fica bloqueada. A Central permite executar o fluxo feliz completo, testar passos e conflitos, reabrir cenários e exportar evidências fictícias. Nenhum envio real é feito pelo ensaio.
 - **Evidências locais:** 93 smoke + 28 UI + 166 módulos = 287 casos (17 novos RC2), incluindo JSDOM da Central, concorrência, revisão antiga, aparelho offline/desconhecido, falhas de backup, reinício, recuperação/rollback e preservação das chaves reais e da homologação em uso. A validação física RC1 não foi declarada: permanece pendente, juntamente com RC2 no Safari/PWA e Drive real; um teste JS não substitui esses gates.
 - **Limitação mandatória:** não existe fence global confiável entre perfis/dispositivos antigos no Drive. A coordenação é um modelo local com cenários fictícios, não prova de exclusão distribuída. Em produção futura, sem inventário e congelamento comprovados de todos os escritores, NO-GO. Não realizar merge nem distribuição/ativação V5 produtiva; RC3 é uma fase posterior de prontidão, condicionada à validação física e autorização separada.
+
+
+## 9. RC3 — auditoria técnica de prontidão (20/12/2026)
+
+**Decisão:** candidato técnico RC3, NO-GO para distribuição e ativação em produção. Nenhuma verificação física nova foi confirmada. Não antecipar a migração nem substituir a revisão humana por diagnósticos automatizados.
+
+| Achado na revisão RC2 | Correção RC3 | Evidência |
+|---|---|---|
+| Arquivo Drive com nome reservado e metadados incompatíveis era descartado da listagem | Falha fechada para metadados inválidos/duplicados dos namespaces V4/V5; validação de inventário e tombstones legados | Mock HTTP: ausência de upload e preservação do arquivo |
+| Réplica V4 podia reaparecer entre observação e tentativa de envio V5 | Segunda observação com digest/IDs verificados antes de aceitar ou publicar; divergências em quarentena | Injeção de escritor V4 tardio e digest forjado; sem envio |
+| Limite de snapshots podia ser alcançado após primeira leitura; novo snapshot poderia ultrapassar memória da leitura seguinte | Rechecagem do limite 500 antes de ler mídias, verificação de bytes do histórico mais o candidato antes de POST | Crescimento concorrente e payload excessivo bloqueados; 400/500 e 32 MiB continuam limites conservadores |
+| Shell HTTPS com query de navegação podia escapar do cache versionado | Navegações para raiz com query usam a mesma versão instalada; URLs de script/API com query não são cacheadas | Teste de worker com navegação e rede não interceptada |
+| Rascunho agregado com linhas inválidas/duplicadas podia falhar na UI ou ser sobrescrito | Validação do arquivo antes de ler/alterar; corrupção bloqueia, não apaga; Central de rascunhos respeita guarda de navegação | Fixtures corrompidas preservadas |
+| Botão manual de sync podia receber clique durante sync automático | Controles de sync/revisão desabilitados durante operação e erro assíncrono tratado | Regressão de concorrência existente |
+| Workflow Pages acionável manualmente em branch candidata | Condição explícita refs/heads/main no job deploy; workflow de testes do PR permanece | Teste estático de gate, main não alterada |
+
+### Central de Prontidão
+- Diagnóstico somente leitura da homologação: gate de código, schema, conservação financeira/categorias, quarentena, referências SHA-256, par V4/V5, restauração em memória, estimativa local, rascunhos, capacidades/browser e estabilidade da revisão. Se a revisão muda, resultados anteriores perdem validade. Volumes acima do alerta requerem análise especializada.
+- Checklist exportável sem registros, valores financeiros, tokens, IDs de arquivos ou bytes de backup; nenhum botão autoriza distribuição ou ativação. O CI e as confirmações externas não são inferidos pela interface. Resultados locais não confirmam quota real nem atualização física.
+- Regres­são local: 93 smoke + 28 UI + 180 módulos = **301 testes**, 14 novos em relação à RC2, além do worker existente ampliado. Casos cobrem paridade previamente existente, integridade, locks, recuperação, namespaces, proteção do workflow, UI JSDOM e controle fail-closed da prontidão.
+
+### Gates definitivos para futura distribuição V4
+1. CI do candidato final verde conferido no PR, proteções da main verificadas, revisão de alterações concluída.
+2. RC1, RC2 e RC3 físicos: iPhone/Safari/PWA, atualização sem perda de dados e rascunhos, operação offline/reconexão; pelo menos outro navegador/dispositivo usado.
+3. Homologação Drive real: OAuth, dois dispositivos, primeira/última sync, edição/exclusão e conflito, expiração/permissão, falha de rede e recuperação de backup. Verificar manualmente capacidade e retenção; revisar notificações/vibração nativas ou decidir escopo explicitamente.
+4. Paridade física dos fluxos críticos V4/V5 de todas as áreas, backup/restauração e resultado sem falha crítica. Aprovação expressa do proprietário para distribuição somente V4 e posterior merge pelo proprietário.
+
+### Gates adicionais para futura ativação V5
+5. Inventário privado de instalações e versões, comprovante de congelamento de todos os escritores V4 (inclusive offline). A segunda leitura e os Web Locks **não** são fence global; ausência de prova implica NO-GO.
+6. Conciliação da base real e réplicas, saldo/centavos por conta/competência, IDs, tombstones, histórico, inventário, categorias e capacidade. Nenhum dado pessoal enviado a GitHub ou ambiente de teste.
+7. Backup V4 privado independente com readback SHA-256 e restauração comprovada, checkpoint Drive, prévia exata e protocolo de rollback.
+8. PR específico de ativação, janela aprovada e um aparelho piloto; nova autorização para expansão. Qualquer alteração V5 posterior exige recuperação seletiva, não downgrade.
+
+Todos os gates externos acima permanecem independentes e pendentes até comprovação explícita. Verificações físicas declaradas em 1.8.18 não equivalem a RC1/RC2/RC3. Não há autorização de merge, distribuição ou ativação.

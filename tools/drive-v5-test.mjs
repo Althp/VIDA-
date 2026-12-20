@@ -222,3 +222,34 @@ test('invalid local V5 ledger never reaches Drive upload or poisons its history'
  await assert.rejects(transport.publish(JSON.stringify(tomb)),/simultâneos/);
  assert.equal(drive.files.size,0);assert.deepEqual(await transport.observe(),[]);
 });
+
+test('RC3 rejects malformed reserved V5/V4 files without silently omitting or uploading',async()=>{
+  const drive=fakeDrive(),a=createDriveV5Transport({fetcher:drive.fetcher,token:'test',folderId:'folder',device:'a',cryptoProvider:webcrypto});
+  const raw=JSON.stringify((await prepareMigration(JSON.stringify(labV4()),{cryptoProvider:webcrypto})).db);
+  for(const [name,mimeType,parents] of [['vida-plus-v5-broken.json','text/plain',['folder']],['vida-plus-v5-broken','application/json',['folder']],['vida-plus-v5-broken.json','application/json',['foreign']]]){
+    drive.files.set('broken',{id:'broken',name,mimeType,parents,raw:'bad'});
+    await assert.rejects(a.observe(),/namespace reservado/);await assert.rejects(a.publish(raw),/namespace reservado/);assert.equal(drive.files.size,1);
+  }
+  drive.files.clear();drive.files.set('old',{id:'old',name:'vida-plus-device-old.json',mimeType:'text/plain',parents:['folder'],raw:'bad'});
+  await assert.rejects(a.observeLegacy(),/namespace reservado/);
+});
+test('RC3 rejects duplicate metadata across pages and oversized snapshots before any upload',async()=>{
+  const raw=JSON.stringify((await prepareMigration(JSON.stringify(labV4()),{cryptoProvider:webcrypto})).db);
+  let calls=0,uploads=0;const file={id:'dupe',name:'vida-plus-v5-a.json',mimeType:'application/json',parents:['folder']};
+  const fetcher=async(url,opts={})=>{if(opts.method==='POST')uploads++;calls++;return Response.json({files:[file],...(!new URL(url).searchParams.has('pageToken')?{nextPageToken:'next'}:{})})};
+  const t=createDriveV5Transport({fetcher,token:'test',folderId:'folder',device:'a',cryptoProvider:webcrypto});
+  await assert.rejects(t.observe(),/duplicado/);assert.equal(calls,2);
+  await assert.rejects(t.publish(raw+' '.repeat(32*1024*1024)),/limite de memória/);assert.equal(uploads,0);assert.equal(calls,2);
+});
+
+test('RC3 rechecks retention after concurrent growth, stops before media reads or upload',async()=>{
+  const raw=JSON.stringify((await prepareMigration(JSON.stringify(labV4()),{cryptoProvider:webcrypto})).db);
+  let lists=0,other=0;
+  const fetcher=async(url,opts={})=>{
+    if(opts.method==='POST'||!new URL(url).pathname.endsWith('/files')){other++;throw Error('unexpected network')}
+    const count=++lists===1?499:500;
+    return Response.json({files:Array.from({length:count},(_,i)=>({id:'f'+i,name:'vida-plus-v5-file'+i+'.json',mimeType:'application/json',parents:['folder']}))});
+  };
+  const t=createDriveV5Transport({fetcher,token:'test',folderId:'folder',device:'a',cryptoProvider:webcrypto});
+  await assert.rejects(t.publish(raw),/Limite de retenção/);assert.equal(lists,2);assert.equal(other,0);
+});

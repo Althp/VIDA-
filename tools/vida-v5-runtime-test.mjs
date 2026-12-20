@@ -711,3 +711,16 @@ test('offline verified device reopens real persisted V5 and commits reviewed tas
   assert.equal(result.state.revision,before.revision+1);assert.equal(result.state.backupCount,before.backupCount+1);
   assert.equal(storage.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED');
 });
+
+test('RC3 quarantines a V4 writer that reappears between initial observation and publish',async()=>{
+  const {a,storage}=await setup();const before=a.get(),legacyRaw=raw();let observations=0,publishes=0;
+  const legacy={fileId:'late-v4',raw:legacyRaw,digest:await digest(legacyRaw,webcrypto)};
+  const transport={observeLegacy:async()=>++observations===1?[]:[legacy],observe:async()=>[],publish:async()=>{publishes++;throw Error('unexpected')}};
+  const result=await a.syncDrive(transport);assert.equal(result.status,'quarantined');assert.equal(observations,2);assert.equal(publishes,0);
+  assert.deepEqual(a.get().db,before.db);assert.equal(await a.exportQuarantine(a.get().quarantine[0].key),legacyRaw);assert.equal(storage.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED');
+});
+test('RC3 refuses a forged legacy digest, even when file ID belongs to an earlier review',async()=>{
+  const {a}=await setup();const before=a.get();let calls=0;
+  await assert.rejects(a.syncDrive({observeLegacy:async()=>[{fileId:'old',raw:raw(),digest:'fake'}],observe:async()=>[],publish:async()=>{calls++}}),/Réplica V4 inválida/);
+  assert.equal(calls,0);assert.deepEqual(a.get(),before);
+});

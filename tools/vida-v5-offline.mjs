@@ -20,12 +20,14 @@ export function readVerifiedFolder(storage){
 }
 // Drafts are recovery evidence, not executable commands. Never apply to the ledger.
 export function createDraftJournal(storage,key,{now=()=>new Date().toISOString(),max=30}={}){
-  function read(){const raw=storage.getItem(key);if(raw===null)return [];const rows=JSON.parse(raw);if(!Array.isArray(rows)||rows.length>max)throw Error('Arquivo de rascunhos inválido');return rows}
+  const validField=f=>f&&typeof f.field==='string'&&['string','boolean'].includes(typeof f.value)&&(f.type===undefined||typeof f.type==='string');
+  const validRow=r=>r&&typeof r.id==='string'&&Number.isSafeInteger(r.revision)&&r.revision>=0&&typeof r.context==='string'&&Array.isArray(r.fields)&&r.fields.every(validField);
+  function read(){const raw=storage.getItem(key);if(raw===null)return [];const rows=JSON.parse(raw);if(!Array.isArray(rows)||rows.length>max||!rows.every(validRow)||new Set(rows.map(r=>r.id)).size!==rows.length)throw Error('Arquivo de rascunhos inválido; preserve o original');return rows}
   function write(rows){const raw=JSON.stringify(rows);if(raw.length>256000)throw Error('Limite dos rascunhos atingido');storage.setItem(key,raw);if(storage.getItem(key)!==raw)throw Error('Rascunho não confirmado')}
   return {
     list:read,
     save({id,revision,context,fields}){
-      if(typeof id!=='string'||!Number.isSafeInteger(revision)||typeof context!=='string'||!Array.isArray(fields))throw Error('Rascunho inválido');
+      if(!validRow({id,revision,context,fields}))throw Error('Rascunho inválido');
       const rows=read(),next={id,revision,context,fields,at:now()},i=rows.findIndex(r=>r.id===id);
       if(i<0&&rows.length>=max)throw Error('Limite dos rascunhos; revise os anteriores');
       if(i<0)rows.push(next);else rows[i]=next;write(rows);return next;

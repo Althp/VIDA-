@@ -4,7 +4,7 @@ import {ACTIVE_SCHEMA,V5_ACTIVATION_ENABLED,ALL_COLLECTIONS,LEGACY_COLLECTIONS,C
 import {assertOperationalTransition} from './operational-invariants.mjs';
 import {previewCardChange,confirmCardChange} from './cards-v5.mjs';
 import {previewInvoiceChange,confirmInvoiceChange,previewAssistantInvoiceLink,assertInvoiceLedgerChange} from './invoices-v5.mjs';
-export const RELEASE_CANDIDATE='1.9.0-rc.2';
+export const RELEASE_CANDIDATE='1.9.0-rc.3';
 export const LAB_PREFIX='vidaplus.homologacao.v5.';
 export const PRODUCTION_ENABLED=V5_ACTIVATION_ENABLED;
 const copy=x=>JSON.parse(JSON.stringify(x));
@@ -425,12 +425,22 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
       const {r,e}=readEnvelope(),local=strict(e.raw);
       if(reviewRevision!==undefined)expected(e,reviewRevision);
       need(transport&&typeof transport.observe==='function'&&typeof transport.observeLegacy==='function'&&typeof transport.publish==='function','Transporte V5 inválido');
-      for(const legacy of await transport.observeLegacy()){
-        const known=local.meta.schemaMigration?.reconciledSnapshots?.some(s=>s.fileId===legacy.fileId&&s.digest===legacy.digest)||
-          e.reviewedLegacy?.some(s=>s.fileId===legacy.fileId&&s.digest===legacy.digest);
-        if(!known)return quarantine(r,e,{...legacy,revision:legacy.digest},
-          previewLegacyChanges(local,legacy.raw).records.map(x=>({path:JSON.stringify([x.key,x.id]),kind:x.kind})));
+      async function inspectLegacy(){
+        const snapshots=await transport.observeLegacy(),ids=new Set(),refs=[];
+        need(Array.isArray(snapshots),'Lista de réplicas V4 inválida');
+        for(const legacy of snapshots){
+          need(id(legacy.fileId)&&!ids.has(legacy.fileId)&&typeof legacy.raw==='string'&&legacy.digest===await digest(legacy.raw,cryptoProvider),'Réplica V4 inválida ou duplicada');
+          ids.add(legacy.fileId);strict(legacy.raw,4);
+          const known=local.meta.schemaMigration?.reconciledSnapshots?.some(s=>s.fileId===legacy.fileId&&s.digest===legacy.digest)||
+            e.reviewedLegacy?.some(s=>s.fileId===legacy.fileId&&s.digest===legacy.digest);
+          if(!known)return {result:await quarantine(r,e,{...legacy,revision:legacy.digest},
+            previewLegacyChanges(local,legacy.raw).records.map(x=>({path:JSON.stringify([x.key,x.id]),kind:x.kind})))};
+          refs.push([legacy.fileId,legacy.digest]);
+        }
+        return {refs:refs.sort((a,b)=>a[0].localeCompare(b[0]))};
       }
+      const initialLegacy=await inspectLegacy();
+      if(initialLegacy.result)return initialLegacy.result;
       const heads=await transport.observe();
       need(Array.isArray(heads),'Lista de aparelhos inválida');
       need(new Set(heads.map(h=>h.device)).size===heads.length,'Mais de uma revisão por aparelho; envio bloqueado');
@@ -496,6 +506,11 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
       need(automaticReview.every(q=>rechecked.has(q.fileId+':'+q.digest)),'Quarentena pendente; revisão obrigatória');
       const own=heads.find(h=>h.device===device);
       const candidateRaw=rawDB(candidate);
+      // Repeat the V4 observation immediately before accepting or publishing.
+      // This is a race detector, NOT a global distributed lock.
+      const finalLegacy=await inspectLegacy();
+      if(finalLegacy.result)return finalLegacy.result;
+      need(same(initialLegacy.refs,finalLegacy.refs),'Réplicas V4 mudaram durante a revisão; sincronização pausada');
       if(own&&same(strict(own.raw),candidate)&&!e.quarantine.length){
         // Acknowledging an unchanged peer does not create another snapshot.
         // Its exact reference is persisted and included with a later upload.
