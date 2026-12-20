@@ -6,6 +6,7 @@ const clone=x=>JSON.parse(JSON.stringify(x));
 const need=(ok,msg)=>{if(!ok)throw Error(msg)};
 export function createV5FormController(runtime){
   const proposals=new WeakMap(),receipts=new WeakMap();
+  const freezeCopy=value=>{if(value==null)return null;const object=clone(value);const freeze=x=>{if(x&&typeof x==='object'){Object.values(x).forEach(freeze);Object.freeze(x);}return x;};return freeze(object);};
   function preview(revision,commands){
     const state=runtime.get();
     need(state.db.version===5&&state.revision===revision,'Formulário desatualizado; reabra antes de gravar');
@@ -34,7 +35,11 @@ export function createV5FormController(runtime){
     need(canonical(state.db)!==canonical(next),'Nenhuma alteração efetiva');
     const guarded=runtime.previewLedger(next);
     need(guarded.revision===revision,'Base alterada durante revisão');
-    const proposal=Object.freeze({revision,changes:Object.freeze(commands.map(c=>Object.freeze({collection:c.collection,action:c.action,id:c.id})))});
+    const proposal=Object.freeze({revision,changes:Object.freeze(commands.map(c=>Object.freeze({
+      collection:c.collection,action:c.action,id:c.id,
+      before:freezeCopy(c.collection==='settings'?state.db.settings:state.db[c.collection].find(r=>r.id===c.id)),
+      after:freezeCopy(c.collection==='settings'?next.settings:next[c.collection].find(r=>r.id===c.id))
+    })))});
     proposals.set(proposal,{guarded,inverse});
     return proposal;
   }

@@ -440,3 +440,44 @@ test('actual UI storage adapter never accesses production or other lab namespace
   isolated.setItem(key,'value');assert.equal(isolated.getItem(key),'value');
   assert.equal(storage.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED');
 });
+
+test('real financial UI adapter reviews frozen before/after, applies installments in cents, deletes and undoes as a group',async()=>{
+  await import('../www/js/transaction-form-plan.js');
+  const {a,storage}=await setup(),initial=a.get(),forms=createV5FormController(a);
+  const plan=globalThis.VidaTransactionPlan,previews=[];
+  const adapter=createUIAdapter(forms,initial,async proposal=>{previews.push(proposal);return true;});
+  let n=0;
+  const creation=plan.plan(initial.db.transactions,{action:'create',data:{type:'expense',amount:10000,categoryId:null,accountId:'demo-bank',toAccountId:null,date:'2026-12-31',note:'Compra'},parts:3,totalMode:true,uid:()=>`ui-${++n}`,now:()=>1});
+  const first=await adapter.commit(creation.commands);
+  const changes=previews[0].changes;
+  assert.deepEqual(changes.map(c=>c.before),[null,null,null]);
+  assert.deepEqual(changes.map(c=>[c.after.amount,c.after.date]),[[3334,'2026-12-31'],[3333,'2027-01-31'],[3333,'2027-02-28']]);
+  assert.ok(Object.isFrozen(changes[0].after.installment));
+  assert.throws(()=>{changes[0].after.amount=100},TypeError);
+  const id=creation.commands[0].id;
+  const deletion=plan.plan(first.state.db.transactions,{action:'delete',id});
+  const removed=await adapter.commit(deletion.commands);
+  assert.deepEqual(previews[1].changes.map(c=>c.before.amount),[3334,3333,3333]);
+  assert.equal(removed.state.db.transactions.length,initial.db.transactions.length);
+  const restored=await adapter.undo(removed.receipt);
+  assert.deepEqual(inventory(restored.state.db),inventory(first.state.db));
+  assert.deepEqual(previews[2].changes.map(c=>c.after.amount),[3333,3333,3334]);
+  assert.equal(storage.getItem('vidaplus.v2'),'PRODUCTION-UNCHANGED');
+});
+test('real financial UI adapter keeps rendered and persisted state unchanged when new financial batch cannot be backed up',async()=>{
+  await import('../www/js/transaction-form-plan.js');
+  const {a,storage}=await setup(),initial=a.get(),forms=createV5FormController(a),published=[];
+  const adapter=createUIAdapter(forms,initial,async()=>true,s=>published.push(s));
+  const originalSet=storage.setItem;
+  storage.setItem=(k,v)=>{if(k.includes('.backup.'))throw Error('Quota simulada');originalSet(k,v)};
+  const commands=globalThis.VidaOperationalPlan.upsert(initial.db,'accounts','demo-bank',{name:'Banco alterado'}, {edit:true});
+  await assert.rejects(adapter.commit(commands),/Quota simulada/);
+  assert.equal(published.length,0);assert.deepEqual(a.get(),initial);
+});
+test('real financial UI adapter refuses a transfer to the same account and deletion of a referenced account',async()=>{
+  const {a}=await setup(),initial=a.get(),forms=createV5FormController(a);
+  let reviews=0;const adapter=createUIAdapter(forms,initial,async()=>{reviews++;return true});
+  await assert.rejects(adapter.commit([{collection:'transactions',action:'create',id:'bad-transfer',record:{id:'bad-transfer',type:'transfer',date:asOf,amount:100,accountId:'demo-bank',toAccountId:'demo-bank'}}]),/Transferência/);
+  await assert.rejects(adapter.commit([{collection:'accounts',action:'delete',id:'demo-bank'}]),/Lançamento|Conta|conta/);
+  assert.equal(reviews,0);assert.deepEqual(a.get(),initial);
+});

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.9 — 2026-12-19 (proposta, homologação)
+
+- Formulários financeiros reais de transações não crédito, contas, categorias, orçamentos, metas, modelos, recorrências e fechamentos no controlador assíncrono V5; revisão detalhada e desfazer de compras em lote.
+- 214 testes locais aprovados, Chromium em três dimensões; cartões/faturas reais, Assessor e outras rotas ainda pendentes. Produção V4 mantida.
+
 ## 1.8.8 — 2026-12-19 (proposta, homologação)
 
 - Formulários reais de Tarefas e Agenda conectados ao controlador assíncrono V5 em rota loopback, com revisão, backup verificado, undo e isolamento de armazenamento.

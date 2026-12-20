@@ -497,6 +497,8 @@ Execução em branches isoladas e PRs com revisão, sem merge pelo agente. 7A–
 
 **Continuação 7D — proposta 1.8.8:** formulários reais de Tarefas e Agenda executados em shell loopback isolado, com adaptador assíncrono V5, prévia, confirmação, backup, desfazer por recibo e rejeição de revisão obsoleta. 211 testes locais aprovados e Chromium em três dimensões. Próximo: formulários financeiros reais e demais módulos, Assessor integral, importação/recuperação e sincronização no mesmo shell; OAuth/Drive real e testes físicos permanecem gates. Ver [docs/CICLO-7D-INTERFACE-REAL.md](docs/CICLO-7D-INTERFACE-REAL.md). Sem merge ou promoção.
 
+**Continuação 7D — proposta 1.8.9:** Finanças reais em homologação loopback: lançamentos não crédito, contas, categorias/orçamentos, metas, modelos, recorrências, fechamento diário e consultas financeiras. Confirmar lotes V5 com prévia imutável de antes/depois, backup e undo por recibo. 214 testes locais aprovados; Chromium em três dimensões. Próximos bloqueadores: operações específicas de cartões/faturas no shell, Assessor integral, importação/recuperação, preferências e timer/Drive no mesmo controlador; OAuth/Drive real e testes físicos. Ver [docs/CICLO-7D-FINANCAS-REAIS.md](docs/CICLO-7D-FINANCAS-REAIS.md). Sem merge, promoção ou migração real.
+
 ### C7.9 — Matriz mínima de critérios de aceite
 
 | Caso | Critério verificável |

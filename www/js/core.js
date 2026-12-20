@@ -4,7 +4,7 @@
    Vida+ — núcleo: utilitários, armazenamento, cálculos, UI base
    ============================================================ */
 
-const APP_VERSION = '1.8.8';
+const APP_VERSION = '1.8.9';
 const STORAGE_KEY = 'vidaplus.v2';
 const DB_VERSION = 4;
 const AUTOBACKUP_KEY = 'vidaplus.autobackup';
@@ -1256,10 +1256,12 @@ function openCategorySheet() {
           toast('Já existe uma categoria com esse nome');
           return;
         }
-        if (!commitOperationalRecord('categories','cat-'+uid(),{name,type:stateCat.type,icon:stateCat.icon,color:stateCat.color,budget:0})) return;
-        closeSheet();
-        toast('Categoria criada');
-        openSettingsSheet();
+        performOperationalRecord('categories','cat-'+uid(),{name,type:stateCat.type,icon:stateCat.icon,color:stateCat.color,budget:0},false, () => {
+          closeSheet();
+          toast('Categoria criada');
+          if (ISOLATED_V5_APP) refresh();
+          openSettingsSheet();
+        });
       });
     },
   });
@@ -1278,9 +1280,11 @@ function deleteCategory(id) {
     confirmLabel: 'Excluir',
     danger: true,
     onConfirm() {
-      if (!removeOperationalRecord('categories',id)) return;
-      toast('Categoria excluída');
-      openSettingsSheet();
+      performRemoveOperationalRecord('categories',id, () => {
+        toast('Categoria excluída');
+        if (ISOLATED_V5_APP) refresh();
+        openSettingsSheet();
+      });
     },
   });
 }
@@ -1296,6 +1300,17 @@ function openSettingsSheet() {
       </div>
       <button class="task-del" type="button" data-del-cat="${c.id}" aria-label="Excluir categoria">${icon('trash')}</button>
     </div>`).join('');
+
+  if (ISOLATED_V5_APP) {
+    openSheet(`${sheetHead('Categorias')}<div class="list-card">${catRows}</div>
+      <button class="btn ghost small block" type="button" id="set-add-cat">${icon('plus')}Nova categoria</button>`, {
+      onMount(sheet) {
+        sheet.querySelector('#set-add-cat').addEventListener('click',openCategorySheet);
+        sheet.addEventListener('click',e=>{const b=e.target.closest('[data-del-cat]');if(b)deleteCategory(b.dataset.delCat);});
+      },
+    });
+    return;
+  }
 
   openSheet(`
     ${sheetHead('Ajustes')}

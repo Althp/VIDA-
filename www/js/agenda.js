@@ -149,7 +149,7 @@ function onAgendaClick(e) {
   const evBtn = e.target.closest('[data-ev-id]');
   if (evBtn) { openEventSheet(evBtn.dataset.evId); return; }
 
-  if (e.target.closest('[data-ag-rules]')) { if (!ISOLATED_V5_APP) openRulesSheet(); else toast('Contas fixas ainda não integradas'); return; }
+  if (e.target.closest('[data-ag-rules]')) { openRulesSheet(); return; }
 
   const act = e.target.closest('[data-ag-act]');
   if (!act) return;
