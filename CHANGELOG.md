@@ -2,6 +2,7 @@
 
 ## 1.9.1 — VIDA+ Glass Aurora (candidata V4, não distribuída)
 
+- Verificação manual do PWA distingue conexão ausente, instalação, atualização em espera, erro e ausência de atualização no servidor; evita confirmação falsa e não força recarga.
 - Consolida P10.1 e P10.2 (PRs #45 e #46): identidade Aurora, navegação móvel, atalho Drive, teclado e formulários.
 - Versão do app, pacote, lockfile, política preparada e cache PWA sincronizados; mantém instalação atômica e revisão de atualizações.
 - Schema V4, namespace, backups e homologação V5 1.9.0 preservados. Distribuição e ativação V5 bloqueadas; verificações físicas pendentes.
