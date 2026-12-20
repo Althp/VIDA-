@@ -16,6 +16,8 @@ concurrency:
 
 jobs:
   test:
+    outputs:
+      distribution_allowed: ${{ steps.release_gate.outputs.distribution_allowed }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -33,7 +35,13 @@ jobs:
       - name: Rodar testes
         run: npm test
 
+      - name: Verificar autorização de distribuição V4
+        id: release_gate
+        run: node tools/release-distribution-gate.mjs
+
   deploy:
+    # Manual dispatch on a candidate branch must never deploy production.
+    if: github.ref == 'refs/heads/main' && needs.test.outputs.distribution_allowed == 'true'
     needs: test
     runs-on: ubuntu-latest
     environment:

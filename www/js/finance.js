@@ -5,31 +5,35 @@
    contas, recorrências e formulários
    ============================================================ */
 
+function commitRuleAndOccurrences(id,fields,edit=false) {
+  try { return commitOperationalPlan(VidaOperationalPlan.ruleAndOccurrences(db,id,fields,{edit,today:todayISO(),uid})); }
+  catch(e) { toast(e.message); return false; }
+}
+
+function performRuleAndOccurrences(id,fields,edit,success) {
+  try { return performOperationalPlan(VidaOperationalPlan.ruleAndOccurrences(db,id,fields,{edit,today:todayISO(),uid,deterministic:ISOLATED_V5_APP}),success); }
+  catch(e) { toast(e.message); }
+}
+
+function pendingRecurringHTML() {
+  try { const n=VidaOperationalPlan.recurring(db,todayISO(),{deterministic:true}).length;
+    return n ? `<button class="btn ghost block" type="button" data-review-recurring>Revisar ${n} lançamento(s) recorrente(s) pendente(s)</button>` : '';
+  } catch(e) { return '<p class="hint">Não foi possível verificar as recorrências.</p>'; }
+}
+function reviewPendingRecurring() {
+  if (ISOLATED_V5_APP && globalThis.VidaV5Panels?.canNavigate?.()===false) { toast('Salve ou descarte o rascunho antes de revisar recorrências'); return; }
+  try { const commands=VidaOperationalPlan.recurring(db,todayISO(),{deterministic:true});
+    if(!commands.length){toast('Nenhuma recorrência pendente');return;}
+    return performOperationalPlan(commands,()=>{refresh();toast('Recorrências registradas');});
+  } catch(e) { toast(e.message); }
+}
+
 function materializeRules() {
-  let changed = false;
-  const mk = currentMonth();
-  const today = todayISO();
-  for (const rule of db.rules) {
-    if (!rule.active || !getAccount(rule.accountId) || !Number.isSafeInteger(Number(rule.amount)) || Number(rule.amount) <= 0) continue;
-    const day = Math.min(Math.max(1, Number(rule.day) || 1), daysInMonth(mk));
-    const date = `${mk}-${pad2(day)}`;
-    if (date > today) continue;
-    const exists = db.transactions.some((t) => t.ruleId === rule.id && monthKey(t.date) === mk);
-    if (exists) continue;
-    db.transactions.push({
-      id: uid(),
-      type: rule.type === 'income' ? 'income' : 'expense',
-      amount: Number(rule.amount) || 0,
-      categoryId: rule.categoryId || null,
-      accountId: rule.accountId || (db.accounts[0] && db.accounts[0].id) || '',
-      date,
-      note: rule.description || 'Recorrente',
-      ruleId: rule.id,
-      createdAt: Date.now(),
-    });
-    changed = true;
-  }
-  if (changed) saveDB();
+  try {
+    const commands=VidaOperationalPlan.recurring(db,todayISO(),{uid});
+    if(commands.length) return commitOperationalPlan(commands);
+    return true;
+  } catch(e) { toast(e.message); return false; }
 }
 
 /* ---------- render ---------- */
@@ -37,6 +41,7 @@ function materializeRules() {
 // Detecta candidatos legados; não prova duplicidade nem reclassifica dados.
 function possibleLegacyCardPayments() {
   const cards = db.accounts.filter(a=>a.type==='credit');
+  if (ISOLATED_V5_APP && !cards.length) return [];
   return db.transactions.filter(t=>{
     if (t.type !== 'expense' || getAccount(t.accountId)?.type === 'credit') return false;
     const note = normalizeText(t.note);
@@ -55,6 +60,7 @@ function renderFinance() {
     ${legacy.slice(0,5).map(t=>`<button class="list-row-btn" type="button" data-tx-id="${esc(t.id)}"><span class="list-row-main"><span class="list-row-title">${esc(t.note || 'Pagamento')}</span><span class="list-row-sub">${esc(humanDate(t.date))} · ${esc(fmtMoney(t.amount))}</span></span>${icon('chevron-right')}</button>`).join('')}
     ${legacy.length>5 ? '<p>Há outros candidatos no histórico de transações.</p>' : ''}</div>` : '';
   const tabs = [['resumo', 'Resumo'], ['transacoes', 'Transações'], ['orcamentos', 'Orçamentos'], ['metas', 'Metas'], ['fechamentos', 'Fechamentos'], ['projecao', 'Projeção']];
+  if (ISOLATED_V5_APP) tabs.push(['cartoes','Cartões'],['faturas','Faturas']);
   el.innerHTML = `
     <div class="page-head">
       <div>
@@ -65,6 +71,7 @@ function renderFinance() {
     </div>
     ${warning}
     ${legacyWarning}
+    ${ISOLATED_V5_APP && !['cartoes','faturas'].includes(state.finTab) ? pendingRecurringHTML() : ''}
     <div class="seg" id="fin-seg" role="tablist" aria-label="Seções financeiras">
       ${tabs.map(([k, l]) => `<button class="seg-btn ${state.finTab === k ? 'active' : ''}" id="fin-tab-${k}" role="tab" aria-selected="${state.finTab === k}" aria-controls="fin-body" tabindex="${state.finTab === k ? '0' : '-1'}" type="button" data-fintab="${k}">${l}</button>`).join('')}
     </div>
@@ -91,6 +98,7 @@ function onFinanceKeydown(e) {
   const next = e.key === 'Home' ? tabs[0] : e.key === 'End' ? tabs[tabs.length - 1]
     : tabs[(index + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
   e.preventDefault();
+  if (ISOLATED_V5_APP && globalThis.VidaV5Panels?.canNavigate?.()===false) { toast('Salve ou descarte o rascunho primeiro'); return; }
   state.finTab = next.dataset.fintab;
   renderFinance();
   $(`#fin-tab-${state.finTab}`)?.focus();
@@ -99,6 +107,7 @@ function onFinanceKeydown(e) {
 function renderFinBody() {
   const body = document.getElementById('fin-body');
   if (!body) return;
+  if (ISOLATED_V5_APP && ['cartoes','faturas'].includes(state.finTab)) { globalThis.VidaV5Panels.mount(body,state.finTab); return; }
   if (state.finTab === 'resumo') body.innerHTML = finResumoHTML();
   else if (state.finTab === 'transacoes') body.innerHTML = finTransacoesHTML();
   else if (state.finTab === 'orcamentos') body.innerHTML = finOrcamentosHTML();
@@ -108,8 +117,10 @@ function renderFinBody() {
 }
 
 function onFinanceClick(e) {
+  if (ISOLATED_V5_APP && e.target.closest('[data-review-recurring]')) { reviewPendingRecurring(); return; }
+  if (ISOLATED_V5_APP && e.target.closest('#cards-lab,#invoices-lab')) return;
   const tabBtn = e.target.closest('[data-fintab]');
-  if (tabBtn) { state.finTab = tabBtn.dataset.fintab; renderFinance(); return; }
+  if (tabBtn) { if (ISOLATED_V5_APP && globalThis.VidaV5Panels?.canNavigate?.()===false) { toast('Salve ou descarte o rascunho primeiro'); return; } state.finTab = tabBtn.dataset.fintab; renderFinance(); return; }
   const closeSave = e.target.closest('[data-close-save]');
   if (closeSave) { saveDailyClosing(); return; }
 
@@ -159,7 +170,8 @@ function onFinanceClick(e) {
   const actBtn = e.target.closest('[data-fin-act]');
   if (!actBtn) return;
   const act = actBtn.dataset.finAct;
-  if (act === 'settings') openSettingsSheet();
+  if (act === 'settings') { if (ISOLATED_V5_APP && globalThis.VidaV5Panels?.canNavigate?.()===false) { toast('Salve ou descarte o rascunho primeiro'); return; } openSettingsSheet(); }
+  else if (act === 'categories' && ISOLATED_V5_APP) openSettingsSheet();
   else if (act === 'month-prev') { state.finMonth = monthAdd(state.finMonth, -1); renderFinance(); }
   else if (act === 'month-next') { state.finMonth = monthAdd(state.finMonth, 1); renderFinance(); }
   else if (act === 'month-today') { state.finMonth = currentMonth(); renderFinance(); }
@@ -412,17 +424,13 @@ function saveDailyClosing() {
   }
   const invalid = entries.find((entry) => entry.balance === null);
   if (invalid) { updateClosingDifference(invalid.input); invalid.input.focus(); toast('Informe um saldo válido para todas as contas.'); return; }
-  const before = JSON.stringify(db);
-  const now = Date.now();
-  for (const { accountId, balance } of entries) {
-    const id = `close:${date}:${accountId}`;
-    const existing = db.accountClosings.find((c) => c.id === id);
-    if (existing) { existing.balance = balance; existing.updatedAt = now; }
-    else db.accountClosings.push({ id, date, accountId, balance, createdAt: now, updatedAt: now });
-  }
-  if (!saveFinanceChange(before)) return;
-  toast('Fechamento diário salvo.');
-  renderFinance();
+  try {
+    const commands=VidaOperationalPlan.closing(db,date,entries,{today:todayISO(),now:Date.now()});
+    performOperationalPlan(commands, () => {
+      toast('Fechamento diário salvo.');
+      renderFinance();
+    });
+  } catch(e){toast(e.message);return;}
 }
 
 function monthlyPeriodTotals(mk, cutoffDay = daysInMonth(mk)) {
@@ -638,7 +646,7 @@ function finResumoHTML() {
 
 function txnRowHTML(t) {
   if (t.type === 'transfer') {
-    return `<button class="txn-row" type="button" data-tx-id="${t.id}">
+    return `<button class="txn-row" type="button" data-tx-id="${esc(t.id)}">
       <span class="txn-ic" style="background:var(--blue-soft);color:var(--blue)">${icon('repeat')}</span>
       <span class="txn-main">
         <span class="txn-title">${esc(t.note || 'Transferência')}</span>
@@ -651,7 +659,7 @@ function txnRowHTML(t) {
   const income = t.type === 'income';
   const title = stripInstallmentSuffix(t.note, t) || cat.name;
   const inst = t.installment && t.installment.total > 1 ? ` · Parcela ${t.installment.index}/${t.installment.total}` : '';
-  return `<button class="txn-row" type="button" data-tx-id="${t.id}">
+  return `<button class="txn-row" type="button" data-tx-id="${esc(t.id)}">
     <span class="txn-ic" style="background:${hexToRgba(cat.color, 0.16)};color:${cat.color}">${icon(cat.icon || 'layers')}</span>
     <span class="txn-main">
       <span class="txn-title">${esc(title)}</span>
@@ -874,11 +882,7 @@ function suggestTransaction(note, type) {
 // Se a gravação falhar, restaurar também os carimbos e tombstones em memória.
 // Todos os valores em centavos; a soma das parcelas deve ser exata.
 function splitInstallmentAmounts(amount, count, totalMode = false) {
-  if (!Number.isSafeInteger(amount) || amount <= 0 || !Number.isInteger(count) || count < 1 || count > 24) return null;
-  if (!totalMode) return Number.isSafeInteger(amount * count) ? Array(count).fill(amount) : null;
-  if (amount < count) return null;
-  const base = Math.floor(amount / count), remainder = amount % count;
-  return Array.from({ length: count }, (_, i) => base + (i < remainder ? 1 : 0));
+  return VidaTransactionPlan.split(amount,count,totalMode);
 }
 
 function saveFinanceChange(before) {
@@ -888,7 +892,8 @@ function saveFinanceChange(before) {
 }
 
 function openTransactionSheet(opts = {}) {
-  let existing = opts.id ? db.transactions.find((t) => t.id === opts.id) : null;
+  const existing = opts.id ? db.transactions.find((t) => t.id === opts.id) : null;
+
   const template = !existing && opts.templateId ? db.transactionTemplates.find((t) => t.id === opts.templateId) : null;
   const form = {
     type: existing ? existing.type : (template ? template.type : (opts.type || 'expense')),
@@ -1039,6 +1044,7 @@ function openTransactionSheet(opts = {}) {
         const note = sh.querySelector('#tx-note').value.trim();
         const accountId = sh.querySelector('#tx-acc').value;
         if (!accountId || !getAccount(accountId)) { toast('Escolha uma conta'); return; }
+        if (ISOLATED_V5_APP && [accountId,form.type==='transfer'?sh.querySelector('#tx-toacc').value:null].some(id=>getAccount(id)?.type==='credit'&&!db.cardProfiles.some(p=>p.accountId===id))) { toast('Selecione um cartão cadastrado'); return; }
         let data;
         if (form.type === 'transfer') {
           const toAccountId = sh.querySelector('#tx-toacc').value;
@@ -1057,79 +1063,38 @@ function openTransactionSheet(opts = {}) {
           }
           data = { type: form.type, amount, categoryId: form.categoryId, accountId, toAccountId: null, date, note };
         }
-        const before = JSON.stringify(db);
-        const persist = () => {
-          if (saveFinanceChange(before)) { sh.querySelector('#tx-save').disabled = true; return true; }
-          if (opts.id) existing = db.transactions.find((t) => t.id === opts.id);
-          return false;
-        };
         if (existing) {
-          if (instInfo && data.type === 'transfer') { toast('Escolha despesa ou receita'); return; }
-          const group = instInfo ? installmentGroup(existing) : null;
-          if (group && group.length > 1) {
-            const idx = instInfo.index || 1;
-            const baseDay = Number(date.slice(8, 10));
-            const changeAmount = Number(existing.amount) !== data.amount;
-            for (const tx of group) {
-              const i = tx.installment ? tx.installment.index : 1;
-              tx.type = data.type;
-              if (changeAmount) tx.amount = data.amount;
-              tx.categoryId = data.categoryId;
-              tx.accountId = data.accountId;
-              tx.toAccountId = null;
-              tx.date = i === idx ? date : clampDay(monthAdd(monthKey(date), i - idx), baseDay);
-              tx.note = data.note;
-            }
-            if (!persist()) return;
-            closeSheet();
-            refresh();
-            toast(`Parcelas atualizadas (${group.length}x)`);
-          } else if (instInfo) {
-            Object.assign(existing, data);
-            if (!persist()) return;
-            closeSheet();
-            refresh();
-            toast('Parcela atualizada');
-          } else {
-            Object.assign(existing, data);
-            if (!persist()) return;
-            closeSheet();
-            refresh();
-            toast('Lançamento atualizado');
-          }
+          let plan;
+          try { plan=VidaTransactionPlan.plan(db.transactions,{action:'edit',id:existing.id,data}); }
+          catch(e){toast(e.message);return;}
+          performOperationalPlan(plan.commands, () => {
+            sh.querySelector('#tx-save').disabled = true;
+            closeSheet();refresh();
+            toast(plan.commands.length>1 ? `Parcelas atualizadas (${plan.commands.length}x)` : instInfo ? 'Parcela atualizada' : 'Lançamento atualizado');
+          });
         } else {
           const nEl = sh.querySelector('#tx-inst');
           const parts = (form.type !== 'transfer' && nEl) ? Math.min(24, Math.max(1, parseInt(nEl.value, 10) || 1)) : 1;
-          const amounts = splitInstallmentAmounts(amount,parts,parts>1 && sh.querySelector('#tx-inst-mode').value === 'total');
-          if (!amounts) { toast('Informe um valor que permita dividir as parcelas.'); return; }
-          const created = [];
-          if (parts > 1) {
-            const group = uid();
-            const baseDay = Number(date.slice(8, 10));
-            for (let i = 0; i < parts; i++) {
-              const d = i === 0 ? date : clampDay(monthAdd(monthKey(date), i), baseDay);
-              const tx = { id: uid(), ...data, amount: amounts[i], date: d, note, installment: { group, index: i + 1, total: parts }, createdAt: Date.now() };
-              db.transactions.push(tx);
-              created.push(tx.id);
-            }
-          } else {
-            const tx = { id: uid(), ...data, createdAt: Date.now() };
-            db.transactions.push(tx);
-            created.push(tx.id);
-          }
-          if (!persist()) return;
-          closeSheet();
-          refresh();
-          toast(parts > 1 ? `Compra salva em ${parts}x${amounts.every(a=>a===amounts[0]) ? ' de ' + fmtMoney(amounts[0]) : ''}, total ${fmtMoney(amounts.reduce((sum,a)=>sum+a,0))}` : 'Lançamento salvo', {
-            action: {
-              label: 'Desfazer',
-              fn() {
-                const undoBefore = JSON.stringify(db);
-                db.transactions = db.transactions.filter((t) => !created.includes(t.id));
-                if (!saveFinanceChange(undoBefore)) return;
-                refresh();
+          let plan;
+          try { plan=VidaTransactionPlan.plan(db.transactions,{action:'create',data,parts,totalMode:parts>1&&sh.querySelector('#tx-inst-mode').value==='total',uid}); }
+          catch(e){toast(e.message);return;}
+          const amounts=plan.amounts,created=plan.commands.map(c=>c.id);
+          performOperationalPlan(plan.commands, receipt => {
+            sh.querySelector('#tx-save').disabled = true;
+            closeSheet();
+            refresh();
+            toast(parts > 1 ? `Compra salva em ${parts}x${amounts.every(a=>a===amounts[0]) ? ' de ' + fmtMoney(amounts[0]) : ''}, total ${fmtMoney(amounts.reduce((sum,a)=>sum+a,0))}` : 'Lançamento salvo', {
+              action: {
+                label: 'Desfazer',
+                fn() {
+                  performOperationalUndo(receipt, () => {
+                    const undoBefore = JSON.stringify(db);
+                    db.transactions = db.transactions.filter((t) => !created.includes(t.id));
+                    if (saveFinanceChange(undoBefore)) refresh();
+                  }, refresh);
+                },
               },
-            },
+            });
           });
         }
       });
@@ -1147,23 +1112,26 @@ function openTransactionSheet(opts = {}) {
             confirmLabel: total > 1 ? `Excluir ${total} parcelas` : 'Excluir',
             danger: true,
             onConfirm() {
-              const ids = group.map((t) => t.id);
-              const snapshot = group.map((t) => ({ ...t }));
-              const beforeDelete = JSON.stringify(db);
-              db.transactions = db.transactions.filter((t) => !ids.includes(t.id));
-              if (!saveFinanceChange(beforeDelete)) return;
-              closeSheet(true);
-              refresh();
-              toast(total > 1 ? 'Compra parcelada excluída' : 'Lançamento excluído', {
-                action: {
-                  label: 'Desfazer',
-                  fn() {
-                    const beforeUndo = JSON.stringify(db);
-                    db.transactions.push(...snapshot);
-                    if (!saveFinanceChange(beforeUndo)) return;
-                    refresh();
+              let plan;
+              try { plan=VidaTransactionPlan.plan(db.transactions,{action:'delete',id:existing.id}); }
+              catch(e){toast(e.message);return;}
+              if(plan.commands.length!==group.length||plan.commands.some(c=>!group.some(t=>t.id===c.id))){toast('Lançamento alterado; reabra para confirmar');return;}
+              const snapshot=plan.snapshot;
+              performOperationalPlan(plan.commands, receipt => {
+                closeSheet(true);
+                refresh();
+                toast(total > 1 ? 'Compra parcelada excluída' : 'Lançamento excluído', {
+                  action: {
+                    label: 'Desfazer',
+                    fn() {
+                      performOperationalUndo(receipt, () => {
+                        const beforeUndo = JSON.stringify(db);
+                        db.transactions.push(...snapshot);
+                        if (saveFinanceChange(beforeUndo)) refresh();
+                      }, refresh);
+                    },
                   },
-                },
+                });
               });
             },
           });
@@ -1235,20 +1203,20 @@ function openBudgetSheet(catId) {
       sh.querySelector('#bd-save').addEventListener('click', () => {
         const budget = parseMoneyField(input.value, true);
         if (budget === null || budget < 0) { toast('Informe um limite válido'); input.focus(); return; }
-        cat.budget = budget;
-        saveDB();
-        closeSheet();
-        refresh();
-        toast(cat.budget > 0 ? `Orçamento de ${cat.name} salvo` : 'Orçamento removido');
+        performOperationalRecord('categories',cat.id,{budget},true, () => {
+          closeSheet();
+          refresh();
+          toast(budget > 0 ? `Orçamento de ${cat.name} salvo` : 'Orçamento removido');
+        });
       });
       const clear = sh.querySelector('#bd-clear');
       if (clear) {
         clear.addEventListener('click', () => {
-          cat.budget = 0;
-          saveDB();
-          closeSheet();
-          refresh();
-          toast('Orçamento removido');
+          performOperationalRecord('categories',cat.id,{budget:0},true, () => {
+            closeSheet();
+            refresh();
+            toast('Orçamento removido');
+          });
         });
       }
     },
@@ -1289,11 +1257,12 @@ function openAccountsSheet() {
 
 function openAccountSheet(id) {
   const existing = id ? getAccount(id) : null;
+  if (ISOLATED_V5_APP && existing?.type==='credit') { closeSheet(true); state.finTab='cartoes'; renderFinance(); return; }
   const form = {
     type: existing ? existing.type : 'checking',
     color: existing ? existing.color : '#007aff',
   };
-  const TYPES = [['checking', 'Conta corrente'], ['savings', 'Poupança'], ['cash', 'Dinheiro'], ['credit', 'Cartão de crédito'], ['invest', 'Investimentos']];
+  const TYPES = [['checking', 'Conta corrente'], ['savings', 'Poupança'], ['cash', 'Dinheiro'], ['credit', 'Cartão de crédito'], ['invest', 'Investimentos']].filter(([type])=>!ISOLATED_V5_APP||type!=='credit');
   const COLORS = ['#007aff', '#34c759', '#5856d6', '#ff9500', '#ff2d55', '#30b0c7', '#8e8e93', '#6366f1'];
   openSheet(`
     ${sheetHead(existing ? 'Editar conta' : 'Nova conta')}
@@ -1343,18 +1312,19 @@ function openAccountSheet(id) {
           initial,
           color: form.color,
         };
+        if (ISOLATED_V5_APP && data.type==='credit') { toast('Use o laboratório de cartões'); return; }
         if (existing) {
-          Object.assign(existing, data);
-          saveDB();
-          closeSheet(true);
-          refresh();
-          toast('Conta atualizada');
+          performOperationalRecord('accounts',existing.id,data,true, () => {
+            closeSheet(true);
+            refresh();
+            toast('Conta atualizada');
+          });
         } else {
-          db.accounts.push({ id: uid(), ...data });
-          saveDB();
-          closeSheet(true);
-          refresh();
-          toast('Conta criada');
+          performOperationalRecord('accounts',uid(),data,false, () => {
+            closeSheet(true);
+            refresh();
+            toast('Conta criada');
+          });
         }
       });
       const del = sh.querySelector('#acc-del');
@@ -1372,11 +1342,11 @@ function openAccountSheet(id) {
             confirmLabel: 'Excluir',
             danger: true,
             onConfirm() {
-              db.accounts = db.accounts.filter((a) => a.id !== existing.id);
-              saveDB();
-              closeSheet(true);
-              refresh();
-              toast('Conta excluída');
+              performRemoveOperationalRecord('accounts',existing.id, () => {
+                closeSheet(true);
+                refresh();
+                toast('Conta excluída');
+              });
             },
           });
         });
@@ -1491,13 +1461,12 @@ function openTransactionTemplateSheet(id) {
         const selectedAccount = sh.querySelector('#template-account').value;
         if (!selectedAccount || !getAccount(selectedAccount)) { toast('Escolha uma conta'); return; }
         const data = { type: form.type, amount, description, categoryId: category.id, accountId: selectedAccount, updatedAt: Date.now() };
-        if (existing) Object.assign(existing, data);
-        else db.transactionTemplates.push({ id: uid(), ...data, createdAt: Date.now() });
-        saveDB();
-        closeSheet(true);
-        refresh();
-        openTransactionTemplatesSheet();
-        toast(existing ? 'Modelo atualizado' : 'Modelo salvo');
+        performOperationalRecord('transactionTemplates',existing?.id||uid(),{...data,...(!existing?{createdAt:Date.now()}:{})},!!existing, () => {
+          closeSheet(true);
+          refresh();
+          openTransactionTemplatesSheet();
+          toast(existing ? 'Modelo atualizado' : 'Modelo salvo');
+        });
       });
     },
   });
@@ -1513,12 +1482,12 @@ function deleteTransactionTemplate(id) {
     confirmLabel: 'Excluir modelo',
     danger: true,
     onConfirm() {
-      db.transactionTemplates = db.transactionTemplates.filter((item) => item.id !== id);
-      saveDB();
-      closeSheet(true);
-      refresh();
-      openTransactionTemplatesSheet();
-      toast('Modelo excluído');
+      performRemoveOperationalRecord('transactionTemplates',id, () => {
+        closeSheet(true);
+        refresh();
+        openTransactionTemplatesSheet();
+        toast('Modelo excluído');
+      });
     },
   });
 }
@@ -1553,12 +1522,13 @@ function openRulesSheet() {
         if (!c) return;
         const r = db.rules.find((x) => x.id === c.getAttribute('data-rule-toggle'));
         if (!r) return;
-        r.active = c.checked;
-        saveDB();
-        materializeRules();
-        toast(r.active ? 'Recorrência ativada' : 'Recorrência pausada');
-        refresh();
-        openRulesSheet();
+        const active=c.checked;
+        if (ISOLATED_V5_APP) c.checked=r.active;
+        performRuleAndOccurrences(r.id,{active},true, () => {
+          toast(active ? 'Recorrência ativada' : 'Recorrência pausada');
+          refresh();
+          openRulesSheet();
+        });
       });
     },
   });
@@ -1646,16 +1616,11 @@ function openRuleSheet(id) {
           amount, type: form.type, categoryId, accountId, day,
           active: sh.querySelector('#rule-active').checked,
         };
-        if (existing) {
-          Object.assign(existing, data);
-        } else {
-          db.rules.push({ id: uid(), ...data });
-        }
-        saveDB();
-        materializeRules();
-        closeSheet(true);
-        refresh();
-        toast(existing ? 'Recorrência atualizada' : 'Recorrência criada');
+        performRuleAndOccurrences(existing?.id||uid(),data,!!existing, () => {
+          closeSheet(true);
+          refresh();
+          toast(existing ? 'Recorrência atualizada' : 'Recorrência criada');
+        });
       });
       const del = sh.querySelector('#rule-del');
       if (del) {
@@ -1666,11 +1631,11 @@ function openRuleSheet(id) {
             confirmLabel: 'Excluir',
             danger: true,
             onConfirm() {
-              db.rules = db.rules.filter((r) => r.id !== existing.id);
-              saveDB();
-              closeSheet(true);
-              refresh();
-              toast('Recorrência excluída');
+              performRemoveOperationalRecord('rules',existing.id, () => {
+                closeSheet(true);
+                refresh();
+                toast('Recorrência excluída');
+              });
             },
           });
         });
@@ -1743,17 +1708,17 @@ function openGoalSheet(id) {
           color: form.color,
         };
         if (existing) {
-          Object.assign(existing, data);
-          saveDB();
-          closeSheet(true);
-          refresh();
-          toast('Meta atualizada');
+          performOperationalRecord('goals',existing.id,data,true, () => {
+            closeSheet(true);
+            refresh();
+            toast('Meta atualizada');
+          });
         } else {
-          db.goals.push({ id: uid(), ...data });
-          saveDB();
-          closeSheet(true);
-          refresh();
-          toast('Meta criada');
+          performOperationalRecord('goals',uid(),data,false, () => {
+            closeSheet(true);
+            refresh();
+            toast('Meta criada');
+          });
         }
       });
       const del = sh.querySelector('#goal-del');
@@ -1765,11 +1730,11 @@ function openGoalSheet(id) {
             confirmLabel: 'Excluir',
             danger: true,
             onConfirm() {
-              db.goals = db.goals.filter((g) => g.id !== existing.id);
-              saveDB();
-              closeSheet(true);
-              refresh();
-              toast('Meta excluída');
+              performRemoveOperationalRecord('goals',existing.id, () => {
+                closeSheet(true);
+                refresh();
+                toast('Meta excluída');
+              });
             },
           });
         });
@@ -1806,11 +1771,11 @@ function openDepositSheet(goalId) {
         const cents = parseMoneyField(input.value);
         if (cents <= 0) { toast('Informe um valor maior que zero'); return; }
         if (sign < 0 && g.saved <= 0) { toast('Essa meta ainda não tem valor guardado'); return; }
-        g.saved = Math.max(0, g.saved + sign * cents);
-        saveDB();
-        closeSheet(true);
-        refresh();
-        toast(sign > 0 ? 'Valor guardado na meta' : 'Valor resgatado da meta');
+        try { performOperationalPlan(VidaOperationalPlan.deposit(db,g.id,cents,sign), () => {
+          closeSheet(true);
+          refresh();
+          toast(sign > 0 ? 'Valor guardado na meta' : 'Valor resgatado da meta');
+        }); } catch(e){toast(e.message);}
       };
       sh.querySelector('#dep-add').addEventListener('click', () => apply(1));
       sh.querySelector('#dep-remove').addEventListener('click', () => apply(-1));

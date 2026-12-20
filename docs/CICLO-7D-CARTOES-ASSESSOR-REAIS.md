@@ -1,0 +1,20 @@
+# Ciclo 7D — cartões, faturas e Assessor na interface real (1.8.10)
+
+## Escopo
+No candidato `http://127.0.0.1:8097/tools/vida-v5-app.html` (`npm run preview:cards`), as abas Cartões e Faturas dentro de Finanças reutilizam os formulários e motores especializados já validados. Operam **na mesma base, revisão, mutex e backup** dos formulários reais de Finanças, Agenda, Tarefas e Assessor. Não são bases separadas.
+
+- Cadastro de cartão com identificação, limite, corte e vencimento; revisão de termos, arquivamento, ajustes de limite estimado e reversão. IDs novos não se repetem ao trocar de seção.
+- Fatura por competência, geração explícita, vinculação de compra ou grupo parcelado, retirada de vínculo, fechamento, conciliação e alocação/revisão de pagamento existente via fronteira especializada. Lançamentos reais da seção Finanças podem usar cartões cadastrados. O ledger não cria nem quita faturas automaticamente; compra e pagamento são registrados antes da associação revisada.
+- Pagamentos parciais ou antecipados no formulário real do Assessor são transferências entre contas, sem duplicação de despesa. A ação “Associar pagamento” seleciona transferência e fatura e confirma valor, total pago e restante, sem criar nova movimentação.
+- O Assessor usa o parser existente com modo de planejamento puro: perguntas, despesas/receitas, tarefas, eventos, metas, orçamentos, recorrências e exclusão revisada. No candidato, operação e mensagens são confirmadas juntas em um lote V5. Gravação implícita de briefing e truncamento automático do chat desativados; briefing vazio é somente leitura. O undo de ação do chat verifica a revisão original e registra a reversão junto com a marcação do histórico.
+- Revisão financeira ambígua exige formulário e confirmação; operação parecida exige confirmação adicional. Preview de cartão/fatura é confirmado exatamente como exibido, com revisão obrigatória e o mesmo bloqueio do adaptador genérico. Guard impede alteração/exclusão de lançamento vinculado; arquivamento impede novos gastos de saída conforme o motor, sem bloquear pagamento de entrada.
+- UI produtiva V4 mantém os caminhos síncronos anteriores. Schema operacional 4, ativação V5 falsa; nenhum dado real, rede externa, OAuth, timer de sincronização, notificação ou service worker no shell.
+
+## Evidências
+- `npm test`: 87 núcleo + 28 interface + 102 V5 = 217 testes aprovados.
+- Testes novos: concorrência entre fluxo especializado e genérico; revisão obsoleta; adulteração da prévia sem persistência; parser real em modo puro para despesas, receitas, tarefas, eventos, categorias, metas e recorrências, sem alteração de estado ou chaves V4.
+- Chromium 390×844, 768×1024 e 1440×900: cartão cadastrado, compra R$ 100, fatura gerada e vinculada, lançamento/undo do Assessor, tarefa e evento, transferência R$ 40, alocação parcial pelo Assessor, undo obsoleto rejeitado, edição de compra vinculada bloqueada, recarga com os vínculos preservados. Revisão 12 e 12 backups em cada sessão. Sem overflow, erro de página, rede externa ou chave de produção.
+- Teste E2E opcional: `node tools/vida-v5-cards-assistant-browser-test.mjs` com o servidor de homologação e Playwright/Chromium instalados separadamente, conforme os parâmetros descritos em [CICLO-7D-FINANCAS-REAIS.md](CICLO-7D-FINANCAS-REAIS.md). Os casos de motores (ciclos, parcelas, pagamento antecipado, conciliação, fechamento, proteção de vínculos) permanecem no CI.
+
+## Limites/gates
+A associação é deliberadamente explícita, não inferida pela descrição ou data. Alterações especializadas de fatura/cartão devem usar seus mecanismos próprios (revisão, retirada de vínculo, reversão), não undo genérico. No Assessor, consulta posterior gravada ou outro commit torna undo anterior obsoleto; corrigir o registro pela rota revisada. Preferências completas, importação/recuperação, sincronização automática no mesmo shell, OAuth/Drive real em pasta separada e homologação física iPhone/tablet/PC continuam pendentes. Não mesclar, publicar ou migrar dados reais.

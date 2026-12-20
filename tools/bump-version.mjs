@@ -26,14 +26,14 @@ if (!target || args.includes('--help') || args.includes('-h')) {
 
 const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
 const current = pkg.version;
-if (!SEMVER.test(current)) {
+if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-rc\.[1-9]\d*)?$/.test(current)) {
   console.error(`Versão atual inválida em package.json: "${current}"`);
   process.exit(1);
 }
 
 function nextVersion(from, wanted) {
   if (KINDS.includes(wanted)) {
-    const [major, minor, patch] = from.split('.').map(Number);
+    const [major, minor, patch] = from.split('-')[0].split('.').map(Number);
     if (wanted === 'major') return `${major + 1}.0.0`;
     if (wanted === 'minor') return `${major}.${minor + 1}.0`;
     return `${major}.${minor}.${patch + 1}`;

@@ -4,7 +4,7 @@
    Vida+ — núcleo: utilitários, armazenamento, cálculos, UI base
    ============================================================ */
 
-const APP_VERSION = '1.8.5';
+const APP_VERSION = '1.9.0';
 const STORAGE_KEY = 'vidaplus.v2';
 const DB_VERSION = 4;
 const AUTOBACKUP_KEY = 'vidaplus.autobackup';
@@ -212,17 +212,54 @@ function defaultDB(name = '') {
   };
 }
 
+// RC1: recognize the source schema without transforming its bytes.
+function inspectSchemaMode(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !Number.isSafeInteger(raw.version) || raw.version < 1) return 'invalid';
+  if (raw.version === 5) return 'v5-protected';
+  if (raw.version > DB_VERSION) return 'future';
+  return 'legacy';
+}
 function newerDBSchema(raw) {
   return raw && Number(raw.version) > DB_VERSION;
 }
-
 function assertCompatibleDB(raw) {
-  if (newerDBSchema(raw)) throw new Error('Dados de uma versão mais recente do Vida+. Atualize o aplicativo antes de continuar.');
+  if (raw == null) return;
+  const mode = inspectSchemaMode(raw);
+  if (mode === 'v5-protected' || mode === 'future') throw new Error('Dados de uma versão mais recente do Vida+. Atualize o aplicativo antes de continuar.');
+  if (mode !== 'legacy') throw new Error('Schema desconhecido ou inválido; dados preservados.');
+  if (!Array.isArray(raw.transactions) || !Array.isArray(raw.categories) ||
+      ['accounts','events','tasks','goals','rules','transactionTemplates','chat','accountClosings'].some(k=>k in raw && raw[k]!==undefined && !Array.isArray(raw[k]))) {
+    throw new Error('Coleções incompatíveis; dados preservados.');
+  }
 }
-
+function readLocalSchema() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw === null) return {mode:'empty',raw,parsed:null};
+    try {
+      const parsed = JSON.parse(raw);
+      const mode=inspectSchemaMode(parsed);
+      if(mode==='legacy') {
+        try { assertCompatibleDB(parsed); } catch(_) { return {mode:'invalid',raw,parsed}; }
+      }
+      return {mode,raw,parsed};
+    } catch (_) { return {mode:'invalid',raw,parsed:null,corrupt:true}; }
+  } catch (_) { return {mode:'unavailable',raw:null,parsed:null}; }
+}
+function assertWritableLegacyStorage() {
+  if (ISOLATED_V5_APP) throw new Error('Gravação V4 bloqueada na homologação');
+  assertCompatibleDB(db);
+  const state = readLocalSchema();
+  if (state.mode !== 'empty' && state.mode !== 'legacy') {
+    assertCompatibleDB(state.parsed);
+    throw new Error('Base local indisponível ou inválida; dados preservados.');
+  }
+  return state;
+}
 function normalizeDB(raw) {
   const d = defaultDB();
-  if (!raw || typeof raw !== 'object') return d;
+  if (raw == null) return d;
+  assertCompatibleDB(raw);
   const out = { ...d, ...raw };
   out.settings = { ...d.settings, ...(raw.settings || {}) };
   out.meta = { ...d.meta, ...(raw.meta || {}) };
@@ -238,27 +275,17 @@ function normalizeDB(raw) {
 }
 
 function loadDB() {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        let parsed = null;
-        try {
-          parsed = JSON.parse(raw);
-        } catch (e) {
-          try { localStorage.setItem(CORRUPT_KEY, raw); } catch (e2) { /* ignora */ }
-        }
-        if (parsed && typeof parsed === 'object') {
-          if (!newerDBSchema(parsed) && parsed.version !== DB_VERSION) {
-            try { localStorage.setItem(AUTOBACKUP_KEY, raw); } catch (e3) { /* ignora */ }
-          }
-          const loaded = normalizeDB(parsed);
-          if (newerDBSchema(parsed)) loaded.version = parsed.version;
-          return loaded;
-        }
-      }
+  const state = readLocalSchema();
+  if (state.mode === 'legacy') {
+    if (state.parsed.version !== DB_VERSION) {
+      try { if (!localStorage.getItem(AUTOBACKUP_KEY)) localStorage.setItem(AUTOBACKUP_KEY,state.raw); } catch (_) {}
     }
-  } catch (e) { /* ignora */ }
+    return normalizeDB(state.parsed);
+  }
+  if (state.mode === 'v5-protected' || state.mode === 'future') return state.parsed;
+  if (state.mode === 'invalid' && state.raw !== null) {
+    try { if (!localStorage.getItem(CORRUPT_KEY)) localStorage.setItem(CORRUPT_KEY,state.raw); } catch (_) {}
+  }
   return defaultDB();
 }
 function getRawAutoBackup() {
@@ -278,13 +305,28 @@ function restoreAutoBackup() {
     return false;
   }
   if (!parsed || typeof parsed !== 'object') { toast('Backup automático inválido'); return false; }
-  if (newerDBSchema(parsed)) { toast('Atualize o Vida+ antes de restaurar este backup'); return false; }
+  const source=readLocalSchema();
+  try {
+    assertCompatibleDB(parsed);
+    if (ISOLATED_V5_APP) throw Error('Recuperação V4 bloqueada na homologação');
+    if (!source.corrupt) assertWritableLegacyStorage();
+    else if (localStorage.getItem(CORRUPT_KEY)!==source.raw) throw Error('Cópia original não confirmada');
+  } catch(e) { toast(e.message); return false; }
   const previous = db;
   db = normalizeDB(parsed);
   db.settings.onboarded = true;
-  if (!saveDB()) { db = previous; return false; }
+  if (source.corrupt) {
+    // Only an explicitly requested restoration of syntactically broken JSON.
+    // Unknown valid schemas and V5 are never eligible.
+    try {
+      if (localStorage.getItem(STORAGE_KEY)!==source.raw || localStorage.getItem(CORRUPT_KEY)!==source.raw) throw Error('Original alterado');
+      const restored=JSON.stringify(db);
+      localStorage.setItem(STORAGE_KEY,restored);
+      if(localStorage.getItem(STORAGE_KEY)!==restored) throw Error('Restauração não confirmada');
+    } catch(e) { db=previous;toast(e.message);return false; }
+  } else if (!saveDB()) { db = previous; return false; }
   applyTheme();
-  if (typeof refresh === 'function') refresh();
+  if (typeof refresh === 'function' && !(source.corrupt && typeof document !== 'undefined' && document.getElementById('protected-export'))) refresh();
   toast('Backup automático restaurado');
   return true;
 }
@@ -388,6 +430,7 @@ function syncCompareStamp(a, b, leftData = '', rightData = '') {
 }
 
 function syncMergeDatabases(local, remote) {
+  if (!local || !remote) throw Error('Snapshot ausente');
   assertCompatibleDB(local);
   assertCompatibleDB(remote);
   const left = normalizeDB(local);
@@ -434,19 +477,25 @@ function syncMergeDatabases(local, remote) {
 }
 
 function saveDB() {
+  if (ISOLATED_V5_APP) { toast("Gravação V4 bloqueada na homologação"); return false; }
   try {
     if (typeof localStorage !== 'undefined') {
-      let previous = null;
-      try { previous = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); } catch (e) { previous = null; }
-      assertCompatibleDB(previous);
-      assertCompatibleDB(db);
+      const state = assertWritableLegacyStorage();
+      const previous = state.parsed;
+      if (inspectSchemaMode(db) !== 'legacy' || db.version !== DB_VERSION) throw new Error('Schema de gravação incompatível');
       if (previous && previous.version !== DB_VERSION) {
-        const rawPrevious = localStorage.getItem(STORAGE_KEY);
-        localStorage.setItem(AUTOBACKUP_KEY, rawPrevious);
-        if (localStorage.getItem(AUTOBACKUP_KEY) !== rawPrevious) throw new Error('Backup da migração não confirmado');
+        const existing=localStorage.getItem(AUTOBACKUP_KEY);
+        const key=existing && existing!==state.raw ? 'vidaplus.rc1.legacy-original' : AUTOBACKUP_KEY;
+        const saved=localStorage.getItem(key);
+        if(saved && saved!==state.raw) throw Error('Já existe outra cópia legada; preserve-a antes de prosseguir');
+        localStorage.setItem(key,state.raw);
+        if (localStorage.getItem(key) !== state.raw) throw new Error('Backup da migração não confirmado');
       }
       if (!SYNC_APPLYING_REMOTE) syncStampLocalChanges(db, previous);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+      const next = JSON.stringify(db);
+      if (localStorage.getItem(STORAGE_KEY) !== state.raw) throw new Error('Base alterada por outra aba');
+      localStorage.setItem(STORAGE_KEY, next);
+      if (localStorage.getItem(STORAGE_KEY) !== next) throw new Error('Gravação não confirmada');
       return true;
     }
   } catch (e) {
@@ -456,7 +505,68 @@ function saveDB() {
   return false;
 }
 
-let db = loadDB();
+// Only the loopback lab serves the opt-in boot script. Production never sets it.
+const ISOLATED_V5_APP = globalThis.VIDA_REAL_UI_LAB === true &&
+  typeof location !== 'undefined' && location.hostname === '127.0.0.1' &&
+  ['/tools/vida-v5-app.html','/tools/vida-v5-app-oauth.html'].includes(location.pathname);
+let db = ISOLATED_V5_APP ? defaultDB('Homologação') : loadDB();
+let operationalAdapter = null;
+function bindOperationalLab(adapter, initial) {
+  if (!ISOLATED_V5_APP || operationalAdapter || initial.db.version !== 5) throw Error('Homologação indisponível');
+  operationalAdapter = adapter;
+  db = initial.db;
+}
+// Success effects are synchronous in V4, and occur only after verified commit in V5.
+function performOperationalPlan(commands, success) {
+  if (!ISOLATED_V5_APP) { if (commitOperationalPlan(commands)) success(null); return; }
+  if (!operationalAdapter) { toast('Controlador indisponível'); return; }
+  return operationalAdapter.commit(commands).then(result => {
+    if (!result) return;
+    db = result.state.db;
+    success(result.receipt);
+  }, e => toast(e.message));
+}
+function performOperationalRecord(collection,id,fields,edit,success) {
+  try { return performOperationalPlan(VidaOperationalPlan.upsert(db,collection,id,fields,{edit}),success); }
+  catch(e) { toast(e.message); }
+}
+function performRemoveOperationalRecord(collection,id,success) {
+  try { return performOperationalPlan(VidaOperationalPlan.remove(db,collection,id),success); }
+  catch(e) { toast(e.message); }
+}
+function performOperationalUndo(receipt, legacy, success) {
+  if (!ISOLATED_V5_APP) { legacy(); return; }
+  if (!operationalAdapter || !receipt) { toast('Desfazer indisponível'); return; }
+  return operationalAdapter.undo(receipt).then(result => {
+    if (!result) return;
+    db = result.state.db;
+    success();
+  }, e => toast(e.message));
+}
+
+// The V4 branch keeps synchronous persistence and publishes effects only after
+// a successful save. The same pure command plans are reviewed by V5 in the lab.
+function commitOperationalPlan(commands) {
+  if (ISOLATED_V5_APP) { toast("Fluxo ainda não integrado ao V5"); return false; }
+  const before = db;
+  try { db = VidaOperationalPlan.apply(db, commands); }
+  catch (e) { toast(e.message); return false; }
+  if (!saveDB()) { db = before; return false; }
+  return true;
+}
+function commitOperationalRecord(collection,id,fields,edit=false) {
+  try { return commitOperationalPlan(VidaOperationalPlan.upsert(db,collection,id,fields,{edit})); }
+  catch(e) { toast(e.message); return false; }
+}
+function commitOperationalSettings(patch) {
+  try { return commitOperationalPlan(VidaOperationalPlan.settings(db,patch)); }
+  catch(e) { toast(e.message); return false; }
+}
+function removeOperationalRecord(collection,id) {
+  try { return commitOperationalPlan(VidaOperationalPlan.remove(db,collection,id)); }
+  catch(e) { toast(e.message); return false; }
+}
+
 
 /* ---------- acessos ---------- */
 function getAccount(id) {
@@ -824,6 +934,7 @@ function applyTheme() {
    ============================================================ */
 
 function nativeNotifications() {
+  if (ISOLATED_V5_APP) return null;
   try {
     const c = window.Capacitor;
     if (c && c.Plugins && c.Plugins.LocalNotifications) return c.Plugins.LocalNotifications;
@@ -831,6 +942,7 @@ function nativeNotifications() {
   return null;
 }
 function haptic(kind) {
+  if (ISOLATED_V5_APP) return;
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(kind === 'success' ? [12, 40, 18] : 8);
   } catch (e) { /* ignora */ }
@@ -902,16 +1014,14 @@ async function requestNotifications() {
     if (native) {
       const res = await native.requestPermissions();
       const ok = !!(res && res.display === 'granted');
-      db.settings.notifications = ok;
-      saveDB();
+      if (!commitOperationalSettings({notifications:ok})) return false;
       toast(ok ? 'Notificações ativadas' : 'Permissão de notificação negada');
       return ok;
     }
     if (typeof Notification !== 'undefined') {
       const p = await Notification.requestPermission();
       const ok = p === 'granted';
-      db.settings.notifications = ok;
-      saveDB();
+      if (!commitOperationalSettings({notifications:ok})) return false;
       toast(ok ? 'Notificações ativadas' : 'Permissão de notificação negada');
       return ok;
     }
@@ -925,6 +1035,7 @@ async function requestNotifications() {
    ============================================================ */
 
 function loadExampleData() {
+  try { assertWritableLegacyStorage(); } catch(e) { toast(e.message); return false; }
   const keepName = (db && db.settings && db.settings.name) || '';
   const keepTheme = (db && db.settings && db.settings.theme) || 'auto';
   const d = defaultDB(keepName);
@@ -1020,9 +1131,11 @@ function loadExampleData() {
 
   d.chat = [];
   d.meta.lastBriefing = '';
+  const previous = db;
   db = d;
-  saveDB();
+  if (!saveDB()) { db = previous; return false; }
   if (typeof materializeRules === 'function') materializeRules();
+  return true;
 }
 
 /* ============================================================
@@ -1033,8 +1146,10 @@ function exportDBText() {
   return JSON.stringify(db, null, 2);
 }
 function markBackupExported() {
+  try { assertWritableLegacyStorage(); } catch(e) { toast(e.message); return false; }
+  const previous = db.meta.lastBackupAt;
   db.meta.lastBackupAt = todayISO();
-  saveDB();
+  if (!saveDB()) { db.meta.lastBackupAt = previous; return false; }
   if (typeof refresh === 'function') refresh();
 }
 function importDBText(text) {
@@ -1049,7 +1164,8 @@ function importDBText(text) {
     toast('Esse arquivo não parece ser um backup do Vida+');
     return false;
   }
-  if (newerDBSchema(parsed)) { toast('Atualize o Vida+ antes de importar este backup'); return false; }
+  let source;
+  try { assertCompatibleDB(parsed); source = assertWritableLegacyStorage(); } catch(e) { toast(e.message); return false; }
   confirmSheet({
     title: 'Importar dados',
     message: 'Isso substitui todos os dados atuais pelos dados do backup. Deseja continuar?',
@@ -1058,7 +1174,9 @@ function importDBText(text) {
     onConfirm() {
       const previous = db;
       try {
-        const backup = JSON.stringify(db);
+        const current = assertWritableLegacyStorage();
+        if (current.raw !== source.raw) throw new Error('Base alterada desde a prévia');
+        const backup = current.raw ?? JSON.stringify(db);
         localStorage.setItem(AUTOBACKUP_KEY, backup);
         if (localStorage.getItem(AUTOBACKUP_KEY) !== backup) throw new Error('Backup não confirmado');
       } catch (e) { toast('Importação cancelada: não foi possível confirmar o backup local'); return; }
@@ -1194,11 +1312,12 @@ function openCategorySheet() {
           toast('Já existe uma categoria com esse nome');
           return;
         }
-        db.categories.push({ id: 'cat-' + uid(), name, type: stateCat.type, icon: stateCat.icon, color: stateCat.color, budget: 0 });
-        saveDB();
-        closeSheet();
-        toast('Categoria criada');
-        openSettingsSheet();
+        performOperationalRecord('categories','cat-'+uid(),{name,type:stateCat.type,icon:stateCat.icon,color:stateCat.color,budget:0},false, () => {
+          closeSheet();
+          toast('Categoria criada');
+          if (ISOLATED_V5_APP) refresh();
+          openSettingsSheet();
+        });
       });
     },
   });
@@ -1217,10 +1336,11 @@ function deleteCategory(id) {
     confirmLabel: 'Excluir',
     danger: true,
     onConfirm() {
-      db.categories = db.categories.filter((c) => c.id !== id);
-      saveDB();
-      toast('Categoria excluída');
-      openSettingsSheet();
+      performRemoveOperationalRecord('categories',id, () => {
+        toast('Categoria excluída');
+        if (ISOLATED_V5_APP) refresh();
+        openSettingsSheet();
+      });
     },
   });
 }
@@ -1236,6 +1356,41 @@ function openSettingsSheet() {
       </div>
       <button class="task-del" type="button" data-del-cat="${c.id}" aria-label="Excluir categoria">${icon('trash')}</button>
     </div>`).join('');
+
+  if (ISOLATED_V5_APP) {
+    openSheet(`${sheetHead('Ajustes')}
+      <div class="settings-group"><p class="settings-title">Perfil e aparência</p>
+        <label class="field-label" for="set-name">Nome</label><input class="input" id="set-name" maxlength="40" value="${esc(s.name)}">
+        <label class="field-label" for="set-theme">Tema</label><select class="input" id="set-theme">${[['auto','Automático'],['light','Claro'],['dark','Escuro']].map(([k,l])=>`<option value="${k}" ${s.theme===k?'selected':''}>${l}</option>`).join('')}</select>
+        <label><input type="checkbox" id="set-notif" ${s.notifications?'checked':''}> Lembretes com aplicativo aberto</label>
+        <label><input type="checkbox" id="set-haptics" ${s.haptics?'checked':''}> Preferência de vibração</label>
+        <p class="hint">Notificações nativas e vibração física não são ativadas na homologação.</p>
+        <button class="btn primary block" type="button" id="set-save">Revisar e salvar preferências</button>
+      </div>
+      <div class="settings-group"><p class="settings-title">Categorias</p><div class="list-card">${catRows}</div>
+        <button class="btn ghost small block" type="button" id="set-add-cat">${icon('plus')}Nova categoria</button></div>
+      <div class="settings-group"><p class="settings-title">Dados</p>
+        <button class="btn ghost block" type="button" id="set-security">Central de segurança — exportar, importar e recuperar</button>
+        <button class="btn ghost block" type="button" id="set-sync">Sincronizar Drive de teste</button>
+        <p class="hint">Substituição integral, dados de exemplo e exclusão total não são permitidos neste ambiente.</p></div>
+      <p class="hint">Vida+ · versão ${esc(APP_VERSION)}</p>`, {
+      onMount(sheet) {
+        const read=()=>({name:sheet.querySelector('#set-name').value.trim(),theme:sheet.querySelector('#set-theme').value,notifications:sheet.querySelector('#set-notif').checked,haptics:sheet.querySelector('#set-haptics').checked});
+        const dirty=()=>Object.entries(read()).some(([k,v])=>v!==db.settings[k]);
+        const leave=fn=>{if(dirty()){toast('Salve ou feche os ajustes para descartar as alterações');return;}fn();};
+        sheet.querySelector('#set-save').onclick=()=>{
+          if(!dirty()){toast('Nenhuma alteração');return;}
+          try { performOperationalPlan(VidaOperationalPlan.settings(db,read()),()=>{closeSheet(true);applyTheme();refresh();toast('Preferências salvas');}); }
+          catch(e){toast(e.message);}
+        };
+        sheet.querySelector('#set-add-cat').onclick=()=>leave(openCategorySheet);
+        sheet.querySelector('#set-security').onclick=()=>leave(()=>globalThis.VidaV5Panels.security());
+        sheet.querySelector('#set-sync').onclick=()=>leave(()=>{closeSheet(true);globalThis.VidaV5Panels.sync();});
+        sheet.addEventListener('click',e=>{const b=e.target.closest('[data-del-cat]');if(b)leave(()=>deleteCategory(b.dataset.delCat));});
+      },
+    });
+    return;
+  }
 
   openSheet(`
     ${sheetHead('Ajustes')}
@@ -1283,15 +1438,13 @@ function openSettingsSheet() {
     onMount(sheet) {
       const nameInput = sheet.querySelector('#set-name');
       nameInput.addEventListener('change', () => {
-        db.settings.name = nameInput.value.trim();
-        saveDB();
+        if (!commitOperationalSettings({name:nameInput.value.trim()})) return;
         if (state.tab === 'home') renderHome();
       });
       sheet.querySelector('#set-theme').addEventListener('click', (e) => {
         const b = e.target.closest('[data-theme-opt]');
         if (!b) return;
-        db.settings.theme = b.dataset.themeOpt;
-        saveDB();
+        if (!commitOperationalSettings({theme:b.dataset.themeOpt})) return;
         applyTheme();
         $$('#set-theme .seg-btn', sheet).forEach((x) => x.classList.toggle('active', x === b));
       });
@@ -1301,8 +1454,7 @@ function openSettingsSheet() {
         if (sub) sub.textContent = db.settings.notifications ? 'Ativados — toque para reativar' : 'Toque para ativar notificações';
       });
       sheet.querySelector('#set-haptics').addEventListener('click', () => {
-        db.settings.haptics = !db.settings.haptics;
-        saveDB();
+        if (!commitOperationalSettings({haptics:!db.settings.haptics})) return;
         const sub = sheet.querySelector('#set-haptics-sub');
         if (sub) sub.textContent = db.settings.haptics ? 'Ativada' : 'Desativada';
         haptic('light');
@@ -1346,7 +1498,7 @@ function openSettingsSheet() {
             confirmLabel: 'Carregar exemplo',
             danger: true,
             onConfirm() {
-              loadExampleData();
+              if (!loadExampleData()) return;
               closeSheet(true);
               refresh();
               toast('Dados de exemplo carregados');
@@ -1359,9 +1511,11 @@ function openSettingsSheet() {
             confirmLabel: 'Apagar tudo',
             danger: true,
             onConfirm() {
+              try { assertWritableLegacyStorage(); } catch(e) { toast(e.message); return; }
+              const previous = db;
               db = defaultDB();
               db.settings.onboarded = true;
-              saveDB();
+              if (!saveDB()) { db = previous; return; }
               applyTheme();
               closeSheet(true);
               refresh();
@@ -1409,15 +1563,13 @@ function maybeOnboarding() {
     sticky: true,
     onMount(sheet) {
       sheet.querySelector('#ob-start').addEventListener('click', () => {
-        db.settings.name = sheet.querySelector('#ob-name').value.trim();
-        db.settings.onboarded = true;
-        saveDB();
+        if (!commitOperationalSettings({name:sheet.querySelector('#ob-name').value.trim(),onboarded:true})) return;
         closeSheet();
         switchTab('home');
       });
       sheet.querySelector('#ob-demo').addEventListener('click', () => {
         const name = sheet.querySelector('#ob-name').value.trim();
-        loadExampleData();
+        if (!loadExampleData()) return;
         if (name) db.settings.name = name;
         db.settings.onboarded = true;
         saveDB();

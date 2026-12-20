@@ -23,7 +23,7 @@ const sandbox = {
 };
 const ctx = vm.createContext(sandbox);
 
-for (const f of ['core.js', 'finance.js', 'agenda.js', 'tasks.js', 'home.js', 'assistant.js', 'sync.js', 'main.js']) {
+for (const f of ['core.js', 'operational-form-plan.js', 'transaction-form-plan.js', 'finance.js', 'agenda.js', 'tasks.js', 'home.js', 'assistant.js', 'sync.js', 'main.js']) {
   const code = fs.readFileSync(path.join(jsDir, f), 'utf8');
   vm.runInContext(code, ctx, { filename: f });
 }
@@ -489,7 +489,7 @@ function makeSyncContext(fetchImpl) {
     localStorage, fetch: fetchImpl, VIDA_DRIVE_CONFIG: { clientId: 'test-client-id' },
   };
   const sctx = vm.createContext(sb);
-  for (const f of ['core.js', 'finance.js', 'sync.js']) {
+  for (const f of ['core.js', 'operational-form-plan.js', 'transaction-form-plan.js', 'finance.js', 'sync.js']) {
     vm.runInContext(fs.readFileSync(path.join(jsDir, f), 'utf8'), sctx, { filename: f });
   }
   return { store, run: (code) => vm.runInContext(code, sctx) };
@@ -993,6 +993,63 @@ check('P11.1: parcelamento unitário com espaços e valores ambíguos não multi
   const before=run('db.transactions.length');
   assert(run("!!assistantReply('comprei tênis por 100 reais em 3x de 33').financeDraft"),'dois valores não pediram revisão');
   assert(run('db.transactions.length')===before,'ambiguidade gravada');
+});
+check('7D: gravação de comandos V4 reverte base e histórico quando storage falha',()=>{
+  run("db=defaultDB();saveDB()");
+  const before=run('JSON.stringify(db)'),stored=store['vidaplus.v2'],original=localStorage.setItem;
+  try{
+    localStorage.setItem=(k,v)=>{if(k==='vidaplus.v2')throw Error('quota');return original(k,v)};
+    assert(run("commitOperationalRecord('tasks','fail-task',{title:'Falha'})")===false,'aceitou gravação falha');
+    assert(run("commitRuleAndOccurrences('fail-rule',{description:'Falha',amount:100,type:'expense',accountId:'acc-bank',categoryId:'cat-food',day:1,active:true})")===false,'aceitou regra falha');
+    assert(run('JSON.stringify(db)')===before&&store['vidaplus.v2']===stored,'alterou dados');
+  }finally{localStorage.setItem=original;}
+  assert(run("commitOperationalRecord('tasks','retry-task',{title:'Retry'})"),'retry falhou');
+  assert(run("db.tasks.some(t=>t.id==='retry-task')"),'retry não persistiu');
+});
+check('RC1: leitura V4 preserva bytes, V5 preserva coleções e bloqueia downgrade', () => {
+  const c=makeSyncContext(async()=>{throw Error('rede inesperada')});
+  c.run("db=defaultDB();saveDB();globalThis.raw=localStorage.getItem(STORAGE_KEY);db=loadDB()");
+  assert(c.run("localStorage.getItem(STORAGE_KEY)===raw && db.version===4"),'leitura alterou V4');
+  c.run("globalThis.v5={...db,version:5,cardProfiles:[{id:'card'}]};globalThis.raw5=JSON.stringify(v5);localStorage.setItem(STORAGE_KEY,raw5);db=loadDB()");
+  assert(c.run("JSON.stringify(db)===raw5 && !saveDB() && !loadExampleData() && localStorage.getItem(STORAGE_KEY)===raw5"),'V5 alterado');
+});
+check('RC1: versões desconhecidas e coleções inválidas bloqueiam escrita sem alterar bytes',()=>{
+  const c=makeSyncContext(async()=>{});
+  for(const raw of ['{}','null','[]','{"version":0}','{"version":"4"}','{"version":4.5}','{"version":4,"transactions":{},"categories":[]}','{"version":99}','{broken']){
+    c.store['vidaplus.v2']=raw;
+    assert(c.run("db=loadDB();!saveDB() && !loadExampleData()"),'aceitou '+raw);
+    assert(c.store['vidaplus.v2']===raw,'alterou '+raw);
+  }
+});
+check('RC1: alteração de schema durante confirmação não substitui backup ou V5',()=>{
+  const c=makeSyncContext(async()=>{});
+  c.run("db=defaultDB();saveDB();localStorage.setItem(AUTOBACKUP_KEY,'backup-preservado');globalThis.confirm=null;confirmSheet=o=>{globalThis.confirm=o.onConfirm};importDBText(JSON.stringify(defaultDB('Importação')))");
+  c.run("globalThis.v5raw=JSON.stringify({...db,version:5});localStorage.setItem(STORAGE_KEY,v5raw);confirm()");
+  assert(c.run("localStorage.getItem(AUTOBACKUP_KEY)==='backup-preservado' && localStorage.getItem(STORAGE_KEY)===v5raw"),'alterou backup/V5');
+});
+checkAsync('RC1: merge ou upload V4 depois de gravação V5 em outra aba são bloqueados', async()=>{
+  let requests=0;const c=makeSyncContext(async()=>{requests++;throw Error('rede');});
+  c.run("db=defaultDB();saveDB();localStorage.setItem(AUTOBACKUP_KEY,'anterior');globalThis.raw5=JSON.stringify({...db,version:5});localStorage.setItem(STORAGE_KEY,raw5)");
+  assert(c.run("!driveApplyMerged([defaultDB()],false) && localStorage.getItem(AUTOBACKUP_KEY)==='anterior'"),'merge alterou backup');
+  let rejected=false;try{await c.run("driveWriteSnapshot(null,'folder','token',JSON.stringify(db))")}catch(e){rejected=true;}
+  assert(rejected&&requests===0&&c.store['vidaplus.v2']===c.run('raw5'),'upload legado');
+});
+check('RC1: comparação de RC e versão estável é correta',()=>{
+  assert(run("driveCompareVersions('1.8.18','1.9.0-rc.1')===-1 && driveCompareVersions('1.9.0','1.9.0-rc.1')===1 && driveCompareVersions('1.9.0-rc.2','1.9.0-rc.1')===1"),'ordem semver');
+});
+checkAsync('RC1: SW espera clientes, falha instalação parcial, fixa cache e preserva outros namespaces',async()=>{
+  const handlers={},deleted=[],requests=[];let fail=true;
+  const cache={addAll:async items=>{requests.push(...items);if(fail)throw Error('download incompleto');},match:async req=>String(req.url||req).endsWith('core.js')?new Response('versão fixada'):undefined};
+  const ctx=vm.createContext({URL,Request,Response,Set,Promise,self:{location:new URL('https://example.test/VIDA-/sw.js'),addEventListener:(k,v)=>handlers[k]=v},caches:{open:async()=>cache,keys:async()=>['vidaplus-1.8.18','vidaplus-1.9.0','vida-v5-homologacao-shell-1.8.18','outro-app'],delete:async k=>deleted.push(k)}});
+  vm.runInContext(fs.readFileSync(path.join(root,'www/sw.js'),'utf8'),ctx);
+  const invoke=k=>{let p;handlers[k]({waitUntil:v=>p=v});return p;};
+  let rejected=false;try{await invoke('install')}catch(e){rejected=true;}
+  assert(rejected,'instalação parcial aceita');fail=false;await invoke('install');await invoke('activate');
+  assert(requests.every(r=>r.cache==='reload')&&deleted.join()==='vidaplus-1.8.18','cache/namespace');
+  const fetchLocal=url=>{let p;handlers.fetch({request:new Request(url),respondWith:v=>p=v});return p;};
+  assert(await (await fetchLocal('https://example.test/VIDA-/js/core.js')).text()==='versão fixada','cache não fixado');
+  assert((await fetchLocal('https://example.test/VIDA-/js/main.js')).status===503,'fallback indevido');
+  assert(!fetchLocal('https://example.test/VIDA-/api')&&!fetchLocal('https://drive.google.com/test'),'interceptação indevida');
 });
 await Promise.all(pending);
 let fail = 0;

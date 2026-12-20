@@ -1,5 +1,94 @@
 # Changelog
 
+## 1.9.0 — Versão tecnicamente preparada (NÃO DISTRIBUÍDA)
+
+- Consolidação de RC1 (ponte V4/V5, bloqueio de downgrade, atualização segura), RC2 (ensaio controlado, recuperação e quarentena) e RC3 (diagnóstico de prontidão, validação de Drive/PWA e limites).
+- Identificadores de versão 1.9.0 harmonizados no app, pacote, workers e Central. Schema produtivo 4, ativação V5 falsa; chaves, backups e namespace de homologação preservados.
+- Política explícita de distribuição V4 fail-closed: Pages depende de testes, main, versão/schema compatíveis, verificações físicas e autorização separada registradas. Estado atual preparado e bloqueado.
+- 305 testes locais aprovados; nenhum gate físico pendente considerado concluído. PR #42 em rascunho, sem merge, tag, release pública ou publicação produtiva.
+
+## 1.8.18 — Candidato 7D (auditoria técnica e protocolo de liberação)
+
+- Ensaio sem réplicas não certifica reconciliação; relatório financeiro independente verifica conservação em centavos e sinaliza categorias pendentes.
+- Bloqueio de lançamentos não positivos e agregados excessivos; leitura local e publicação Drive validam inventário/tombstones. Histórico V4 e V5 limitado a 32 MiB por conjunto.
+- Backup de reversão exige inventário consistente; commit de simulação recusa namespaces produtivos.
+- 264 testes locais aprovados. Protocolo e gates de migração/reversão documentados. Produção NO-GO até confirmação física, conciliação privada e autorização separada; sem merge ou ativação.
+
+## 1.8.17 — Candidato 7D (PWA e offline isolados)
+
+- PWA HTTPS com manifest próprio e cache de recursos estáticos verificado por SHA-256, sem tokens ou dados e sem atualização forçada durante uso.
+- Abertura explícita da base V5 já verificada no aparelho sem OAuth ativo; reconexão somente à mesma pasta e identidade.
+- Cópias locais de campos de rascunhos com revisão e recuperação manual; sem execução de comandos, sem exclusão automática.
+- Retomada do ciclo de sincronização após reconexão quando opt-in, autorização e guardas permitem.
+- 258 testes locais aprovados. Instalação e funcionamento físico em iPhone/Android/desktop, notificações nativas e vibração ainda não comprovados. Migração e merge desativados.
+
+## 1.8.16 — Candidato 7D (paridade funcional)
+
+- Restaura Início personalizável, busca global, atalhos e FAB completo no shell V5 isolado; layout local por aparelho/pasta, sem chaves V4.
+- Ajustes com nome, tema e preferências, revisão/backup antes de gravar; integração com Central de segurança e sincronização.
+- Recorrências de novo mês revisáveis e determinísticas; lembretes em primeiro plano opt-in, sem alterações automáticas de histórico. Navegação bloqueada quando há rascunho protegido.
+- 252 testes locais aprovados; paridade física, notificações nativas, PWA offline e fluxos destrutivos ainda não habilitados na homologação. Sem merge ou ativação da migração.
+
+## 1.8.15 — Candidato 7D (migração e recuperação segura)
+
+- Auditoria V4/V5 sem ativação, verificação de inventário e recusa de réplicas divergentes marcadas como conciliadas.
+- Ensaio de restauração integral em memória com verificação de hashes, referências e bytes originais V4/V5; exportação recuperável sem substituir dados ativos.
+- Checkpoint verificável do histórico Drive V4/V5 com leitura dupla, validação causal e limite de 32 MiB; nenhuma exclusão automática. Limites de retenção de 400/500 arquivos mantidos.
+- Revisão explícita de divergências V4, preservando a evidência original e sem rebaixar V5.
+- 247 testes locais aprovados; testes físicos Safari/Drive e paridade integral da interface pendentes. Sem merge ou ativação.
+
+## 1.8.14 — Candidato 7D (reconciliação causal)
+
+- Recibos causais opcionais e verificáveis por SHA-256 referenciam snapshots imutáveis já observados; preservam a leitura do histórico anterior.
+- Edições/exclusões sequenciais propagam sem falsa quarentena quando há prova da versão exata. Conflitos concorrentes reais ou sem prova continuam bloqueados, sem escolha por relógio.
+- Revisão explícita por registro, vinculada ao digest remoto e à revisão local; reavaliação manual de falsa quarentena comprovada, mantendo seu arquivo. Reconhecimentos sem alteração não geram envios redundantes.
+- Regresso em três dispositivos simulados pelo transporte HTTP Drive; 238 testes locais aprovados. Produção V4, migração desativada, sem merge. Teste Safari/Drive real desta revisão pendente.
+
+## 1.8.13 — Candidato 7D (correção de sincronização)
+
+- Sincronização manual e automática em todas as áreas integradas da homologação, inclusive Finanças, Cartões, Faturas e Assessor.
+- Proteção específica dos rascunhos e revisões; descarte explícito de rascunhos especializados; clique manual compatível com foco persistente no Safari.
+- 227 testes locais aprovados; E2E ampliado, execução no Chromium e validação física/Drive real pendentes. Produção V4 inalterada; sem merge ou migração.
+
+## 1.8.12 — Candidato 7D (P3/P4)
+
+- Sincronização manual e automática de 60 segundos no shell real V5 isolado; sem reautorização automática, sem sobrescrever rascunhos e sem sincronização em segundo plano.
+- OAuth de teste por pasta/aparelho, escopo drive.file, token em memória e bloqueio do Client ID produtivo. Protocolo validado com GIS/HTTP simulados; login e Drive reais pendentes.
+- Proteção de ancestral remoto, histórico de quarentena revisada preservado e 225 testes locais. Sem merge, deploy ou migração V5.
+
+
+## 1.8.11 — 2026-12-19 (proposta, homologação)
+
+- Central de segurança real: importação/recuperação seletiva V4/V5, backup manual verificado, exportações, integridade SHA-256 de referências e retenção integral sem exclusão. Proteção de cartão, parcelamento, histórico executável, configurações e tombstones.
+- 222 testes locais aprovados; Chromium em três dimensões. Sincronização no shell, OAuth/Drive real e aparelhos físicos pendentes; produção V4 mantida.
+
+## 1.8.10 — 2026-12-19 (proposta, homologação)
+
+- Cartões e Faturas no shell de Finanças V5 com revisão especializada, ledger real, pagamento parcial e associação explícita pelo Assessor. Parser real do Assessor prepara comandos puros com confirmação conjunta e undo por revisão.
+- 217 testes locais aprovados e Chromium em três dimensões. Produção V4 mantida; importação/recuperação, sincronização no shell, OAuth real e aparelhos físicos pendentes.
+
+## 1.8.9 — 2026-12-19 (proposta, homologação)
+
+- Formulários financeiros reais de transações não crédito, contas, categorias, orçamentos, metas, modelos, recorrências e fechamentos no controlador assíncrono V5; revisão detalhada e desfazer de compras em lote.
+- 214 testes locais aprovados, Chromium em três dimensões; cartões/faturas reais, Assessor e outras rotas ainda pendentes. Produção V4 mantida.
+
+## 1.8.8 — 2026-12-19 (proposta, homologação)
+
+- Formulários reais de Tarefas e Agenda conectados ao controlador assíncrono V5 em rota loopback, com revisão, backup verificado, undo e isolamento de armazenamento.
+- 211 testes locais aprovados e Chromium em três dimensões. Produção V4 mantida; restantes rotas, OAuth real e aparelhos físicos pendentes.
+
+## 1.8.7 — 2026-12-19 (proposta, homologação)
+
+- Planejamento compartilhado de operações e ajustes, recorrência atômica, desfazer do Assessor e proteção de novas violações operacionais.
+- Aba Operações em candidato V5 com prévia, confirmação, backup e undo. 208 testes locais aprovados e Chromium em três dimensões.
+- Persistência produtiva V4 mantida; integração assíncrona integral, OAuth real e testes físicos seguem pendentes.
+
+## 1.8.6 — 2026-12-19 (proposta, homologação)
+
+- Planejador compartilhado de lançamentos e revisão financeira do Assessor; persistência V4 mantida em produção.
+- Candidato V5 com lote confirmado, undo por revisão, importação, scheduler e rota OAuth exclusivamente de teste, pasta verificada e retenção conservadora.
+- 201 testes locais aprovados, validação Chromium em três dimensões. OAuth real, aparelhos físicos e demais rotas operacionais seguem pendentes; migração V5 desativada.
+
 ## 1.8.2 — 2026-12-18 (proposta)
 
 - Revisão explícita de compras por cartão e conta informada, pagamento integral/parcial/antecipado como transferência, sem duplicar despesa.

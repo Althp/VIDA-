@@ -10,8 +10,8 @@ export function syntheticInvoices(){
 }
 const brl=n=>n===null?'Não informado':new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(n/100);
 const states={open:'Aberta',closed:'Fechada',future:'Futura',unpaid:'Não paga',partial:'Parcial',paid:'Quitada',overdue:'Atrasada'};
-export function mountInvoicesLab(root,{initial=syntheticInvoices(),now=()=>new Date().toISOString(),onCommit=null}={}){
-  let db=JSON.parse(JSON.stringify(initial)),preview=null;
+export function mountInvoicesLab(root,{initial=syntheticInvoices(),now=()=>new Date().toISOString(),onCommit=null,referenceDate=null}={}){
+  let db=JSON.parse(JSON.stringify(initial)),preview=null,dirty=false;
   const $=id=>root.querySelector('#'+id),value=id=>$(id).value;
   const el=(tag,text)=>{const n=root.ownerDocument.createElement(tag);n.textContent=text;return n};
   const opt=(id,text)=>{const n=el('option',text);n.value=id;return n};
@@ -20,6 +20,7 @@ export function mountInvoicesLab(root,{initial=syntheticInvoices(),now=()=>new D
   const discard=()=>{preview=null;$('review').hidden=true};
   const opts=(id,rows)=>$(id).replaceChildren(...rows.map(r=>opt(...r)));
   const rows=(id,values)=>$(id).replaceChildren(...(values.length?values:['Nenhum']).map(s=>el('li',s)));
+  if(referenceDate){$('cycle').value=referenceDate.slice(0,7);for(const id of ['asof','purchase','date'])$(id).value=referenceDate;}
   opts('card',db.cardProfiles.map(p=>[p.id,db.accounts.find(a=>a.id===p.accountId).name]));
   function fields(){
     const op=value('operation');
@@ -53,6 +54,9 @@ export function mountInvoicesLab(root,{initial=syntheticInvoices(),now=()=>new D
   $('next').onclick=()=>{try{$('cycle').value=nextMonth(cycle());change()}catch(e){say(e.message)}};
   $('prev').onclick=()=>{try{const d=new Date(cycle()+'-01T00:00:00Z');d.setUTCMonth(d.getUTCMonth()-1);$('cycle').value=d.toISOString().slice(0,7);change()}catch(e){say(e.message)}};
   $('operation').onchange=()=>{discard();fields()};$('legacy').onchange=fields;$('invoice-form').oninput=discard;
+  const markEdited=()=>{dirty=true;};
+  $('invoice-form').addEventListener('input',markEdited);
+  $('invoice-form').addEventListener('change',markEdited);
   $('invoice-form').onsubmit=e=>{
     e.preventDefault();discard();try{
       const type=value('operation'),op={type,invoiceId:fid()};
@@ -75,11 +79,11 @@ export function mountInvoicesLab(root,{initial=syntheticInvoices(),now=()=>new D
   $('cancel').onclick=()=>{discard();say('Cancelado')};
   $('confirm').onclick=()=>{
     if(!preview)return;
-    const p=preview,finish=next=>{db=next;discard();render();say('Confirmado na base sintética.')},fail=e=>{discard();say(e.message)};
+    const p=preview,finish=next=>{db=next;discard();render();say('Confirmado na base sintética.');dirty=false;root.dispatchEvent(new root.ownerDocument.defaultView.Event('vida-draft-state'))},fail=e=>{discard();say(e.message)};
     try{if(onCommit){$('confirm').disabled=true;Promise.resolve(onCommit(p)).then(finish,fail).finally(()=>$('confirm').disabled=false);}
       else finish(confirmInvoiceChange(db,p,{confirmed:true}));}catch(e){fail(e)}
   };
   render();
-  return {snapshot:()=>JSON.parse(JSON.stringify(db))};
+  return {snapshot:()=>JSON.parse(JSON.stringify(db)),hasDraft:()=>dirty||preview!==null};
 }
 if(typeof document!=='undefined'&&document.querySelector('#invoices-lab'))mountInvoicesLab(document.querySelector('#invoices-lab'));

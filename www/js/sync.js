@@ -109,6 +109,7 @@ function driveSnapshotFingerprint(value) {
   return JSON.stringify([syncCanonicalRecord(value.settings||{}),...SYNC_COLLECTIONS.map(key => [key, (value[key] || []).map(r => syncCanonicalRecord(r)).sort()])]);
 }
 function driveSaveRecovery(value, reason) {
+  assertWritableLegacyStorage(); assertCompatibleDB(value);
   const raw=JSON.stringify(value);
   const stored=localStorage.getItem(DRIVE_RECOVERY_KEY);
   if(stored && !Array.isArray(JSON.parse(stored)))throw new Error('Histórico de backups inválido; preserve os arquivos antes de continuar.');
@@ -238,19 +239,17 @@ function driveDeviceRows(files,snapshots,ownFile,uploadedAt) {
   });
 }
 function driveCompareVersions(a,b) {
-  if(!/^\d+\.\d+\.\d+$/.test(a||'')||!/^\d+\.\d+\.\d+$/.test(b||''))return null;
-  const x=a.split('.').map(Number), y=b.split('.').map(Number);
-  for(let i=0;i<3;i++) if(x[i]!==y[i])return x[i]<y[i]?-1:1;
-  return 0;
+  const parse=v=>/^(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$/.exec(v||'');
+  const x=parse(a),y=parse(b); if(!x||!y)return null;
+  for(let i=1;i<=3;i++)if(Number(x[i])!==Number(y[i]))return Number(x[i])<Number(y[i])?-1:1;
+  const rcX=x[4]===undefined?Infinity:Number(x[4]),rcY=y[4]===undefined?Infinity:Number(y[4]);
+  return rcX===rcY?0:rcX<rcY?-1:1;
 }
 function driveAssertCurrentLocal() {
   // Mesmo sem snapshot persistido (storage apagado ou indisponível), uma
   // base de schema futuro em memória não pode iniciar sincronização V4.
-  assertCompatibleDB(db);
-  const raw=localStorage.getItem(STORAGE_KEY);
-  if(!raw)return;
-  let stored;try{stored=JSON.parse(raw);}catch(e){return;}
-  assertCompatibleDB(stored);
+  const {raw,parsed:stored}=assertWritableLegacyStorage();
+  if(raw===null)return;
   // Outra aba pode ter gravado depois que esta foi aberta.
   if(driveSnapshotFingerprint(normalizeDB(stored))!==driveSnapshotFingerprint(normalizeDB(db)) || Number(stored.meta?.sync?.clock||0)!==Number(db.meta?.sync?.clock||0)) {
     throw new Error('Os dados locais foram alterados em outra aba ou ainda não foram salvos. Reabra o aplicativo antes de sincronizar.');
@@ -377,6 +376,7 @@ function driveApplyMerged(snapshots, firstSync) {
   if (!Array.isArray(snapshots) || newerDBSchema(db)) return false;
   const previous = db;
   try {
+    assertWritableLegacyStorage();
     const backup = JSON.stringify(db);
     // Calcular uma única vez a partir da base local preparada. Mesclar de
     // novo com a base bruta reintroduziria os carimbos legados de inicialização.
@@ -443,8 +443,8 @@ async function driveEnsureFolder(token) {
   try { known = localStorage.getItem(DRIVE_FOLDER_KEY) || ''; } catch (e) { /* ignora */ }
   if (known) {
     try {
-      const file = await driveApi(`/files/${encodeURIComponent(known)}?fields=id,name,mimeType`, token);
-      if (file && file.mimeType === 'application/vnd.google-apps.folder') return file.id;
+      const file = await driveApi(`/files/${encodeURIComponent(known)}?fields=id,name,mimeType,trashed`, token);
+      if (file && file.mimeType === 'application/vnd.google-apps.folder' && file.name === DRIVE_FOLDER_NAME && !file.trashed) return file.id;
     } catch (e) { /* pasta removida ou acesso revogado; procura novamente */ }
   }
   const escapedName = DRIVE_FOLDER_NAME.replace(/'/g, "\\'");
@@ -481,6 +481,9 @@ async function driveReadSnapshot(fileId, token) {
 }
 
 async function driveWriteSnapshot(file, folderId, token, content) {
+  assertWritableLegacyStorage();
+  const parsed=JSON.parse(content); assertCompatibleDB(parsed);
+  if (parsed?.version !== DB_VERSION) throw Error("Schema de upload incompatível");
   if (file) {
     return driveRequest(`${DRIVE_UPLOAD_API}/files/${encodeURIComponent(file.id)}?uploadType=media&fields=id,name,modifiedTime`, token, {
       method: 'PATCH',

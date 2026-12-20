@@ -18,10 +18,9 @@ const ASSISTANT_CHIPS = [
 function assistantPush(role, text, action) {
   const msg = { id: uid(), role, text, ts: Date.now() };
   if (action) msg.action = action;
-  db.chat.push(msg);
-  if (db.chat.length > 120) db.chat = db.chat.slice(-120);
-  saveDB();
-  return msg;
+  const commands=VidaOperationalPlan.upsert(db,'chat',msg.id,msg);
+  if(db.chat.length>=120)for(const old of db.chat.slice(0,db.chat.length-119))commands.push(...VidaOperationalPlan.remove(db,'chat',old.id));
+  return commitOperationalPlan(commands)?msg:null;
 }
 
 function assistantBriefingText() {
@@ -53,9 +52,8 @@ function assistantBriefingText() {
 function ensureAssistantBriefing() {
   const today = todayISO();
   if (!db.chat.length || (db.meta && db.meta.lastBriefing !== today)) {
-    if (db.chat.length && db.meta) db.meta.lastBriefing = today;
-    assistantPush('bot', assistantBriefingText());
-    if (db.meta) { db.meta.lastBriefing = today; saveDB(); }
+    if (!assistantPush('bot', assistantBriefingText())) return;
+    if (db.meta) { const before=JSON.stringify(db);db.meta.lastBriefing=today;saveFinanceChange(before); }
   }
 }
 
@@ -89,8 +87,10 @@ function assistantHTML() {
             <div class="chat-title">Assessor</div>
             <div class="chat-sub">Finanças, agenda e tarefas por mensagem</div>
           </div>
+          ${ISOLATED_V5_APP ? '<button class="link-btn" type="button" data-assistant-link>Associar pagamento</button>' : ''}
           <button class="icon-btn" type="button" data-chat-clear="1" aria-label="Limpar conversa">${icon('trash')}</button>
         </div>
+        ${ISOLATED_V5_APP && !db.chat.length ? `<div class="msg bot"><span class="msg-avatar">${icon('sparkles')}</span><div class="msg-bubble">${formatRich(assistantBriefingText())}</div></div>` : ''}
         ${msgs}
       </div>
     </div>
@@ -116,7 +116,7 @@ function renderAssistant() {
   if (typeof document === 'undefined') return;
   const el = document.getElementById('view-assistant');
   if (!el) return;
-  ensureAssistantBriefing();
+  if (!ISOLATED_V5_APP) ensureAssistantBriefing();
   el.innerHTML = assistantHTML();
   el.onclick = onAssistantClick;
   el.onsubmit = onAssistantSubmit;
@@ -124,6 +124,7 @@ function renderAssistant() {
 }
 
 function onAssistantClick(e) {
+  if(ISOLATED_V5_APP && e.target.closest('[data-assistant-link]')){globalThis.VidaV5Panels.associate();return;}
   const chip = e.target.closest('[data-chip]');
   if (chip) { sendChat(chip.dataset.chip); return; }
 
@@ -137,8 +138,11 @@ function onAssistantClick(e) {
       confirmLabel: 'Limpar',
       danger: true,
       onConfirm() {
-        db.chat = [];
-        saveDB();
+        if (ISOLATED_V5_APP) {
+          if (db.chat.length) performOperationalPlan(db.chat.map(m=>({collection:'chat',action:'delete',id:m.id})),()=>{renderAssistant();toast('Conversa limpa');});
+          return;
+        }
+        if (db.chat.length&&!commitOperationalPlan(db.chat.map(m=>({collection:'chat',action:'delete',id:m.id})))) return;
         ensureAssistantBriefing();
         renderAssistant();
         toast('Conversa limpa');
@@ -161,46 +165,47 @@ function onAssistantSubmit(e) {
 function sendChat(text) {
   const clean = String(text || '').trim();
   if (!clean) return;
-  assistantPush('user', clean);
+  if (ISOLATED_V5_APP) {
+    try {
+      const reply=assistantReply(clean,true);
+      const commands=reply.commands||[];
+      const user={id:uid(),role:'user',text:clean,ts:Date.now()};
+      commands.push(...VidaOperationalPlan.upsert(db,'chat',user.id,user));
+      commands.push(...assistantV5Message(reply.text,reply.action));
+      performOperationalPlan(commands,()=>{
+        renderAssistant();
+        if (reply.financeDraft) openAssistantFinanceReview(reply.financeDraft);
+      });
+    } catch(e){toast(e.message);}
+    return;
+  }
+  if (!assistantPush('user', clean)) return;
   const reply = assistantReply(clean);
   assistantPush('bot', reply.text, reply.action);
-  saveDB();
   renderAssistant();
   if (reply.action) refresh();
   if (reply.financeDraft) openAssistantFinanceReview(reply.financeDraft);
+}
+
+function assistantV5Message(text,action) {
+  const msg={id:uid(),role:'bot',text,ts:Date.now()};
+  if(action)msg.action={...action,revision:operationalAdapter.revision()+1};
+  return VidaOperationalPlan.upsert(db,'chat',msg.id,msg);
 }
 
 function undoAssistantAction(msgId) {
   const msg = db.chat.find((m) => m.id === msgId);
   if (!msg || !msg.action || msg.action.undone) return;
   const a = msg.action;
-  const before = JSON.stringify(db);
-  if (a.entity === 'transaction') {
-    db.transactions = db.transactions.filter((t) => t.id !== a.entityId);
-  } else if (a.entity === 'transaction-group') {
-    db.transactions = db.transactions.filter((t) => !a.txIds.includes(t.id));
-  } else if (a.entity === 'restore-transaction') {
-    if (a.tx && !db.transactions.some((t) => t.id === a.tx.id)) db.transactions.push(a.tx);
-  } else if (a.entity === 'restore-transactions') {
-    for (const tx of a.txs || []) {
-      if (tx && !db.transactions.some((t) => t.id === tx.id)) db.transactions.push(tx);
-    }
-  } else if (a.entity === 'event') {
-    db.events = db.events.filter((ev) => ev.id !== a.entityId);
-    cancelNativeReminder(a.entityId);
-  } else if (a.entity === 'task') {
-    db.tasks = db.tasks.filter((t) => t.id !== a.entityId);
-  } else if (a.entity === 'goal') {
-    db.goals = db.goals.filter((g) => g.id !== a.entityId);
-  } else if (a.entity === 'budget') {
-    const cat = getCategory(a.categoryId);
-    if (cat) cat.budget = a.prevBudget || 0;
-  } else if (a.entity === 'rule') {
-    db.rules = db.rules.filter((r) => r.id !== a.entityId);
-    if (a.txIds && a.txIds.length) db.transactions = db.transactions.filter((t) => !a.txIds.includes(t.id));
+  if (ISOLATED_V5_APP) {
+    if(a.revision!==operationalAdapter?.revision()) {toast('Base alterada; revise o registro original antes de desfazer');return;}
+    try{performOperationalPlan(VidaOperationalPlan.assistantUndo(db,msgId),()=>{renderAssistant();refresh();toast('Ação desfeita');});}
+    catch(e){toast(e.message);}
+    return;
   }
-  a.undone = true;
-  if (!saveFinanceChange(before)) return;
+  try { if (!commitOperationalPlan(VidaOperationalPlan.assistantUndo(db,msgId))) return; }
+  catch(e) { toast(e.message); return; }
+  if(a.entity==='event') cancelNativeReminder(a.entityId);
   renderAssistant();
   refresh();
   toast('Ação desfeita');
@@ -700,7 +705,7 @@ function answerQuestion(q, raw) {
 
 /* ---------- criação de registros a partir de texto ---------- */
 
-function createRuleFromText(raw, q, amount) {
+function createRuleFromText(raw, q, amount, planOnly = false) {
   const income = /\b(recebo|recebi|ganho|ganhei|entra|entrou|receita fixa)\b/.test(q);
   const type = income ? 'income' : 'expense';
   const dm = q.match(/\bdia\s+(\d{1,2})\b/);
@@ -709,17 +714,17 @@ function createRuleFromText(raw, q, amount) {
   const cat = (cid && getCategory(cid)) || fallbackCategory(type);
   const desc = cleanTitle(raw, type) || (cat ? cat.name : 'Conta fixa');
   const rule = { id: uid(), description: desc, amount, type, categoryId: cat ? cat.id : '', accountId: defaultAccountId(), day, active: true };
-  db.rules.push(rule);
-  saveDB();
-  if (typeof materializeRules === 'function') materializeRules();
-  const txIds = db.transactions.filter((t) => t.ruleId === rule.id).map((t) => t.id);
+  const commands=planOnly?VidaOperationalPlan.ruleAndOccurrences(db,rule.id,rule,{today:todayISO(),uid,deterministic:true}):null;
+  if (!planOnly && !commitRuleAndOccurrences(rule.id,rule)) return {text:'Não consegui salvar a recorrência.'};
+  const txIds = planOnly?commands.filter(c=>c.collection==='transactions'&&c.record.ruleId===rule.id).map(c=>c.id):db.transactions.filter((t) => t.ruleId === rule.id).map((t) => t.id);
   return {
+    ...(commands?{commands}:{}),
     text: `${income ? 'Receita fixa' : 'Conta fixa'} criada: **${desc}** — ${fmtMoney(amount)} todo mês no dia ${day}.`,
     action: { label: 'Desfazer', undone: false, entity: 'rule', entityId: rule.id, txIds },
   };
 }
 
-function setBudgetFromText(raw, q, amount) {
+function setBudgetFromText(raw, q, amount, planOnly = false) {
   if (!amount) return { text: 'Qual o valor do orçamento? Ex.: "orçamento de 500 para alimentação".' };
   let cat = matchCategoryQuery(raw, 'expense');
   if (!cat) {
@@ -728,9 +733,10 @@ function setBudgetFromText(raw, q, amount) {
   }
   if (!cat) return { text: 'Para qual categoria? Ex.: "orçamento de 500 para alimentação", "orçamento de 300 para lazer".' };
   const prev = Number(cat.budget) || 0;
-  cat.budget = amount;
-  saveDB();
+  const commands=planOnly?VidaOperationalPlan.upsert(db,'categories',cat.id,{budget:amount},{edit:true}):null;
+  if (!planOnly && !commitOperationalRecord('categories',cat.id,{budget:amount},true)) return {text:'Não consegui salvar o orçamento.'};
   return {
+    ...(commands?{commands}:{}),
     text: `Limite de **${cat.name}** definido em **${fmtMoney(amount)}** por mês.`,
     action: { label: 'Desfazer', undone: false, entity: 'budget', categoryId: cat.id, prevBudget: prev },
   };
@@ -748,15 +754,16 @@ function extractGoalName(raw, q) {
   return name || 'Meta';
 }
 
-function createGoalFromText(raw, q, amount) {
+function createGoalFromText(raw, q, amount, planOnly = false) {
   if (!amount) return { text: 'Qual o valor da meta? Ex.: "meta de 5.000 para viagem".' };
   const name = extractGoalName(raw, q);
   const dt = parseDateTime(raw, { future: true });
   const colors = ['#6366f1', '#34c759', '#ff9500', '#007aff', '#af52de'];
   const goal = { id: uid(), name, target: amount, saved: 0, deadline: dt.hasDate ? dt.date : '', color: colors[db.goals.length % colors.length] };
-  db.goals.push(goal);
-  saveDB();
+  const commands=planOnly?VidaOperationalPlan.upsert(db,'goals',goal.id,goal):null;
+  if (!planOnly && !commitOperationalRecord('goals',goal.id,goal)) return {text:'Não consegui salvar a meta.'};
   return {
+    ...(commands?{commands}:{}),
     text: `Meta criada: **${name}** — ${fmtMoney(amount)}${goal.deadline ? ` até ${humanDate(goal.deadline)}` : ''}.`,
     action: { label: 'Desfazer', undone: false, entity: 'goal', entityId: goal.id },
   };
@@ -820,33 +827,7 @@ function assistantFinanceDraft(raw, q) {
   };
 }
 function assistantFinanceRows(draft) {
-  if (!draft || typeof draft.id !== 'string' || !draft.id || !['payment', 'purchase'].includes(draft.kind)) return { error: 'Operação inválida.' };
-  const origin = getAccount(draft.accountId);
-  const dest = getAccount(draft.toAccountId);
-  if (!origin) return { error: 'Escolha a conta de origem.' };
-  if (!isValidDateISO(draft.date)) return { error: 'Informe uma data válida.' };
-  if (!Number.isSafeInteger(draft.amount) || draft.amount <= 0) return { error: 'Informe um valor válido maior que zero.' };
-  if (draft.kind === 'payment') {
-    if (origin.type === 'credit' || !dest || dest.type !== 'credit' || origin.id === dest.id) return { error: 'Escolha uma conta pagadora e um cartão diferentes.' };
-    if (draft.date > todayISO()) return { error: 'Registre apenas pagamentos já realizados (até hoje).' };
-    return { rows: [{ id: draft.id + ':1', type: 'transfer', accountId: origin.id, toAccountId: dest.id, categoryId: null, amount: draft.amount, date: draft.date, note: String(draft.note || 'Pagamento de cartão').slice(0,60) }], total: draft.amount };
-  }
-  if (draft.cardOnly && origin.type !== 'credit') return { error: 'Escolha o cartão de crédito.' };
-  if (!['expense','income'].includes(draft.type)) return { error: 'Tipo de lançamento inválido.' };
-  const cat = getCategory(draft.categoryId);
-  if (!cat || cat.type !== draft.type) return { error: 'Escolha uma categoria válida.' };
-  const n = draft.type === 'expense' ? draft.parts : 1;
-  if (!Number.isInteger(n) || n < 1 || n > 24) return { error: 'Informe entre 1 e 24 parcelas.' };
-  if (n > 1 && !['total','unit'].includes(draft.amountMode)) return { error: 'Indique se o valor informado é o total ou o valor de cada parcela.' };
-  const amounts = splitInstallmentAmounts(draft.amount, n, n > 1 && draft.amountMode === 'total');
-  if (!amounts) return { error: 'O valor não pode ser dividido em parcelas válidas.' };
-  const rows = amounts.map((amount, i) => ({
-    id: draft.id + ':' + (i + 1), type: draft.type, accountId: origin.id, toAccountId: null, categoryId: cat.id,
-    amount, date: i === 0 ? draft.date : clampDay(monthAdd(monthKey(draft.date), i), Number(draft.date.slice(8,10))),
-    note: String(draft.note || cat.name).slice(0,60),
-    ...(n > 1 ? { installment: { group: draft.id, index: i + 1, total: n } } : {}),
-  }));
-  return { rows, total: amounts.reduce((sum, a) => sum + a, 0) };
+  return VidaTransactionPlan.assistantRows(db,draft,{today:todayISO(),validDate:isValidDateISO});
 }
 function assistantFinanceSimilar(rows) {
   const first = rows[0];
@@ -856,19 +837,23 @@ function assistantFinanceSimilar(rows) {
     (first.type === 'transfer' ? t.toAccountId === first.toAccountId :
       t.categoryId === first.categoryId && normalizeText(t.note) === normalizeText(first.note)));
 }
-function commitAssistantFinance(draft, allowSimilar = false) {
+function commitAssistantFinance(draft, allowSimilar = false, planOnly = false) {
   const preview = assistantFinanceRows(draft);
+  if(planOnly && [draft.accountId,draft.toAccountId].some(id=>getAccount(id)?.type==='credit'&&!db.cardProfiles.some(p=>p.accountId===id)))return {error:'Selecione um cartão cadastrado.'};
   if (preview.error) return preview;
   if (assistantFinanceCompleted.has(draft.id) || preview.rows.some((row) => db.transactions.some((t) => t.id === row.id))) return { error: 'Esta operação já foi registrada. Não foi repetida.' };
   if (!allowSimilar && assistantFinanceSimilar(preview.rows)) return { error: 'Já existe um lançamento semelhante. Confirme se é uma nova operação.' };
-  const before = JSON.stringify(db);
   const rows = preview.rows.map((row) => ({ ...row, createdAt: Date.now() }));
-  db.transactions.push(...rows);
-  if (!saveFinanceChange(before)) return { error: 'Não foi possível gravar. Nenhum lançamento foi confirmado; tente novamente.' };
-  assistantFinanceCompleted.add(draft.id);
+  const commands=planOnly?rows.map(record=>({collection:'transactions',action:'create',id:record.id,record})):null;
+  if(!planOnly){
+    const before = JSON.stringify(db);
+    db.transactions.push(...rows);
+    if (!saveFinanceChange(before)) return { error: 'Não foi possível gravar. Nenhum lançamento foi confirmado; tente novamente.' };
+    assistantFinanceCompleted.add(draft.id);
+  }
   const single = rows.length === 1;
-  return { ok: true, text: draft.kind === 'payment' ?
-    'Pagamento de cartão registrado: **' + fmtMoney(preview.total) + '** de **' + accountLabel(draft.accountId) + '** para **' + accountLabel(draft.toAccountId) + '**. É uma transferência, não outra despesa. O vínculo com a fatura ainda não está disponível.' :
+  return { ok: true, ...(commands?{commands}:{}),text: draft.kind === 'payment' ?
+    'Pagamento de cartão registrado: **' + fmtMoney(preview.total) + '** de **' + accountLabel(draft.accountId) + '** para **' + accountLabel(draft.toAccountId) + '**. É uma transferência, não outra despesa. ' + (planOnly?'Associe a transferência à fatura na seção Faturas.':'O vínculo com a fatura ainda não está disponível.') :
     'Lançamento registrado: **' + fmtMoney(preview.total) + '** em **' + accountLabel(draft.accountId) + '**' + (single ? '.' : ' · ' + rows.length + ' parcelas.'),
     action: single ? { label:'Desfazer', undone:false, entity:'transaction', entityId:rows[0].id } :
       { label:'Desfazer', undone:false, entity:'transaction-group', txIds:rows.map((r)=>r.id) } };
@@ -918,7 +903,18 @@ function openAssistantFinanceReview(draft, fromChat = true) {
     el('confirm').onclick = () => {
       if (busy || el('confirm').disabled) return;
       busy = true; render();
-      const result = commitAssistantFinance(read(), el('similar').checked);
+      const result = commitAssistantFinance(read(), el('similar').checked, ISOLATED_V5_APP);
+      if(ISOLATED_V5_APP && result.ok){
+        const commands=result.commands;
+        if(fromChat)commands.push(...assistantV5Message(result.text,result.action));
+        Promise.resolve(performOperationalPlan(commands,receipt=>{
+          assistantFinanceCompleted.add(draft.id);
+          closeSheet(true);
+          if(!fromChat)toast('Pagamento registrado',{action:{label:'Desfazer',fn(){performOperationalUndo(receipt,()=>{},refresh);}}});
+          refresh();
+        })).finally(()=>{busy=false;if(sh.isConnected)render();});
+        return;
+      }
       if (!result.ok) { busy = false; render(); el('preview').textContent = result.error; return; }
       closeSheet(true);
       if (fromChat) assistantPush('bot', result.text, result.action);
@@ -937,7 +933,7 @@ function openCardPaymentSheet() {
   openAssistantFinanceReview({ id:uid(),kind:'payment',date:todayISO(),accountId:'',toAccountId:'',amount:null,note:'Pagamento de cartão',parts:1 },false);
 }
 
-function addTransactionFromText(raw, q, amount) {
+function addTransactionFromText(raw, q, amount, planOnly = false) {
   const incomeRe = /\b(recebi|recebo|receber|ganhei|ganho|ganhar|entrou|entra|entrar|caiu|cai|vendi|venda|vender|pagaram|receita|entrada)\b/;
   const expenseRe = /\b(gastei|gaste|gasto|gastar|comprei|compre|compro|comprar|paguei|pague|pago|pagar|torrei|saiu|sai)\b/;
   const type = incomeRe.test(q) && !expenseRe.test(q) ? 'income' : 'expense';
@@ -955,6 +951,19 @@ function addTransactionFromText(raw, q, amount) {
     if (amount === null) return { text: 'Confirme o valor de cada parcela. Nada foi lançado.' };
   }
   const parts = im ? Math.min(24, Number(im[1])) : 0;
+  if(planOnly){
+    const data={type,amount,categoryId:cat?.id||null,accountId:defaultAccountId(),toAccountId:null,date,note:title};
+    const plan=VidaTransactionPlan.plan(db.transactions,{action:'create',data,parts:type==='expense'?Math.max(1,parts):1,uid});
+    const rows=plan.commands.map(c=>c.record),total=rows.reduce((sum,r)=>sum+r.amount,0);
+    let text='Lançamento registrado: **'+fmtMoney(total)+'** · '+catName+(rows.length>1?' · '+rows.length+' parcelas':'')+'.';
+    if(type==='expense'&&cat?.budget>0){
+      const mk=monthKey(date),used=db.transactions.filter(t=>t.type==='expense'&&t.categoryId===cat.id&&monthKey(t.date)===mk).reduce((sum,t)=>sum+t.amount,0)+rows.filter(t=>monthKey(t.date)===mk).reduce((sum,t)=>sum+t.amount,0);
+      const pct=Math.round(used/cat.budget*100);
+      if(pct>=80)text+='\nAtenção: **'+catName+'** '+(pct>100?'passou do limite':'atingiu '+pct+'% do limite')+' do mês.';
+    }
+    return {commands:plan.commands,text,
+      action:rows.length===1?{label:'Desfazer',undone:false,entity:'transaction',entityId:rows[0].id}:{label:'Desfazer',undone:false,entity:'transaction-group',txIds:rows.map(r=>r.id)}};
+  }
   const before = JSON.stringify(db);
   if (type === 'expense' && parts >= 2) {
     if (!splitInstallmentAmounts(amount,parts)) return { text:'Valor parcelado inválido. Nada foi lançado.' };
@@ -991,22 +1000,23 @@ function addTransactionFromText(raw, q, amount) {
   return { text, action: { label: 'Desfazer', undone: false, entity: 'transaction', entityId: tx.id } };
 }
 
-function createTaskFromText(raw, dt) {
+function createTaskFromText(raw, dt, planOnly = false) {
   const title = cleanTitle(raw, 'task');
   if (!title) return { text: 'O que você quer lembrar? Ex.: "lembrar de pagar o aluguel dia 5".' };
   const today = todayISO();
   const due = dt.hasDate ? dt.date : (dt.hasTime ? today : '');
   const priority = /\b(urgente|importante|prioridade)\b/.test(normalizeText(raw)) ? 'high' : 'med';
   const task = { id: uid(), title, notes: '', due, time: dt.hasTime ? dt.time : '', priority, done: false, createdAt: Date.now() };
-  db.tasks.push(task);
-  saveDB();
+  const commands=planOnly?VidaOperationalPlan.upsert(db,'tasks',task.id,task):null;
+  if (!planOnly && !commitOperationalRecord('tasks',task.id,task)) return {text:'Não consegui salvar a tarefa.'};
   return {
+    ...(commands?{commands}:{}),
     text: `Tarefa adicionada: **${title}**${due ? ` — ${humanDate(due)}${dt.hasTime ? ' às ' + dt.time : ''}` : ''}.`,
     action: { label: 'Desfazer', undone: false, entity: 'task', entityId: task.id },
   };
 }
 
-function createEventFromText(raw, dt) {
+function createEventFromText(raw, dt, planOnly = false) {
   const title = cleanTitle(raw, 'event') || 'Compromisso';
   const today = todayISO();
   let date = dt.hasDate ? dt.date : today;
@@ -1018,17 +1028,18 @@ function createEventFromText(raw, dt) {
   const reminder = /\bsem lembrete\b/.test(normalizeText(raw)) ? 'none' : '30';
   const color = EVENT_COLORS[db.events.length % EVENT_COLORS.length];
   const ev = { id: uid(), title, date, start: dt.hasTime ? dt.time : '', end: '', location: '', notes: '', color, reminder, notified: false };
-  db.events.push(ev);
-  saveDB();
-  if (nativeNotifications()) {
-    scheduleNativeReminder(ev).then((ok) => { if (ok) { ev.notified = true; saveDB(); } });
+  const commands=planOnly?VidaOperationalPlan.upsert(db,'events',ev.id,ev):null;
+  if (!planOnly && !commitOperationalRecord('events',ev.id,ev)) return {text:'Não consegui salvar o evento.'};
+  if (!planOnly && nativeNotifications()) {
+    const saved=db.events.find(x=>x.id===ev.id);
+    scheduleNativeReminder(saved).then(ok=>{const current=db.events.find(x=>x.id===ev.id);if(ok&&current&&JSON.stringify(current)===JSON.stringify(saved))commitOperationalRecord('events',ev.id,{notified:true},true);});
   }
   let text = `Evento agendado: **${title}** — ${humanDate(date)}${dt.hasTime ? ' às ' + dt.time : ''}.`;
   if (reminder !== 'none' && nativeNotifications()) text += `\nVou te lembrar ${reminderLabel(reminder).toLowerCase()}.`;
-  return { text, action: { label: 'Desfazer', undone: false, entity: 'event', entityId: ev.id }, };
+  return { ...(commands?{commands}:{}),text, action: { label: 'Desfazer', undone: false, entity: 'event', entityId: ev.id }, };
 }
 
-function deleteLastTransactionFromText(q) {
+function deleteLastTransactionFromText(q, planOnly = false) {
   const wantIncome = /\b(receitas?|ganhos?|entradas?)\b/.test(q) && !/\b(despesas?|gastos?)\b/.test(q);
   const wantExpense = /\b(despesas?|gastos?)\b/.test(q) && !/\b(receitas?|ganhos?|entradas?)\b/.test(q);
   let list = db.transactions.slice();
@@ -1044,9 +1055,12 @@ function deleteLastTransactionFromText(q) {
     ? db.transactions.filter((t) => t.installment && t.installment.group === inst.group).sort((a, b) => (a.installment.index || 0) - (b.installment.index || 0))
     : [tx];
   const ids = group.map((t) => t.id);
-  const before = JSON.stringify(db);
-  db.transactions = db.transactions.filter((t) => !ids.includes(t.id));
-  if (!saveFinanceChange(before)) return { text: 'Não consegui excluir. Os dados foram preservados.' };
+  const commands=planOnly?VidaTransactionPlan.plan(db.transactions,{action:'delete',id:tx.id}).commands:null;
+  if(!planOnly){
+    const before = JSON.stringify(db);
+    db.transactions = db.transactions.filter((t) => !ids.includes(t.id));
+    if (!saveFinanceChange(before)) return { text: 'Não consegui excluir. Os dados foram preservados.' };
+  }
   const kind = tx.type === 'income' ? 'receita' : tx.type === 'transfer' ? 'transferência' : 'despesa';
   const catName = tx.categoryId ? catDisplay(tx.categoryId, tx.type).name : kind === 'transferência' ? 'Transferência' : 'Outros';
   const cleanNote = String(tx.note || '').replace(/\s*\(\d+\/\d+\)\s*$/, '').trim();
@@ -1058,12 +1072,12 @@ function deleteLastTransactionFromText(q) {
     text = `Apaguei o último lançamento: **${fmtMoney(tx.amount)}** em **${catName}**${cleanNote ? ` (${cleanNote})` : ''} — ${humanDate(tx.date)}.`;
   }
   return {
-    text,
+    ...(commands?{commands}:{}),text,
     action: { label: 'Restaurar', undone: false, entity: 'restore-transactions', txs: group.map((t) => ({ ...t })) },
   };
 }
 
-function assistantReply(text) {
+function assistantReply(text, planOnly = false) {
   const raw = String(text || '').trim();
   const q = normalizeText(raw);
   if (!q) return { text: 'Escreva uma mensagem para eu ajudar.' };
@@ -1076,7 +1090,7 @@ function assistantReply(text) {
     return { text: `${greeting()}${name ? ', ' + name : ''}! Como posso ajudar? Você pode registrar gastos, agendar eventos ou perguntar "qual meu saldo?".` };
   }
   if (/\b(apaga|apagar|apague|exclui|excluir|exclua|remove|remover|remova)\b/.test(q) && /\b(ultimo|ultima)\b/.test(q)) {
-    return deleteLastTransactionFromText(q);
+    return deleteLastTransactionFromText(q, planOnly);
   }
   if (isQuestion(q)) {
     const ans = answerQuestion(q, raw);
@@ -1084,7 +1098,7 @@ function assistantReply(text) {
     return { text: 'Não entendi essa pergunta. Tente "quanto gastei este mês?", "qual meu saldo?" ou digite "ajuda".' };
   }
 
-  if (/^(?:me\s+)?(?:lembrar|lembre|lembra|lembrete|preciso|tenho que|devo|nao esquecer)\b/.test(q) && /\b(faturas?|cartao|cartoes)\b/.test(q)) return createTaskFromText(raw, parseDateTime(raw, { future: true }));
+  if (/^(?:me\s+)?(?:lembrar|lembre|lembra|lembrete|preciso|tenho que|devo|nao esquecer)\b/.test(q) && /\b(faturas?|cartao|cartoes)\b/.test(q)) return createTaskFromText(raw, parseDateTime(raw, { future: true }), planOnly);
   const financeDraft = assistantFinanceDraft(raw, q);
   if (financeDraft?.ambiguousPayment) return { text: 'Você pagou uma compra no cartão ou pagou a fatura? Escreva “comprei ... no cartão” ou “paguei a fatura do cartão ...”. Nada foi lançado.' };
   if (financeDraft) return { text: 'Confira os dados e confirme o registro. Nada foi lançado ainda.', financeDraft };
@@ -1092,18 +1106,18 @@ function assistantReply(text) {
   const dt = parseDateTime(raw, { future: true });
 
   if (amount > 0 && /\b(todo dia|todo mes|conta fixa|receita fixa|recorrente)\b/.test(q)) {
-    return createRuleFromText(raw, q, amount);
+    return createRuleFromText(raw, q, amount, planOnly);
   }
   if (/\b(orcamento|limite)\b/.test(q)) {
-    return setBudgetFromText(raw, q, amount);
+    return setBudgetFromText(raw, q, amount, planOnly);
   }
   if (/\b(meta|objetivo|guardar|economizar|poupar|juntar)\b/.test(q) && (amount > 0 || /\bmeta\b/.test(q))) {
-    return createGoalFromText(raw, q, amount);
+    return createGoalFromText(raw, q, amount, planOnly);
   }
 
   const moneyVerb = /\b(gastei|comprei|paguei|recebi|ganhei|entrou|caiu|vendi|torrei|saiu)\b/.test(q);
   if (amount > 0 || moneyVerb) {
-    return addTransactionFromText(raw, q, amount);
+    return addTransactionFromText(raw, q, amount, planOnly);
   }
 
   const TASK_TRIGGER = /^(?:por favor[, ]+|pf[, ]+)?(?:me\s+)?(?:lembrar|lembra|lembre|lembrete|preciso|tenho\s+que|devo|nao\s+esquecer|nao\s+esqueca|nao\s+posso\s+esquecer|anota|anotar|anote|adicionar|adicione|criar|crie|nova\s+tarefa|tarefa)\b/;
@@ -1113,10 +1127,10 @@ function assistantReply(text) {
   const eventKw = EVENT_KW.test(q);
   const hasWhen = dt.hasDate || dt.hasTime;
 
-  if (taskTrigger && !(eventKw && hasWhen)) return createTaskFromText(raw, dt);
+  if (taskTrigger && !(eventKw && hasWhen)) return createTaskFromText(raw, dt, planOnly);
   if (eventKw || hasWhen || /\b(agendar|agende|marcar|marque|evento|compromisso)\b/.test(q)) {
-    if (!eventKw && TASK_STARTER.test(q)) return createTaskFromText(raw, dt);
-    return createEventFromText(raw, dt);
+    if (!eventKw && TASK_STARTER.test(q)) return createTaskFromText(raw, dt, planOnly);
+    return createEventFromText(raw, dt, planOnly);
   }
   return { text: 'Não entendi. Tente "gastei 25 no almoço", "reunião amanhã às 15h", "lembrar de pagar o aluguel dia 5" ou digite "ajuda".' };
 }

@@ -1,6 +1,7 @@
 // 7D integration runtime. Only isolated homologation namespaces; no production
 // activation, real Drive credentials, account or storage access.
-import {ACTIVE_SCHEMA,V5_ACTIVATION_ENABLED,ALL_COLLECTIONS,LEGACY_COLLECTIONS,CARD_COLLECTIONS,canonical,digest,readSchema,validateV5,inventory,prepareMigration,prepareRollback,previewLegacyChanges} from './schema-v5.mjs';
+import {ACTIVE_SCHEMA,V5_ACTIVATION_ENABLED,ALL_COLLECTIONS,LEGACY_COLLECTIONS,CARD_COLLECTIONS,canonical,digest,readSchema,validateV5,inventory,prepareMigration,prepareRollback,previewLegacyChanges,validatePersistedLegacy} from './schema-v5.mjs';
+import {assertOperationalTransition} from './operational-invariants.mjs';
 import {previewCardChange,confirmCardChange} from './cards-v5.mjs';
 import {previewInvoiceChange,confirmInvoiceChange,previewAssistantInvoiceLink,assertInvoiceLedgerChange} from './invoices-v5.mjs';
 export const RELEASE_CANDIDATE='1.9.0';
@@ -74,10 +75,107 @@ export function mergeV5(base,left,right,{choices={}}={}){
   }
   if(conflicts.length)return {status:'conflict',conflicts};
   need(Object.keys(choices).every(k=>used.has(k)),'Escolha de conflito desatualizada');
-  try{validateV5(merged);inventory(merged);protectedLedger(left,merged);protectedLedger(right,merged);}
+  try{validateV5(merged);validatePersistedLegacy(merged);inventory(merged);assertOperationalTransition(base,merged);protectedLedger(left,merged);protectedLedger(right,merged);}
   catch(e){return {status:'semantic-conflict',conflicts:[{path:'invariants',message:e.message}]};}
   return {status:'merged',db:merged};
 }
+// A stamped record/tombstone is a version identity, not a clock comparison.
+// Only exact observed versions in immutable history can establish causality.
+// An unstamped/absent record is never evidence of a later deletion.
+const recordVersion=s=>Boolean((s?.record?._sync||s?.tomb)?.seed===false);
+const refKey=h=>h.device+':'+h.fileId;
+async function driveCausalGraph(heads,cryptoProvider){
+  const nodes=new Map(),dbs=new Map();
+  for(const h of heads)for(const entry of [h,...(h.history||[])]){
+    need(id(entry.device)&&typeof entry.fileId==='string'&&typeof entry.raw==='string','Evidência causal inválida');
+    const key=refKey(entry),existing=nodes.get(key);
+    if(existing){need(existing.digest===entry.digest&&existing.raw===entry.raw,'Evidência causal divergente');continue;}
+    need(entry.digest===await digest(entry.raw,cryptoProvider),'Evidência causal inválida');
+    nodes.set(key,entry);
+  }
+  function ancestors(starts){
+    const result=new Set(),stack=[...starts];
+    while(stack.length){
+      const key=stack.pop();if(result.has(key))continue;
+      const node=nodes.get(key);if(!node)continue;result.add(key);
+      if(node.parent)stack.push(node.parent);
+      // Drive transport verifies these exact references and their receipt digest.
+      for(const ref of node.observed||[]){const k=refKey(ref);if(nodes.get(k)?.digest===ref.digest)stack.push(k);}
+    }
+    return result;
+  }
+  const hasVersion=(keys,collection,rid,state,sourceDigest)=>{
+    if(!recordVersion(state))return false;
+    for(const key of keys){
+      if(!dbs.has(key))dbs.set(key,strict(nodes.get(key).raw));
+      const db=dbs.get(key);
+      if(db.meta.schemaMigration?.sourceDigest===sourceDigest&&same(recordState(db,collection,rid),state))return true;
+    }
+    return false;
+  };
+  return {nodes,ancestors,hasVersion};
+}
+function causalRecordChoices(conflicts,graph,localKeys,remoteKeys,sourceDigest){
+  const proved={};
+  for(const c of conflicts){
+    if(!c.path.startsWith('record:'))continue;
+    const [collection,rid]=JSON.parse(c.path.slice(7));
+    if(!allowed.has(collection))continue;
+    const remoteSawLocal=graph.hasVersion(remoteKeys,collection,rid,c.local,sourceDigest);
+    const localSawRemote=graph.hasVersion(localKeys,collection,rid,c.remote,sourceDigest);
+    if(remoteSawLocal!==localSawRemote)proved[c.path]=remoteSawLocal?'remote':'local';
+  }
+  return proved;
+}
+
+// Reconstruct a retained archive in entirely private volatile storage. No
+// caller can pass live storage or a transport; even the original device ID
+// cannot acquire a real session or replace the current base.
+export async function rehearseArchiveRecovery(raw,cryptoProvider=globalThis.crypto){
+  const a=JSON.parse(raw);
+  need(a?.format==='vida-v5-retained-archive-1'&&typeof a.envelope==='string'&&Array.isArray(a.snapshots)&&
+    a.envelopeDigest===await digest(a.envelope,cryptoProvider),'Arquivo de recuperação inválido ou adulterado');
+  const e=JSON.parse(a.envelope);
+  need(Number.isSafeInteger(e.revision)&&e.revision>=0&&e.revision===a.revision&&Array.isArray(e.backups)&&Array.isArray(e.quarantine)&&e.migrationBackup,'Envelope de recuperação inválido');
+  const current=strict(e.raw);validatePersistedLegacy(current);const device=current.meta.sync.device,source=current.meta.schemaMigration?.sourceDigest;
+  need(id(device)&&/^[a-f0-9]{64}$/.test(source),'Identidade de recuperação inválida');
+  const root=LAB_PREFIX+device+'.',refs=new Map();
+  for(const [kind,list] of [['backup',e.backups],['migration',[e.migrationBackup]],['quarantine',e.quarantine],['reviewed-legacy',e.reviewedLegacy||[]],['reviewed-drive',e.reviewedDrive||[]]]){
+    need(Array.isArray(list),'Referência de recuperação inválida');
+    for(const ref of list){
+      const prefix=kind==='backup'?'backup':kind==='migration'?'migration':'quarantine';
+      need(ref?.key===root+prefix+'.'+ref.digest&&/^[a-f0-9]{64}$/.test(ref.digest),'Referência fora da homologação');
+      const prev=refs.get(ref.key);
+      if(prev){need(prev.digest===ref.digest,'Referência divergente');prev.kinds.add(kind);}
+      else refs.set(ref.key,{digest:ref.digest,kinds:new Set([kind])});
+    }
+  }
+  const memory=new Map();
+  for(const item of a.snapshots){
+    const ref=refs.get(item?.key);
+    need(ref&&!memory.has(item.key)&&item.digest===ref.digest&&typeof item.raw==='string'&&
+      Array.isArray(item.kinds)&&same([...ref.kinds].sort(),[...item.kinds].sort())&&await digest(item.raw,cryptoProvider)===ref.digest,'Snapshot de recuperação ausente, extra ou adulterado');
+    if(ref.kinds.has('backup')){const db=readSchema(item.raw);inventory(db);validatePersistedLegacy(db);}
+    if(ref.kinds.has('reviewed-legacy'))strict(item.raw,4);
+    if(ref.kinds.has('reviewed-drive'))strict(item.raw);
+    memory.set(item.key,item.raw);
+  }
+  need(memory.size===refs.size,'Arquivo de recuperação incompleto');
+  for(const peer of Object.values(e.drivePeers||{})){
+    need(typeof peer.raw==='string'&&typeof peer.fileId==='string'&&await digest(peer.raw,cryptoProvider)===peer.digest&&strict(peer.raw).meta.schemaMigration?.sourceDigest===source,'Histórico remoto de recuperação inválido');
+  }
+  need(typeof e.remoteBase==='string'&&strict(e.remoteBase).meta.schemaMigration?.sourceDigest===source,'Ancestral de recuperação inválido');
+  const storage={getItem:k=>memory.get(k)??null,setItem:k=>{throw Error('Ensaio de recuperação é somente leitura')},removeItem:k=>{throw Error('Ensaio de recuperação é somente leitura')}};
+  memory.set(root+'state',a.envelope);
+  const runtime=createV5LabRuntime({storage,device,exclusive:async(_,fn)=>fn(),cryptoProvider});
+  const restored=runtime.get(),pair=await runtime.rollbackExport(),report=await runtime.retention();
+  need(report.invalid===0&&restored.revision===e.revision&&same(restored.db,current),'Ensaio não reproduziu a base');
+  const original=readSchema(pair.v4Backup);
+  return {revision:e.revision,snapshotCount:refs.size,originalInventory:inventory(original),currentInventory:inventory(restored.db),
+    collectionCounts:Object.fromEntries(ALL_COLLECTIONS.map(k=>[k,restored.db[k].length])),
+    v5Export:pair.v5Export,v4Export:pair.v4Backup,validated:true,activationEnabled:false};
+}
+
 export function webLockProvider(locks) {
   need(locks&&typeof locks.request==='function','Web Locks indisponível: escrita bloqueada');
   return (key,fn)=>locks.request(key,{mode:'exclusive',ifAvailable:true},lock=>{need(lock,'Outra operação está em andamento');return fn()});
@@ -88,8 +186,8 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
   need(id(device)&&storage&&typeof exclusive==='function'&&!PRODUCTION_ENABLED&&ACTIVE_SCHEMA===4,'Runtime de homologação indisponível');
   const root=LAB_PREFIX+device+'.',stateKey=root+'state',lockKey=LAB_PREFIX+'exclusive';
   const lock=fn=>exclusive(lockKey,fn);
-  function readEnvelope(){const r=storage.getItem(stateKey);need(typeof r==='string','Base de homologação não inicializada');const e=JSON.parse(r);need(Number.isSafeInteger(e.revision)&&typeof e.raw==='string'&&Array.isArray(e.backups)&&Array.isArray(e.quarantine),'Envelope inválido');return {r,e}}
-  const get=()=>{const {e}=readEnvelope();return {revision:e.revision,db:readSchema(e.raw),backupCount:e.backups.length,quarantine:copy(e.quarantine),lastSync:e.lastSync??null,remoteRevision:e.remoteRevision??null}};
+  function readEnvelope(){const r=storage.getItem(stateKey);need(typeof r==='string','Base de homologação não inicializada');const e=JSON.parse(r);need(Number.isSafeInteger(e.revision)&&e.revision>=0&&typeof e.raw==='string'&&Array.isArray(e.backups)&&Array.isArray(e.quarantine),'Envelope inválido');return {r,e}}
+  const get=()=>{const {e}=readEnvelope(),db=readSchema(e.raw);inventory(db);validatePersistedLegacy(db);return {revision:e.revision,db,backupCount:e.backups.length,quarantine:copy(e.quarantine),lastSync:e.lastSync??null,remoteRevision:e.remoteRevision??null}};
   function saveEnvelope(expected,next){
     const text=JSON.stringify(next);
     need(storage.getItem(stateKey)===expected,'Base alterada em outra aba');
@@ -109,7 +207,7 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
     return e.backups.some(b=>b.key===ref.key)?e.backups:[...e.backups,entry];
   }
   async function commit(r,e,db,extra={}){
-    validateV5(db);inventory(db);
+    validateV5(db);validatePersistedLegacy(db);inventory(db);
     const backups=await backed(e);
     const next={...e,...extra,raw:rawDB(db),revision:e.revision+1,backups};saveEnvelope(r,next);return get();
   }
@@ -149,14 +247,14 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
   // save bypass. Only explicit confirmed candidate, not an arbitrary mutation.
   function previewLedger(candidate){
     const {e}=readEnvelope();const before=strict(e.raw),after=copy(candidate);
-    assertInvoiceLedgerChange(before,after);preserveExtra(before,after);
+    assertInvoiceLedgerChange(before,after);assertOperationalTransition(before,after);preserveExtra(before,after);
     need(same(before.meta,after.meta),'Metadados não podem ser substituídos por uma edição genérica');
     return {revision:e.revision,raw:rawDB(after),canonical:canonical(after)};
   }
   async function saveLedger(p,approved){
     return lock(async()=>{const {r,e}=readEnvelope();expected(e,p.revision);need(approved===true,'Confirmação obrigatória');
       const before=strict(e.raw),after=strict(p.raw);need(canonical(after)===p.canonical,'Prévia alterada');
-      assertInvoiceLedgerChange(before,after);preserveExtra(before,after);need(same(before.meta,after.meta),'Metadados protegidos');
+      assertInvoiceLedgerChange(before,after);assertOperationalTransition(before,after);preserveExtra(before,after);need(same(before.meta,after.meta),'Metadados protegidos');
       // Stamp each actual change and preserve deletion evidence; never resurrect
       // via generic restore without explicit validation of the ledger.
       let clock=Number(after.meta.sync.clock)||0; const tick=()=>{clock=Math.max(clock+1,Date.parse(now()));need(Number.isSafeInteger(clock),'Relógio inválido');return {at:clock,device,seed:false}};
@@ -175,7 +273,44 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
       after.meta.sync.clock=clock;return commit(r,e,after);
     });
   }
-  async function backup(){return lock(async()=>{const {r,e}=readEnvelope();const backups=await backed(e);saveEnvelope(r,{...e,backups,revision:e.revision+1});return get()})}
+  async function backup(revision){return lock(async()=>{const {r,e}=readEnvelope();if(revision!==undefined)expected(e,revision);const backups=await backed(e);saveEnvelope(r,{...e,backups,revision:e.revision+1});return get()})}
+  // No garbage collection: all referenced immutable bytes are kept. Verify
+  // every reference, including migration evidence and archived legacy copies.
+  async function inspectArchive({includeRaw=false}={}){
+    const {r,e}=readEnvelope();
+    const refs=[...e.backups.map(b=>({...b,kind:'backup'})),...(e.migrationBackup?[{...e.migrationBackup,kind:'migration'}]:[]),
+      ...e.quarantine.map(b=>({...b,kind:'quarantine'})),...(e.reviewedLegacy||[]).map(b=>({...b,kind:'reviewed-legacy'})),...(e.reviewedDrive||[]).map(b=>({...b,kind:'reviewed-drive'}))];
+    const unique=new Map();
+    for(const ref of refs){
+      need(typeof ref.key==='string'&&ref.key.startsWith(root)&&typeof ref.digest==='string','Referência de snapshot inválida');
+      const prior=unique.get(ref.key);
+      need(!prior||prior.digest===ref.digest,'Referências de snapshot divergentes');
+      if(!prior)unique.set(ref.key,{...ref,kinds:[ref.kind]});else if(!prior.kinds.includes(ref.kind))prior.kinds.push(ref.kind);
+    }
+    // Estimate UTF-16 storage, not browser-specific quota or free space.
+    let estimatedBytes=2*(stateKey.length+r.length);
+    const snapshots=[];
+    for(const ref of unique.values()){
+      const raw=storage.getItem(ref.key);
+      const valid=typeof raw==='string'&&await digest(raw,cryptoProvider)===ref.digest;
+      if(typeof raw==='string')estimatedBytes+=2*(ref.key.length+raw.length);
+      snapshots.push({...ref,valid,estimatedBytes:typeof raw==='string'?2*(ref.key.length+raw.length):0,...(includeRaw&&valid?{raw}:{})});
+    }
+    need(storage.getItem(stateKey)===r,'Base alterada durante verificação; repita');
+    const invalid=snapshots.filter(x=>!x.valid).length;
+    return {revision:e.revision,policy:'retain-all',estimatedBytes,warning:estimatedBytes>=3*1024*1024,invalid,snapshots,
+      ...(includeRaw?{envelope:r}:{})};
+  }
+  async function retention(){return inspectArchive();}
+  async function exportArchive(){
+    const report=await inspectArchive({includeRaw:true});
+    need(report.invalid===0,'Arquivo incompleto: há snapshot ausente ou corrompido');
+    const envelope=JSON.parse(report.envelope);strict(envelope.raw);
+    const archive=JSON.stringify({format:'vida-v5-retained-archive-1',revision:report.revision,envelope:report.envelope,
+      envelopeDigest:await digest(report.envelope,cryptoProvider),snapshots:report.snapshots.map(({key,digest,raw,kinds})=>({key,digest,raw,kinds}))});
+    await rehearseArchiveRecovery(archive,cryptoProvider);
+    return archive;
+  }
   async function readBackup(key){const {e}=readEnvelope();const b=e.backups.find(b=>b.key===key);need(b,'Backup não encontrado');const raw=storage.getItem(b.key);need(typeof raw==='string'&&await digest(raw,cryptoProvider)===b.digest,'Backup corrompido');return raw}
   async function previewRecovery(key,selection){
     const {e}=readEnvelope(),current=strict(e.raw),remote=strict(await readBackup(key));
@@ -208,12 +343,28 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
   }
   // After explicit review (and optional selective restoration), acknowledge the
   // exact old snapshot. Archive its immutable bytes; never write to that file.
-  async function acknowledgeLegacy(key,revision,confirmed){
+  async function previewLegacyAcknowledgement(key){
+    const {e}=readEnvelope(),entry=e.quarantine.find(q=>q.key===key);
+    need(entry,'Quarentena ausente');const raw=await exportQuarantine(key),remote=strict(raw,4),local=strict(e.raw);
+    validatePersistedLegacy(remote);
+    const changes=previewLegacyChanges(local,raw).records
+      .filter(c=>c.kind==='deletion-candidate'||!sameRecord(c.before,c.remote))
+      .map(c=>({path:JSON.stringify([c.key,c.id]),kind:c.kind,local:c.before,remote:c.remote??c.stamp}));
+    const extras=d=>Object.fromEntries(Object.entries(d).filter(([k])=>!['version','settings','meta',...ALL_COLLECTIONS].includes(k)));
+    const meta=d=>Object.fromEntries(Object.entries(d.meta).filter(([k])=>!['sync','schemaMigration'].includes(k)));
+    for(const [path,l,r] of [['settings',local.settings,remote.settings],['metadata',meta(local),meta(remote)],['extensions',extras(local),extras(remote)]]){
+      if(!same(l,r))changes.push({path,kind:'protected',local:l,remote:r});
+    }
+    return {key,revision:e.revision,digest:entry.digest,changes};
+  }
+  async function acknowledgeLegacy(key,revision,confirmed,{reviewDigest,keepLocal=[]}={}){
     return lock(async()=>{const {r,e}=readEnvelope();expected(e,revision);need(confirmed===true,'Confirmação obrigatória');
-      const entry=e.quarantine.find(q=>q.key===key);need(entry,'Quarentena ausente');const raw=await exportQuarantine(key);
-      need(readSchema(raw).version===4,'Somente V4 pode ser reconhecido desta forma');
+      const plan=await previewLegacyAcknowledgement(key);need(plan.revision===revision,'Prévia desatualizada');
+      const entry=e.quarantine.find(q=>q.key===key);
+      if(plan.changes.length)need(reviewDigest===plan.digest&&Array.isArray(keepLocal)&&new Set(keepLocal).size===keepLocal.length&&
+        same([...keepLocal].sort(),plan.changes.map(c=>c.path).sort()),'Snapshot V4 divergente; recupere ou confirme cada diferença explicitamente');
       const backups=await backed(e);
-      saveEnvelope(r,{...e,backups,revision:e.revision+1,reviewedLegacy:[...(e.reviewedLegacy||[]),entry],quarantine:e.quarantine.filter(q=>q.key!==key)});
+      saveEnvelope(r,{...e,backups,revision:e.revision+1,reviewedLegacy:[...(e.reviewedLegacy||[]),{...entry,review:{keptLocal:keepLocal,revision}}],quarantine:e.quarantine.filter(q=>q.key!==key)});
       return get();
     });
   }
@@ -269,22 +420,46 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
   // Drive has no global CAS for a folder of per-device files. Each device
   // appends immutable snapshots; a later observation merges divergent heads.
   // Never declare a global all-device sync: lastSync confirms our own upload.
-  async function syncDrive(transport,{choices={},reviewDigests={}}={}){
+  async function syncDrive(transport,{choices={},reviewDigests={},retryCausal=false,reviewRevision}={}){
     return lock(async()=>{
       const {r,e}=readEnvelope(),local=strict(e.raw);
+      if(reviewRevision!==undefined)expected(e,reviewRevision);
       need(transport&&typeof transport.observe==='function'&&typeof transport.observeLegacy==='function'&&typeof transport.publish==='function','Transporte V5 inválido');
-      for(const legacy of await transport.observeLegacy()){
-        const known=local.meta.schemaMigration?.reconciledSnapshots?.some(s=>s.fileId===legacy.fileId&&s.digest===legacy.digest)||
-          e.reviewedLegacy?.some(s=>s.fileId===legacy.fileId&&s.digest===legacy.digest);
-        if(!known)return quarantine(r,e,{...legacy,revision:legacy.digest},
-          previewLegacyChanges(local,legacy.raw).records.map(x=>({path:JSON.stringify([x.key,x.id]),kind:x.kind})));
+      async function inspectLegacy(){
+        const snapshots=await transport.observeLegacy(),ids=new Set(),refs=[];
+        need(Array.isArray(snapshots),'Lista de réplicas V4 inválida');
+        for(const legacy of snapshots){
+          need(id(legacy.fileId)&&!ids.has(legacy.fileId)&&typeof legacy.raw==='string'&&legacy.digest===await digest(legacy.raw,cryptoProvider),'Réplica V4 inválida ou duplicada');
+          ids.add(legacy.fileId);strict(legacy.raw,4);
+          const known=local.meta.schemaMigration?.reconciledSnapshots?.some(s=>s.fileId===legacy.fileId&&s.digest===legacy.digest)||
+            e.reviewedLegacy?.some(s=>s.fileId===legacy.fileId&&s.digest===legacy.digest);
+          if(!known)return {result:await quarantine(r,e,{...legacy,revision:legacy.digest},
+            previewLegacyChanges(local,legacy.raw).records.map(x=>({path:JSON.stringify([x.key,x.id]),kind:x.kind})))};
+          refs.push([legacy.fileId,legacy.digest]);
+        }
+        return {refs:refs.sort((a,b)=>a[0].localeCompare(b[0]))};
       }
+      const initialLegacy=await inspectLegacy();
+      if(initialLegacy.result)return initialLegacy.result;
       const heads=await transport.observe();
       need(Array.isArray(heads),'Lista de aparelhos inválida');
       need(new Set(heads.map(h=>h.device)).size===heads.length,'Mais de uma revisão por aparelho; envio bloqueado');
-      if(e.quarantine.length)need(e.quarantine.every(q=>heads.some(h=>h.fileId===q.fileId&&h.digest===q.digest&&reviewDigests[h.device]===h.digest)),
+      const automaticReview=e.quarantine.filter(q=>!heads.some(h=>h.fileId===q.fileId&&h.digest===q.digest&&reviewDigests[h.device]===h.digest));
+      if(automaticReview.length)need(retryCausal===true&&automaticReview.every(q=>heads.some(h=>h.fileId===q.fileId&&h.digest===q.digest)&&q.conflicts.length&&q.conflicts.every(c=>c.path.startsWith('record:'))),
         'Quarentena pendente ou revisão remota alterada');
+      const rechecked=new Set();
       const peers=e.drivePeers||{},nextPeers=copy(peers);
+      // A previously observed history cannot disappear or be replaced by an
+      // unrelated chain. Drive transport returns the verified ancestry.
+      for(const [owner,previous] of Object.entries(peers)){
+        const head=heads.find(h=>h.device===owner);
+        need(head,'Histórico remoto anteriormente confirmado ausente; revisão obrigatória');
+        if(Array.isArray(head.ancestry))need(head.ancestry.some(a=>a.fileId===previous.fileId&&a.digest===previous.digest),'Ancestral remoto anteriormente confirmado ausente; revisão obrigatória');
+      }
+      const graph=await driveCausalGraph(heads,cryptoProvider);
+      // Only snapshots already integrated by this device (or integrated in this
+      // same pass) may serve as causal evidence for its local state.
+      const known=new Set(Object.entries(peers).filter(([owner,p])=>graph.nodes.get(owner+':'+p.fileId)?.digest===p.digest).map(([owner,p])=>owner+':'+p.fileId));
       let candidate=local;
       for(const head of heads){
         need(id(head.device)&&typeof head.raw==='string'&&typeof head.digest==='string'&&
@@ -302,15 +477,46 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
           return quarantine(r,e,{...head,revision:head.digest},[{path:'migration',message:'Bases V4 de origem diferente; reconciliação obrigatória'}]);
         }
         const pref=Object.fromEntries(Object.entries(choices).filter(([k])=>k.startsWith(head.device+':')).map(([k,v])=>[k.slice(head.device.length+1),v]));
-        if(Object.keys(pref).length)need(reviewDigests[head.device]===head.digest,'Prévia remota alterada');
-        const merged=mergeV5(base,candidate,remote,{choices:pref});
+        if(Object.keys(pref).length){
+          need(reviewDigests[head.device]===head.digest,'Prévia remota alterada');
+          const reviewed=e.quarantine.find(q=>q.fileId===head.fileId&&q.digest===head.digest);
+          const fresh=mergeV5(base,candidate,remote);
+          need(reviewed&&fresh.status==='conflict'&&Object.keys(pref).every(path=>{
+            const before=reviewed.conflicts.find(c=>c.path===path),after=fresh.conflicts.find(c=>c.path===path);
+            return before&&after&&same(before.local,after.local)&&same(before.remote,after.remote);
+          }),'Conflito local ou remoto alterado; revise novamente');
+        }
+        let merged=mergeV5(base,candidate,remote,{choices:pref});
+        const localHistory=graph.ancestors(known),remoteHistory=graph.ancestors([refKey(head)]);
+        remoteHistory.delete(refKey(head));
+        const causal=merged.status==='conflict'?causalRecordChoices(merged.conflicts,graph,localHistory,remoteHistory,base.meta.schemaMigration?.sourceDigest):{};
+        // Existing quarantine can only clear without a human choice if the
+        // very same saved conflict is now causally proved. Changed previews
+        // and semantic conflicts remain blocked; no last-write-wins rule.
+        for(const q of automaticReview.filter(q=>q.fileId===head.fileId&&q.digest===head.digest)){
+          need(q.conflicts.every(c=>causal[c.path]&&merged.conflicts?.some(x=>x.path===c.path&&same(x.local,c.local)&&same(x.remote,c.remote))),
+            'Quarentena pendente; conflito real requer revisão explícita');
+          rechecked.add(q.fileId+':'+q.digest);
+        }
+        if(Object.keys(causal).length)merged=mergeV5(base,candidate,remote,{choices:{...pref,...causal}});
         if(merged.status!=='merged')return quarantine(r,e,{...head,revision:head.digest},merged.conflicts.map(c=>({...c,device:head.device})));
-        candidate=merged.db;
+        candidate=merged.db;known.add(refKey(head));
         nextPeers[head.device]={digest:head.digest,raw:head.raw,fileId:head.fileId};
       }
+      need(automaticReview.every(q=>rechecked.has(q.fileId+':'+q.digest)),'Quarentena pendente; revisão obrigatória');
       const own=heads.find(h=>h.device===device);
       const candidateRaw=rawDB(candidate);
-      if(own&&own.raw===candidateRaw&&same(peers,nextPeers)){
+      // Repeat the V4 observation immediately before accepting or publishing.
+      // This is a race detector, NOT a global distributed lock.
+      const finalLegacy=await inspectLegacy();
+      if(finalLegacy.result)return finalLegacy.result;
+      need(same(initialLegacy.refs,finalLegacy.refs),'Réplicas V4 mudaram durante a revisão; sincronização pausada');
+      if(own&&same(strict(own.raw),candidate)&&!e.quarantine.length){
+        // Acknowledging an unchanged peer does not create another snapshot.
+        // Its exact reference is persisted and included with a later upload.
+        if(!same(peers,nextPeers)||e.raw!==candidateRaw){
+          const backups=await backed(e);saveEnvelope(r,{...e,raw:candidateRaw,revision:e.revision+1,backups,drivePeers:nextPeers});
+        }
         return {status:'synced',state:get(),observedDevices:heads.length,uploaded:false};
       }
       const backups=await backed(e);
@@ -318,16 +524,17 @@ export function createV5LabRuntime({storage,device,exclusive,cryptoProvider=glob
       saveEnvelope(r,pending);
       // On a failed upload the local merged candidate is retained with its
       // previous peer baselines. Retrying performs a fresh three-way merge.
-      const receipt=await transport.publish(candidateRaw,own?device+':'+own.fileId:'');
+      const observed=heads.filter(h=>h.device!==device).map(({device,fileId,digest})=>({device,fileId,digest}));
+      const receipt=await transport.publish(candidateRaw,own?device+':'+own.fileId:'',observed);
       need(receipt.raw===candidateRaw&&receipt.device===device&&receipt.digest===await digest(candidateRaw,cryptoProvider),
         'Envio V5 não confirmado');
       const current=readEnvelope();need(same(current.e,pending),'Base local alterada durante envio');
       nextPeers[device]={digest:receipt.digest,raw:receipt.raw,fileId:receipt.fileId};
-      saveEnvelope(current.r,{...pending,revision:pending.revision+1,drivePeers:nextPeers,lastSync:now()});
+      saveEnvelope(current.r,{...pending,revision:pending.revision+1,drivePeers:nextPeers,lastSync:now(),quarantine:[],reviewedDrive:[...(pending.reviewedDrive||[]),...pending.quarantine]});
       return {status:'synced',state:get(),observedDevices:heads.length};
     });
   }
   const backupList=()=>copy(readEnvelope().e.backups);
   async function exportQuarantine(key){const q=readEnvelope().e.quarantine.find(x=>x.key===key);need(q,'Quarentena ausente');const raw=storage.getItem(q.key);need(typeof raw==='string'&&await digest(raw,cryptoProvider)===q.digest,'Quarentena corrompida');return raw;}
-  return {initialize,migrate,get,preview,confirm,previewLedger,saveLedger,backup,backupList,readBackup,previewRecovery,previewLegacyRecovery,acknowledgeLegacy,rollbackExport,sync,syncDrive,exportQuarantine};
+  return {initialize,migrate,get,preview,confirm,previewLedger,saveLedger,backup,backupList,readBackup,retention,exportArchive,previewRecovery,previewLegacyRecovery,previewLegacyAcknowledgement,acknowledgeLegacy,rollbackExport,sync,syncDrive,exportQuarantine};
 }

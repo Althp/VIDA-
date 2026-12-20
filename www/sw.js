@@ -1,10 +1,12 @@
-const CACHE = 'vidaplus-1.8.5';
+const CACHE = 'vidaplus-1.9.0';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './manifest.webmanifest',
   './js/core.js',
+  './js/operational-form-plan.js',
+  './js/transaction-form-plan.js',
   './js/finance.js',
   './js/agenda.js',
   './js/tasks.js',
@@ -20,34 +22,25 @@ const ASSETS = [
   './icons/apple-touch-icon.png',
 ];
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE)
-      .then((cache) => Promise.all(ASSETS.map((url) => cache.add(url).catch(() => {}))))
-      .then(() => self.skipWaiting())
-  );
+const BASE = new URL('./', self.location.href);
+const STATIC = new Set(ASSETS.map(path => new URL(path, BASE).href));
+self.addEventListener('install', event => {
+  // All assets must be present before the browser can activate this worker.
+  // Never force activation while clients are using an older shell.
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll([...STATIC].map(url=>new Request(url,{cache:"reload"})))));
 });
-
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys
+    .filter(key => key !== CACHE && /^vidaplus-\d+\.\d+\.\d+(?:-rc\.\d+)?$/.test(key))
+    .map(key => caches.delete(key)))));
 });
-
-self.addEventListener('fetch', (event) => {
+self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
-  const url = new URL(event.request.url);
-  if (url.origin !== self.location.origin) return;
-  event.respondWith(
-    fetch(event.request).then((res) => {
-      if (res && res.ok) {
-        const clone = res.clone();
-        caches.open(CACHE).then((cache) => cache.put(event.request, clone)).catch(() => {});
-      }
-      return res;
-    }).catch(() => caches.match(event.request, { ignoreSearch: true }).then((hit) => hit || caches.match('./index.html')))
-  );
+  const url=new URL(event.request.url);
+  const isShellNavigation=event.request.mode==='navigate' && url.origin===BASE.origin &&
+    [BASE.pathname,new URL('index.html',BASE).pathname].includes(url.pathname);
+  const key=isShellNavigation?new URL('index.html',BASE).href:event.request.url;
+  if (!STATIC.has(key)) return;
+  event.respondWith(caches.open(CACHE).then(async cache =>
+    (await cache.match(key)) || new Response('Recurso da versão indisponível. Reabra o aplicativo conectado.',{status:503})));
 });
-

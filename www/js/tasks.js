@@ -11,24 +11,23 @@ function byDueAsc(a, b) {
 function toggleTask(id) {
   const t = db.tasks.find((x) => x.id === id);
   if (!t) return;
-  t.done = !t.done;
-  t.doneAt = t.done ? Date.now() : null;
-  saveDB();
+  const done = !t.done;
+  performOperationalPlan(VidaOperationalPlan.taskToggle(db,id,Date.now()), receipt => {
   refresh();
-  haptic(t.done ? 'success' : 'light');
-  if (t.done) {
+  haptic(done ? 'success' : 'light');
+  if (done) {
     toast('Tarefa concluída', {
       action: {
         label: 'Desfazer',
         fn() {
-          t.done = false;
-          t.doneAt = null;
-          saveDB();
-          refresh();
+          performOperationalUndo(receipt, () => {
+            if (commitOperationalRecord('tasks',id,{done:false,doneAt:null},true)) refresh();
+          }, refresh);
         },
       },
     });
   }
+  });
 }
 
 function renderTasks() {
@@ -152,11 +151,11 @@ function onTasksClick(e) {
       confirmLabel: 'Excluir',
       danger: true,
       onConfirm() {
-        db.tasks = db.tasks.filter((x) => x.id !== t.id);
-        saveDB();
-        closeSheet(true);
-        refresh();
-        toast('Tarefa excluída');
+        performRemoveOperationalRecord('tasks',t.id, () => {
+          closeSheet(true);
+          refresh();
+          toast('Tarefa excluída');
+        });
       },
     });
   }
@@ -180,11 +179,11 @@ function onTasksSubmit(e) {
     done: false,
     createdAt: Date.now(),
   };
-  db.tasks.push(task);
-  saveDB();
-  refresh();
-  const again = document.getElementById('quick-task-input');
-  if (again) again.focus();
+  performOperationalRecord('tasks',task.id,task,false, () => {
+    refresh();
+    const again = document.getElementById('quick-task-input');
+    if (again) again.focus();
+  });
 }
 
 function openTaskSheet(id) {
@@ -243,26 +242,26 @@ function openTaskSheet(id) {
           priority: form.priority,
         };
         if (existing) {
-          Object.assign(existing, data);
-          saveDB();
-          closeSheet(true);
-          refresh();
-          toast('Tarefa atualizada');
+          performOperationalRecord('tasks',existing.id,data,true, () => {
+            closeSheet(true);
+            refresh();
+            toast('Tarefa atualizada');
+          });
         } else {
           const task = { id: uid(), ...data, done: false, createdAt: Date.now() };
-          db.tasks.push(task);
-          saveDB();
+          performOperationalRecord('tasks',task.id,task,false, receipt => {
           closeSheet(true);
           refresh();
           toast('Tarefa salva', {
             action: {
               label: 'Desfazer',
               fn() {
-                db.tasks = db.tasks.filter((x) => x.id !== task.id);
-                saveDB();
-                refresh();
+                performOperationalUndo(receipt, () => {
+                  if (removeOperationalRecord('tasks',task.id)) refresh();
+                }, refresh);
               },
             },
+          });
           });
         }
       });
@@ -275,11 +274,11 @@ function openTaskSheet(id) {
             confirmLabel: 'Excluir',
             danger: true,
             onConfirm() {
-              db.tasks = db.tasks.filter((x) => x.id !== existing.id);
-              saveDB();
-              closeSheet(true);
-              refresh();
-              toast('Tarefa excluída');
+              performRemoveOperationalRecord('tasks',existing.id, () => {
+                closeSheet(true);
+                refresh();
+                toast('Tarefa excluída');
+              });
             },
           });
         });

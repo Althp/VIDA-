@@ -9,8 +9,9 @@ export function syntheticCards() {
     transactions:[1,2,3].map((n)=>({id:'demo-purchase-'+n,type:'expense',accountId:'demo-card',date:['2026-12-18','2027-01-18','2027-02-18'][n-1],amount:40000,installment:{group:'demo-group',index:n,total:3}}))};
 }
 const brl=n=>n===null?'Não informado':new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(n/100);
-export function mountCardsLab(root,{initial=syntheticCards(),asOf='2026-12-18',now=()=>new Date().toISOString(),onCommit=null}={}) {
-  let db=JSON.parse(JSON.stringify(initial)),selected=db.cardProfiles[0]?.id,preview=null,counter=0;
+export function mountCardsLab(root,{initial=syntheticCards(),asOf='2026-12-18',now=()=>new Date().toISOString(),onCommit=null,uid=null}={}) {
+  let db=JSON.parse(JSON.stringify(initial)),selected=db.cardProfiles[0]?.id,preview=null,dirty=false,counter=0;
+  const makeId=uid||(()=>{let id;do{id='lab-'+(++counter)}while(db.accounts.some(a=>a.id===id)||db.cardLimitAdjustments.some(a=>a.id===id));return id;});
   const $=id=>root.querySelector('#'+id);
   const val=id=>$(id).value;
   const say=s=>{$('message').textContent=s};
@@ -75,16 +76,19 @@ export function mountCardsLab(root,{initial=syntheticCards(),asOf='2026-12-18',n
   $('filter').onchange=()=>{discard();render()};
   $('operation').onchange=()=>{discard();loadFields();say('')};
   $('card-form').oninput=discard;
+  const markEdited=()=>{dirty=true;};
+  $('card-form').addEventListener('input',markEdited);
+  $('card-form').addEventListener('change',markEdited);
   $('card-form').onsubmit=e=>{
     e.preventDefault();discard();
     try{
       const kind=val('operation');let op;
-      if(kind==='register-new')op={type:'register',mode:'new',accountId:'lab-'+(++counter),name:val('name'),initialDebt:parseCardMoney(val('debt')),confirmInitialDebt:$('confirm-debt').checked,...identity(),terms:terms()};
+      if(kind==='register-new')op={type:'register',mode:'new',accountId:makeId(),name:val('name'),initialDebt:parseCardMoney(val('debt')),confirmInitialDebt:$('confirm-debt').checked,...identity(),terms:terms()};
       else if(kind==='register-existing')op={type:'register',mode:'existing',accountId:val('account'),confirmExisting:$('confirm-existing').checked,...identity(),terms:terms()};
       else if(kind==='edit-profile')op={type:kind,cardId:selected,...identity()};
       else if(kind==='terms')op={type:kind,cardId:selected,terms:terms()};
       else if(kind==='status')op={type:kind,cardId:selected,status:db.cardProfiles.find(p=>p.id===selected)?.status==='active'?'archived':'active'};
-      else if(kind==='adjust')op={type:kind,cardId:selected,id:'lab-'+(++counter),date:val('date'),signedDelta:parseCardMoney(val('delta'),{signed:true}),reason:val('reason')};
+      else if(kind==='adjust')op={type:kind,cardId:selected,id:makeId(),date:val('date'),signedDelta:parseCardMoney(val('delta'),{signed:true}),reason:val('reason')};
       else op={type:'reverse-adjust',cardId:selected,adjustmentId:val('adjustment'),date:val('date'),reason:val('reason')};
       preview=previewCardChange(db,op,{asOf,now:now()});
       const s=preview.summary, effective=preview.effectiveSummary;
@@ -95,11 +99,11 @@ export function mountCardsLab(root,{initial=syntheticCards(),asOf='2026-12-18',n
   $('cancel').onclick=()=>{discard();say('Alteração cancelada.')};
   $('confirm').onclick=()=>{
     if(!preview)return;
-    const p=preview, finish=next=>{db=next;selected=p.summary.id;discard();$('filter').value='all';render();loadFields();say('Alteração confirmada somente na base de homologação.')}, fail=e=>{discard();say(e.message)};
+    const p=preview, finish=next=>{db=next;selected=p.summary.id;discard();$('filter').value='all';render();loadFields();say('Alteração confirmada somente na base de homologação.');dirty=false;root.dispatchEvent(new root.ownerDocument.defaultView.Event('vida-draft-state'))}, fail=e=>{discard();say(e.message)};
     try{if(onCommit){$('confirm').disabled=true;Promise.resolve(onCommit(p)).then(finish,fail).finally(()=>$('confirm').disabled=false);}
       else finish(confirmCardChange(db,p,{confirmed:true}));}catch(e){fail(e)}
   };
   render();loadFields();
-  return {snapshot:()=>JSON.parse(JSON.stringify(db))};
+  return {snapshot:()=>JSON.parse(JSON.stringify(db)),hasDraft:()=>dirty||preview!==null||val('reported')!==''};
 }
 if(typeof document!=='undefined'&&document.querySelector('#cards-lab'))mountCardsLab(document.querySelector('#cards-lab'));
