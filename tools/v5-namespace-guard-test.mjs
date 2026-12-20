@@ -105,3 +105,14 @@ test('integrated runtime joins a seeded isolated namespace and retains a local c
   assert.equal(JSON.stringify(runtime.get().db),prior);assert.equal(f.state.posts,posts);
   assert.equal(data.get('vidaplus.v2'),'PRODUCTION-UNCHANGED');
 });
+test('durable bootstrap connects the actual guarded transport and exports full immutable history',async()=>{
+  const {createV5CutoverController,CUTOVER_PREFIX}=await import('../www/js/v5-cutover-controller.mjs');
+  const f=await fixture(),data=new Map([['vidaplus.v2',f.raw],['draft','preservado']]);
+  const storage={getItem:k=>data.get(k)??null,setItem:(k,v)=>{assert.ok(k.startsWith(CUTOVER_PREFIX));data.set(k,v)}};
+  const opts={...f.opts,mode:'simulation',scenarioId:'integrated',storage,exclusive:async(_k,fn)=>fn(),readLegacyLocal:async()=>data.get('vidaplus.v2'),transport:f.transport()};
+  const c=createV5CutoverController(opts);await c.prepare();const s=await c.resume(0);assert.equal(s.phase,'SEEDED');
+  assert.equal(f.state.posts,1);await createV5CutoverController(opts).resume(s.revision);assert.equal(f.state.posts,1);
+  await c.retire(s.revision,f.candidate);
+  const archive=JSON.parse(await c.recoveryExport());assert.equal(JSON.parse(archive.remoteArchive).payload.files.length,1);
+  assert.equal(archive.v5Export,f.candidate);assert.equal(data.get('vidaplus.v2'),f.raw);assert.equal(data.get('draft'),'preservado');
+});
