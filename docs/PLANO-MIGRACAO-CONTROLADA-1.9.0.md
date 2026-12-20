@@ -1,5 +1,5 @@
 # VIDA+ 1.9.0 — Plano de migração controlada V4 → V5
-Data: 20/12/2026. Status: **planejamento, sem autorização para implementação, merge, deploy de produção ou migração**.
+Data: 20/12/2026. Status: **RC1 autorizada e implementada em branch candidata; sem autorização de merge, deploy de produção ou migração**.
 
 ## 1. Evidências e decisão atual
 
@@ -56,3 +56,13 @@ Data: 20/12/2026. Status: **planejamento, sem autorização para implementação
 ## 6. Próxima autorização proposta
 
 Aprovar somente a implementação de **1.9.0-RC1 — ponte V4/V5 e distribuição segura**, incluindo testes de compatibilidade e bloqueio de escrita indevida, em branch isolada, atualizando PR/roteiro e homologação fictícia. Manter main, produção, migração, dados e pastas reais intocados; sem merge. RC2/RC3, distribuição e ativação ficam sujeitos às respetivas autorizações futuras.
+
+
+## 7. Registro de implementação RC1 — 20/12/2026
+
+- V4 permanece o único schema gravável no shell legado. RC1 distingue ausência, legado, V5 protegido, futuro, dados inválidos e falha de acesso. V5/futuro mantêm o objeto original sem normalização; interface apresenta proteção e exportação do bruto local. JSON sintaticamente corrompido só permite recuperação explícita se o original estiver confirmado na chave de corrupção; schemas desconhecidos não podem ser restaurados por cima.
+- Guardas antes da gravação, normalização, importação (incluindo rechecagem após confirmação), recuperação, backup de merge e upload V4. Chaves e credenciais existentes preservadas, sem upload produtivo. Para V1–V3 mantém compatibilidade; se já existir backup diferente, guarda original em chave separada, sem sobrepor.
+- Worker legado exige todos os recursos, cache versionado, sem skipWaiting/clients.claim, sem fallback HTML para scripts, sem cache dinâmico de API. Fechar todas as janelas após salvar rascunhos e concluir sync. O worker anterior já instalado pode continuar servindo seu shell até encerrar sessões; não há revogação retroativa.
+- Homologação mantém identidade e pasta de teste, e exibe os modos V4/V5 na Central. A versão semver de código é 1.9.0-rc.1 (RC1).
+- Evidência automatizada local: 93 smoke + 28 UI + 149 módulos = 270 casos; novos testes cobrem bytes V4/V5, formato inválido, corrida durante confirmação de importação, merge/upload, semver e instalação/cache isolado. Não equivale a teste físico de atualização nem autorização de migração.
+- Próximo gate: verificar versão RC1 na homologação, fechar/reabrir PWA sem perda de rascunhos salvos, sincronizar dado fictício entre aparelhos e conferir Central. CI verde + aceite físico habilitam solicitar autorização RC2; não ativam V5 produtiva. Escritores V4 anteriores à RC1 não podem ser bloqueados globalmente por essa versão.

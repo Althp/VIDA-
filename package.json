@@ -1,6 +1,6 @@
 {
   "name": "vida-plus",
-  "version": "1.8.18",
+  "version": "1.9.0-rc.1",
   "private": true,
   "description": "Vida+ — controle de financas, agenda, tarefas e assessor pessoal",
   "scripts": {

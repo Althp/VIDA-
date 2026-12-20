@@ -118,10 +118,7 @@ let updateNotified = false;
 function promptNewVersion(force) {
   if (updateNotified && !force) return;
   updateNotified = true;
-  toast('Nova versão disponível', {
-    duration: 8000,
-    action: { label: 'Recarregar', fn() { window.location.reload(); } },
-  });
+  toast('Atualização pronta. Salve os rascunhos, conclua a sincronização e feche todas as janelas do app antes de reabrir.', {duration:12000});
 }
 
 function registerServiceWorker() {
@@ -173,7 +170,32 @@ function checkForUpdates(manual) {
   });
 }
 
+function renderProtectedBase() {
+  const app = document.getElementById('app');
+  if (!app) return;
+  app.innerHTML = '<main class="screen" style="padding:24px"><h1>Base protegida</h1><p>O formato local é incompatível ou não pôde ser lido. Nenhum dado será gravado nem sincronizado. Preserve a cópia original; não limpe o armazenamento.</p><button class="btn ghost" id="protected-export" type="button">Exportar original</button></main>';
+  const button = document.getElementById('protected-export');
+  const state = readLocalSchema();
+  button.disabled = state.raw === null;
+  if (state.corrupt && getRawAutoBackup()) {
+    const restore=document.createElement('button');restore.className='btn ghost';restore.type='button';restore.textContent='Restaurar backup automático';
+    button.after(restore);
+    restore.onclick=()=>{if(window.confirm('Restaurar o backup? A cópia original corrompida será preservada.')){if(restoreAutoBackup()) toast('Backup restaurado. Feche e reabra o aplicativo.');}};
+  }
+  button.addEventListener('click', () => {
+    const current = readLocalSchema();
+    if (current.raw === null) return;
+    const url = URL.createObjectURL(new Blob([current.raw],{type:'application/json'}));
+    const link = document.createElement('a');
+    link.href=url;link.download='vida-plus-base-original.json';link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  });
+}
 function init() {
+  try { assertWritableLegacyStorage(); } catch (_) {
+    renderProtectedBase(); registerServiceWorker(); return;
+  }
+
   applyTheme();
   if (typeof materializeRules === 'function') materializeRules();
   const tabbar = document.getElementById('tabbar');

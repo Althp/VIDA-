@@ -213,6 +213,7 @@ async function boot(){
   const openSecurity=()=>openSheet(`${sheetHead('Central de segurança')}
     <div id="actual-security">
       <p class="hint">Somente arquivos fictícios. Nenhuma migração, exclusão de snapshots ou substituição integral da base.</p>
+      <section class="card"><h3>Compatibilidade RC1</h3><p>V4: operação legada preservada. V5: somente homologação fictícia; escrita V4 bloqueada. Migração produtiva desativada.</p><p>Seleção do schema: V4 fictício: ${inspectSchemaMode({version:4})==='legacy'?'compatível':'bloqueado'}; V5: ${inspectSchemaMode({version:5})==='v5-protected'?'protegido':'incompatível'}. Formatos desconhecidos são bloqueados.</p></section>
       <p id="sec-message" role="status" aria-live="polite"></p>
       <section class="card"><h3>Backups e retenção</h3><p id="sec-retention">Verificando…</p>
         <div class="form-actions"><button class="btn ghost" id="sec-refresh" type="button">Verificar</button><button class="btn primary" id="sec-backup" type="button">Criar backup</button></div>

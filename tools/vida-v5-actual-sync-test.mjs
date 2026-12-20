@@ -149,14 +149,14 @@ test('PWA only installs complete integrity-checked shell, serves exact static fi
   const {readFileSync}=await import('node:fs'),vm=await import('node:vm'),{createHash}=await import('node:crypto');
   const source=readFileSync(new URL('./vida-v5-sw.js',import.meta.url),'utf8'),events={},origin='https://example.test';
   const assets=vm.runInNewContext(source+'\nASSETS',{self:{addEventListener(){}}});
-  const content=p=>p==='/'?'<html>Homologação HTTPS 1.8.18</html>':'test '+p;
+  const content=p=>p==='/'?'<html>Homologação HTTPS 1.9.0-rc.1</html>':'test '+p;
   const integrity=Object.fromEntries(assets.map(p=>[p,createHash('sha256').update(content(p)).digest('hex')]));
   const stores=new Map([['foreign-cache',new Map()],['vida-v5-homologacao-shell-1.8.16',new Map()]]);let fail=true;
   const caches={open:async k=>{if(!stores.has(k))stores.set(k,new Map());const m=stores.get(k);return {put:async(p,r)=>m.set(p,r),match:async p=>m.get(p)}},keys:async()=>[...stores.keys()],delete:async k=>stores.delete(k)};
   vm.runInNewContext(source.replace('const INTEGRITY=null;','const INTEGRITY='+JSON.stringify(integrity)+';'),{self:{location:{origin},addEventListener:(k,fn)=>events[k]=fn},caches,URL,Request,Response,Uint8Array,crypto:webcrypto,fetch:async req=>{const p=new URL(req.url).pathname;return new Response(fail&&p.endsWith('core.js')?'tampered':content(p),{headers:{'content-type':p==='/'?'text/html':p.endsWith('.js')||p.endsWith('.mjs')?'text/javascript':'text/plain'}})}});
   const run=k=>new Promise((resolve,reject)=>events[k]({waitUntil:p=>p.then(resolve,reject)}));
-  await assert.rejects(run('install'),/Integridade/);assert.equal(stores.get('vida-v5-homologacao-shell-1.8.18').size,0);
-  fail=false;await run('install');assert.equal(stores.get('vida-v5-homologacao-shell-1.8.18').size,assets.length);assert.equal(stores.has('vida-v5-homologacao-shell-1.8.16'),true);
+  await assert.rejects(run('install'),/Integridade/);assert.equal(stores.get('vida-v5-homologacao-shell-1.9.0-rc.1').size,0);
+  fail=false;await run('install');assert.equal(stores.get('vida-v5-homologacao-shell-1.9.0-rc.1').size,assets.length);assert.equal(stores.has('vida-v5-homologacao-shell-1.8.16'),true);
   await run('activate');assert.equal(stores.has('foreign-cache'),true);assert.equal(stores.has('vida-v5-homologacao-shell-1.8.16'),false);
   let hit;events.fetch({request:new Request(origin+'/www/js/core.js'),respondWith:p=>hit=p});assert.equal(await(await hit).text(),content('/www/js/core.js'));
   hit=null;events.fetch({request:new Request('https://www.googleapis.com/drive/v3/files'),respondWith:p=>hit=p});assert.equal(hit,null);
