@@ -1,7 +1,11 @@
 // Serve only synthetic lab assets, on loopback only. No production/data paths.
 import http from 'node:http';
 import {readFile} from 'node:fs/promises';
-const files=new Map([
+import {fileURLToPath} from 'node:url';
+import {resolve} from 'node:path';
+export const files=new Map([
+  ...['vida-v5-rc2-panel','vida-v5-rc3-panel'].map(name=>['/tools/'+name+'.mjs',['./'+name+'.mjs','text/javascript; charset=utf-8']]),
+  ...['migration-rc2','release-readiness'].map(name=>['/www/js/'+name+'.mjs',['../www/js/'+name+'.mjs','text/javascript; charset=utf-8']]),
   ['/tools/vida-v5-offline.mjs',['./vida-v5-offline.mjs','text/javascript; charset=utf-8']],
   ['/tools/vida-v5-actual-sync.mjs',['./vida-v5-actual-sync.mjs','text/javascript; charset=utf-8']],
   ['/tools/vida-v5-app-oauth.html',['../www/index.html','text/html; charset=utf-8']],
@@ -24,7 +28,7 @@ const files=new Map([
   ['/www/js/cards-v5.mjs',['../www/js/cards-v5.mjs','text/javascript; charset=utf-8']],['/www/js/schema-v5.mjs',['../www/js/schema-v5.mjs','text/javascript; charset=utf-8']]
 ]);
 const port=Number(process.env.PORT||8097);
-http.createServer(async(req,res)=>{
+if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))http.createServer(async(req,res)=>{
   const f=files.get(req.url);
   if(req.method!=='GET'||!f){res.writeHead(404);res.end();return}
   try{let data=await readFile(new URL(f[0],import.meta.url));const actualOAuth=req.url==='/tools/vida-v5-app-oauth.html',oauth=actualOAuth||req.url==='/tools/vida-v5-oauth.html';

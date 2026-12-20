@@ -100,3 +100,19 @@ test('stable candidate preserves preexisting V5 envelope, backup keys and data o
   const r=await inspectReleaseReadiness({runtime:reopened,journal,environment:env,cryptoProvider:webcrypto});
   assert.equal(r.releaseStatus,'prepared');assert.equal(r.activationAllowed,false);assert.equal(r.distributionAllowed,false);assert.deepEqual([...m],before);
 });
+
+test('browser laboratory serves the complete transitive ES-module graph without opening production paths',async()=>{
+  const {files}=await import('./cards-lab-server.mjs');
+  const seen=new Set();
+  const visit=path=>{
+    if(seen.has(path))return;
+    seen.add(path);
+    const asset=files.get(path);assert.ok(asset,'Missing laboratory route: '+path);
+    const body=readFileSync(new URL(asset[0],import.meta.url),'utf8');
+    const imports=body.matchAll(/^import\s+(?:[^;]*?\s+from\s+)?['"](\.{1,2}\/[^'"]+)['"]/gm);
+    for(const match of imports)visit(new URL(match[1],'http://localhost'+path).pathname);
+  };
+  for(const route of ['/tools/vida-v5-app.mjs','/tools/vida-v5-lab.mjs','/tools/cards-lab.mjs','/tools/invoices-lab.mjs'])visit(route);
+  for(const route of ['/tools/vida-v5-rc2-panel.mjs','/tools/vida-v5-rc3-panel.mjs','/www/js/migration-rc2.mjs','/www/js/release-readiness.mjs'])assert.ok(seen.has(route),route);
+  for(const route of ['/www/index.html','/www/sw.js','/release-policy.json','/.git/config'])assert.equal(files.has(route),false);
+});
