@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const www = path.join(root, 'www');
-const files = ['core.js', 'operational-form-plan.js', 'transaction-form-plan.js', 'finance.js', 'agenda.js', 'tasks.js', 'search.js', 'home.js', 'assistant.js', 'sync.js', 'main.js'];
+const files = ['core.js', 'operational-form-plan.js', 'transaction-form-plan.js', 'finance.js', 'financial-insights.js', 'agenda.js', 'tasks.js', 'search.js', 'home.js', 'assistant.js', 'sync.js', 'main.js'];
 
 const dom = new JSDOM(fs.readFileSync(path.join(www, 'index.html'), 'utf8'), {
   url: 'http://localhost/',
@@ -746,6 +746,65 @@ await check('1.9.5: busca global por área e palavras fora de ordem', async () =
   $('[data-search-scope="task"]').click();assert($$('[data-search-id]').length===1 && $('[data-search-id="search-task"]'),'escopo tarefas');
   $('[data-search-scope="transaction"]').click();assert($$('[data-search-id]').length===1 && $('[data-search-id="search-tx"]'),'escopo finanças');
   run('closeSheet(true)');assert(run('JSON.stringify(db)')===before,'busca alterou dados');
+});
+await check('P13: painel Inteligência, filtros e navegação preservam bytes locais', async () => {
+  run(`closeSheet(true);db=defaultDB('QA');db.accounts.push({id:'credit-qa',name:'Cartão QA',type:'credit',initial:0});
+    db.accounts[0].initial=100000;db.transactions=[
+      {id:'intel-food',type:'expense',accountId:'acc-bank',categoryId:'cat-food',amount:12000,date:'2025-03-02',note:'Mercado'},
+      {id:'intel-card',type:'expense',accountId:'credit-qa',categoryId:'cat-shop',amount:10000,date:'2025-03-03',note:'Compra'},
+      {id:'intel-pay',type:'transfer',accountId:'acc-bank',toAccountId:'credit-qa',amount:2000,date:'2025-03-04',note:'Pagamento'},
+      {id:'intel-salary',type:'income',accountId:'acc-bank',categoryId:'cat-salary',amount:50000,date:'2025-03-05',note:'Salário'}];saveDB();
+    Object.assign(financialInsightView,{month:'2025-03',account:'',category:'',alert:'all',limit:50});state.finTab='resumo';switchTab('finance')`);
+  const before=run('JSON.stringify(db)'),stored=run("localStorage.getItem(STORAGE_KEY)");
+  $('[data-fintab="inteligencia"]').click();
+  assert($('#fin-tab-inteligencia').getAttribute('aria-selected')==='true','aba não ativada');
+  assert($$('.intel-detail-row').length===4 && $('.intel-net').textContent.includes('1.280,00'),'valor ou registros incorretos');
+  const select=$('#intel-account');select.value='credit-qa';select.dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert($$('.intel-detail-row').length===2 && $('[data-tx-id="intel-pay"]'),'transferência de destino não localizada');
+  $('#intel-category').value='cat-shop';$('#intel-category').dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert($$('.intel-detail-row').length===1 && $('[data-tx-id="intel-card"]'),'categoria não filtrada');
+  $('[data-intel-reset]').click();assert(!$('#intel-account').value&&!$('#intel-category').value,'filtros não limpos');
+  assert(run('JSON.stringify(db)')===before&&run("localStorage.getItem(STORAGE_KEY)")===stored,'dados alterados por leitura');
+});
+await check('P13: comparação de categoria abre detalhe existente e CSV não trunca',async()=>{
+  run(`db=defaultDB();db.transactions=Array.from({length:125},(_,i)=>({id:'intel-batch-'+i,type:'expense',accountId:'acc-bank',categoryId:'cat-food',amount:101,date:'2025-03-01',note:'Teste '+i,createdAt:i}));
+   db.transactions.push({id:'intel-other',type:'expense',accountId:'acc-bank',categoryId:'cat-shop',amount:100,date:'2025-03-01',note:'Outra'});saveDB();
+   Object.assign(financialInsightView,{month:'2025-03',account:'',category:'',alert:'all',limit:50});state.finTab='inteligencia';switchTab('finance')`);
+  const before=run('JSON.stringify(db)');
+  $('.intel-category [data-intel-category="cat-food"]').click();
+  assert($('#intel-category').value==='cat-food'&&$$('.intel-detail-row').length===50,'detalhe inicial');
+  assert($('#intel-detail-count').textContent.includes('50 de 125'),'total sem paginação');
+  assert(run('insightCSV(financialInsightReport(financialInsightView))').split('\r\n').length===126,'CSV truncado');
+  const previousDownloads=downloads.length;$('[data-intel-export]').click();
+  assert(downloads.length===previousDownloads+1&&downloads.at(-1).name==='vidaplus-inteligencia-2025-03.csv','download não executado');
+  $('[data-intel-more]').click();assert($$('.intel-detail-row').length===100,'primeira expansão');
+  $('[data-intel-more]').click();assert($$('.intel-detail-row').length===125&&!$('[data-intel-more]'),'segunda expansão');
+  $('.intel-detail-row').click();assert($('#sheet-root .sheet'),'registro não abre formulário');run('closeSheet(true)');
+  assert(run('JSON.stringify(db)')===before,'detalhamento alterou dados');
+});
+await check('P13: alertas, padrões e filtro de exibição no mês atual',async()=>{
+  run(`db=defaultDB();const intelDate=todayISO(),intelMk=currentMonth();const intelPrior=monthAdd(intelMk,-1);
+    getCategory('cat-food').budget=10000;
+    db.transactions=[
+      {id:'now-exp',type:'expense',accountId:'acc-bank',categoryId:'cat-food',amount:9000,date:intelMk+'-01',note:'Mercado'},
+      {id:'rec-a',type:'expense',accountId:'acc-bank',categoryId:'cat-bills',amount:3500,date:monthAdd(intelMk,-3)+'-01',note:'Internet QA'},
+      {id:'rec-b',type:'expense',accountId:'acc-bank',categoryId:'cat-bills',amount:3500,date:monthAdd(intelMk,-2)+'-01',note:'Internet QA'},
+      {id:'rec-c',type:'expense',accountId:'acc-bank',categoryId:'cat-bills',amount:3500,date:intelPrior+'-01',note:'Internet QA'}];saveDB();
+    Object.assign(financialInsightView,{month:intelMk,account:'',category:'',alert:'all',limit:50});state.finTab='inteligencia';switchTab('finance')`);
+  const before=run('JSON.stringify(db)');
+  assert($('.intel-recurring').textContent.includes('Internet QA')&&$('.intel-recurring details'),'padrão não visualizado');
+  assert($('.intel-alert-list').textContent.includes('Orçamento próximo do limite'),'alerta de orçamento ausente');
+  $('#intel-alert').value='cash';$('#intel-alert').dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert(!$('.intel-alerts').textContent.includes('Orçamento próximo do limite'),'filtro de alerta não aplicado');
+  assert(run('JSON.stringify(db)')===before,'alerta alterou histórico');
+});
+await check('P13: Assessor apresenta consulta baseada no painel; atalho de Início é funcional',async()=>{
+  run("state.finTab='resumo';switchTab('home')");
+  const shortcut=$('[data-home-go="intelligence"]');assert(shortcut,'atalho ausente');shortcut.click();
+  assert($('#fin-tab-inteligencia').getAttribute('aria-selected')==='true','atalho não abriu inteligência');
+  const before=run('JSON.stringify(db)');
+  const answer=run("assistantReply('qual meu patrimônio?').text");assert(answer.includes('Saldo líquido registrado')&&answer.includes('somente registros locais'),'resposta sem fonte');
+  assert(run('JSON.stringify(db)')===before,'consulta alterou base');
 });
 let fail = 0;
 for (const r of results) {

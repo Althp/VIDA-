@@ -376,7 +376,7 @@ Autorizada pelo proprietário em 20/12/2026 após publicação da Aurora 1.9.4. 
 
 ### Prioridade 13 — Inteligência financeira (V4)
 
-Planejamento autorizado pelo proprietário em 21/12/2026, após confirmação da recuperação do PWA 1.9.6 no iPhone. A marca oficial nas versões futuras passa a ser apenas **VIDA+**, sem subtítulo Aurora. Preservar a identidade visual existente, histórico e identificadores internos. O candidato 1.9.7 registra este plano; funcionalidades abaixo ainda não implementadas.
+Planejamento autorizado pelo proprietário em 21/12/2026, após confirmação da recuperação do PWA 1.9.6 no iPhone. A marca oficial nas versões futuras passa a ser apenas **VIDA+**, sem subtítulo Aurora. Preservar a identidade visual existente, histórico e identificadores internos. O candidato 1.9.7 implementa as seis etapas em Finanças → Inteligência, com atalho no Início e consultas do Assessor; [métodos e critérios](docs/INTELIGENCIA-FINANCEIRA-V4.md). CI e autorização de publicação são gates independentes.
 
 | Etapa | Entrega | Critério de aceite |
 | --- | --- | --- |
@@ -387,9 +387,9 @@ Planejamento autorizado pelo proprietário em 21/12/2026, após confirmação da
 | P13.5 — Relatórios interativos | Painel responsivo, filtros por conta, período e categoria, navegação aos registros e exportação consistente. | Mesmo conjunto de filtros para gráficos, totais e detalhamento; exportação integral; funcionamento offline, acessibilidade e formato adequado ao iPhone. |
 | P13.6 — Assessor financeiro | Respostas e recomendações baseadas nos indicadores, com período e explicação de origem; controlar alertas exibidos. | Somente dados registrados no dispositivo; regras transparentes; sem aconselhamento transacional, promessas ou números inventados; nenhuma transmissão externa ou gravação automática. |
 
-**Ordem:** P13.1 e P13.4 primeiro — estabelecer uma base única de indicadores de leitura que sustente as demais etapas; depois P13.2/P13.3, P13.5 e P13.6. Reutilizar cálculos e modelos V4 existentes. Não criar servidor, novas coleções persistentes, motor independente, credenciais, integração bancária ou V5. Dados e sincronização existentes não serão modificados.
+**Execução:** P13.1 e P13.4 concluídas em código — base única de indicadores de leitura; P13.2/P13.3, P13.5 e P13.6 também implementadas. Nova aba, filtros de mês/conta/categoria, exportação integral e controles locais de visualização de alertas. Nenhuma escrita de registros financeiros pelo painel e nenhuma configuração persistente nova. Reutilizar cálculos e modelos V4 existentes. Não criar servidor, novas coleções persistentes, motor independente, credenciais, integração bancária ou V5. Dados e sincronização existentes não serão modificados.
 
-**Gate de implementação:** testes com dados fictícios, regressões de saldo/transferência/cartões/parcelamentos/estornos e períodos, UI móvel/offline, sem perda ou duplicação de dados; CI verde e revisão do proprietário antes da publicação. P6 CSV/OFX permanece adiada; P11 avançada permanece condicionada aos gates V5 independentes.
+**Gate de distribuição:** testes com dados fictícios, regressões de saldo/transferência/cartões/parcelamentos/estornos e períodos, UI móvel/offline, sem perda ou duplicação de dados; CI verde e revisão do proprietário antes da publicação. P6 CSV/OFX permanece adiada; P11 avançada permanece condicionada aos gates V5 independentes. Testes locais: 16 inteligência, 93 núcleo e 12 PWA aprovados; testes de interface adicionados e CI integral a conferir. Verificações físicas em iPhone/PC desta candidata permanecem pendentes.
 
 ## Entregas adicionais já realizadas
 

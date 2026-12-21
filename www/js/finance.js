@@ -60,6 +60,7 @@ function renderFinance() {
     ${legacy.slice(0,5).map(t=>`<button class="list-row-btn" type="button" data-tx-id="${esc(t.id)}"><span class="list-row-main"><span class="list-row-title">${esc(t.note || 'Pagamento')}</span><span class="list-row-sub">${esc(humanDate(t.date))} · ${esc(fmtMoney(t.amount))}</span></span>${icon('chevron-right')}</button>`).join('')}
     ${legacy.length>5 ? '<p>Há outros candidatos no histórico de transações.</p>' : ''}</div>` : '';
   const tabs = [['resumo', 'Resumo'], ['transacoes', 'Transações'], ['orcamentos', 'Orçamentos'], ['metas', 'Metas'], ['fechamentos', 'Fechamentos'], ['projecao', 'Projeção']];
+  if (!ISOLATED_V5_APP && typeof finIntelligenceHTML === 'function') tabs.splice(1,0,['inteligencia','Inteligência']);
   if (ISOLATED_V5_APP) tabs.push(['cartoes','Cartões'],['faturas','Faturas']);
   el.innerHTML = `
     <div class="page-head">
@@ -109,6 +110,7 @@ function renderFinBody() {
   if (!body) return;
   if (ISOLATED_V5_APP && ['cartoes','faturas'].includes(state.finTab)) { globalThis.VidaV5Panels.mount(body,state.finTab); return; }
   if (state.finTab === 'resumo') body.innerHTML = finResumoHTML();
+  else if (state.finTab === 'inteligencia' && !ISOLATED_V5_APP && typeof finIntelligenceHTML === 'function') body.innerHTML = finIntelligenceHTML();
   else if (state.finTab === 'transacoes') body.innerHTML = finTransacoesHTML();
   else if (state.finTab === 'orcamentos') body.innerHTML = finOrcamentosHTML();
   else if (state.finTab === 'metas') body.innerHTML = finMetasHTML();
@@ -117,6 +119,7 @@ function renderFinBody() {
 }
 
 function onFinanceClick(e) {
+  if (!ISOLATED_V5_APP && typeof insightFinanceClick === 'function' && insightFinanceClick(e)) return;
   if (ISOLATED_V5_APP && e.target.closest('[data-review-recurring]')) { reviewPendingRecurring(); return; }
   if (ISOLATED_V5_APP && e.target.closest('#cards-lab,#invoices-lab')) return;
   const tabBtn = e.target.closest('[data-fintab]');
@@ -204,6 +207,7 @@ function onFinanceClick(e) {
 }
 
 function onFinanceInput(e) {
+  if (!ISOLATED_V5_APP && typeof insightFinanceInput === 'function' && insightFinanceInput(e)) return;
   if (e.target && e.target.id === 'fin-close-date') {
     if (!isValidDateISO(e.target.value) || e.target.value > todayISO()) return;
     state.finCloseDate = e.target.value;

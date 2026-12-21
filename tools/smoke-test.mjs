@@ -23,7 +23,7 @@ const sandbox = {
 };
 const ctx = vm.createContext(sandbox);
 
-for (const f of ['core.js', 'operational-form-plan.js', 'transaction-form-plan.js', 'finance.js', 'agenda.js', 'tasks.js', 'home.js', 'assistant.js', 'sync.js', 'main.js']) {
+for (const f of ['core.js', 'operational-form-plan.js', 'transaction-form-plan.js', 'finance.js', 'financial-insights.js', 'agenda.js', 'tasks.js', 'home.js', 'assistant.js', 'sync.js', 'main.js']) {
   const code = fs.readFileSync(path.join(jsDir, f), 'utf8');
   vm.runInContext(code, ctx, { filename: f });
 }
