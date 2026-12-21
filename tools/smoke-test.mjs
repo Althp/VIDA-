@@ -456,7 +456,7 @@ function makeFakeDrive() {
           const parent = /'([^']+)' in parents/.exec(q)?.[1];
           if (parent && !(file.parents || []).includes(parent)) return false;
           return file.name.startsWith('vida-plus-device-');
-        }).map(({ id, name, mimeType, modifiedTime }) => ({ id, name, mimeType, modifiedTime }));
+        }).map(({ id, name, mimeType, modifiedTime, appProperties }) => ({ id, name, mimeType, modifiedTime, appProperties: appProperties?{...appProperties}:undefined }));
         return response({ files: result });
       }
       const fileMatch = /\/files\/([^/]+)$/.exec(url.pathname);
@@ -488,6 +488,14 @@ function makeFakeDrive() {
         file.modifiedTime = new Date().toISOString();
         return response({ id: file.id, name: file.name });
       }
+      if (fileMatch && method === 'PATCH') {
+        const file=files.get(decodeURIComponent(fileMatch[1]));
+        if(!file)return response({error:{message:'File not found'}},404);
+        const patch=JSON.parse(options.body);
+        if(Object.keys(patch).some(k=>k!=='appProperties'))return response({error:{message:'Unexpected destructive change'}},400);
+        file.appProperties={...file.appProperties,...patch.appProperties};
+        return response({id:file.id,name:file.name,appProperties:{...file.appProperties}});
+      }
       return response({ error: { message: `Unexpected mock Drive request: ${method} ${url}` } }, 500);
     },
   };
@@ -504,7 +512,7 @@ function makeSyncContext(fetchImpl) {
     console, Math, Date, JSON, Intl, Number, String, Array, Object, Map, Set, RegExp, Error,
     Promise, parseInt, parseFloat, isFinite, isNaN, URL, URLSearchParams,
     setTimeout, clearTimeout, setInterval: () => 0, clearInterval: () => {},
-    localStorage, fetch: fetchImpl, VIDA_DRIVE_CONFIG: { clientId: 'test-client-id' },
+    localStorage, sessionStorage: {getItem:k=>store['session:'+k]??null,setItem:(k,v)=>{store['session:'+k]=String(v);}}, fetch: fetchImpl, VIDA_DRIVE_CONFIG: { clientId: 'test-client-id' },
   };
   const sctx = vm.createContext(sb);
   for (const f of ['core.js', 'operational-form-plan.js', 'transaction-form-plan.js', 'finance.js', 'sync.js']) {
@@ -513,6 +521,107 @@ function makeSyncContext(fetchImpl) {
   return { store, run: (code) => vm.runInContext(code, sctx) };
 }
 
+checkAsync('P22: sessões temporárias não aumentam dispositivos permanentes, reutilizam arquivo e preservam lançamentos',async()=>{
+  const drive=makeFakeDrive(),pc=makeSyncContext(drive.fetch),a=makeSyncContext(drive.fetch),b=makeSyncContext(drive.fetch);
+  pc.run("db=defaultDB();db.settings.onboarded=true;saveDB()");await pc.run("driveSyncWithToken('fake')");
+  a.run("driveSetTemporary(true)");const name=a.run("driveCurrentFileName()");
+  a.run("driveSession=null");assert(a.run("driveCurrentFileName()")===name,'modo não sobreviveu à recarga');
+  a.run("db.transactions.push({id:'temp-a',type:'expense',amount:100,categoryId:'cat-food',accountId:'acc-bank',date:'2026-12-21'});saveDB()");
+  const first=await a.run("driveSyncWithToken('fake')");
+  assert(first.devices===1&&first.temporary===1,'temporário entrou na contagem permanente');
+  a.run("db.transactions[0].amount=200;saveDB()");await a.run("driveSyncWithToken('fake')");
+  assert([...drive.files.values()].filter(f=>f.name===name).length===1,'nova cópia na mesma sessão');
+  b.run("driveSetTemporary(true);db.transactions.push({id:'temp-b',type:'income',amount:400,categoryId:'cat-salary',accountId:'acc-bank',date:'2026-12-21'});saveDB()");
+  const second=await b.run("driveSyncWithToken('fake')");
+  assert(second.devices===1&&second.temporary===2&&b.run("driveCurrentFileName()")!==name,'sessões não independentes');
+  await pc.run("driveSyncWithToken('fake')");
+  assert(pc.run("db.transactions.some(t=>t.id==='temp-a'&&t.amount===200)&&db.transactions.some(t=>t.id==='temp-b')"),'dados temporários ausentes');
+  const count=drive.files.size;const noop=await b.run("driveSyncWithToken('fake')");
+  assert(noop.readOnly&&drive.files.size===count,'consulta sem mudança não foi reaproveitada');
+});
+checkAsync('P22: consolidação verifica cópia e arquiva apenas metadados; preserva exclusões e reativa aparelhos',async()=>{
+  const drive=makeFakeDrive(),pc=makeSyncContext(drive.fetch),old=makeSyncContext(drive.fetch);
+  old.run("db=defaultDB();db.settings.onboarded=true;db.tasks.push({id:'gone',title:'excluir'},{id:'keep',title:'preservar'});saveDB()");
+  await old.run("driveSyncWithToken('fake')");old.run("db.tasks=db.tasks.filter(t=>t.id!=='gone');saveDB()");
+  await old.run("driveSyncWithToken('fake')");
+  pc.run("db=defaultDB();saveDB()");await pc.run("driveSyncWithToken('fake')");
+  const oldName=old.run('driveCurrentFileName()'),file=[...drive.files.values()].find(f=>f.name===oldName),raw=file.content;
+  const result=await pc.run("driveSyncWithToken('fake','consolidation',["+JSON.stringify(file.id)+"])");
+  assert(result.archivedCount===1&&result.archiveFailures===0&&result.devices===1&&result.archived===1,'consolidação não confirmada');
+  assert(file.content===raw&&file.name===oldName&&file.appProperties.vidaArchivedAt&&!file.trashed,'arquivo original alterado/excluído');
+  const own=[...drive.files.values()].find(f=>f.name===pc.run('driveCurrentFileName()'));
+  const snapshot=JSON.parse(own.content);
+  assert(snapshot.tasks.some(t=>t.id==='keep')&&!snapshot.tasks.some(t=>t.id==='gone')&&snapshot.meta.sync.tombstones.tasks.gone,'registros ou tombstones perdidos');
+  await pc.run("driveRenameDevice("+JSON.stringify(file.id)+",'Meu PC antigo','fake')");
+  assert(file.appProperties.vidaLabel==='Meu PC antigo'&&file.appProperties.vidaArchivedAt,'renomear apagou arquivo ou marcador');
+  // Simulate a later upload by the original client, with the original ID.
+  await new Promise(r=>setTimeout(r,5));
+  old.run("db.tasks.push({id:'return',title:'voltei'});saveDB()");await old.run("driveSyncWithToken('fake')");
+  const next=await pc.run("driveSyncWithToken('fake')");
+  assert(next.devices===2&&pc.run("db.tasks.some(t=>t.id==='return')"),'aparelho reativado não foi reconhecido');
+});
+checkAsync('P22: não arquiva se leitura da cópia consolidada falhar; origem permanece intacta',async()=>{
+  const drive=makeFakeDrive(),old=makeSyncContext(drive.fetch);old.run("db=defaultDB();saveDB()");await old.run("driveSyncWithToken('fake')");
+  let fail=false,ownId='';
+  const pc=makeSyncContext(async(input,options={})=>{
+    const u=new URL(input);
+    if(fail&&u.searchParams.get('alt')==='media'&&u.pathname.endsWith('/'+ownId)){
+      const res=await drive.fetch(input,options);const data=JSON.parse(await res.text());data.tasks.push({id:'bad'});return {...res,text:async()=>JSON.stringify(data)};
+    }
+    return drive.fetch(input,options);
+  });
+  pc.run("db=defaultDB();saveDB()");await pc.run("driveSyncWithToken('fake')");
+  ownId=[...drive.files.values()].find(f=>f.name===pc.run('driveCurrentFileName()')).id;
+  const oldFile=[...drive.files.values()].find(f=>f.name===old.run('driveCurrentFileName()'));
+  // Corrupt only the post-write read-back, not the initial scan.
+  let reads=0;const source=drive.fetch;fail=false;
+  const client=makeSyncContext(async(input,options={})=>{
+    const u=new URL(input); const res=await source(input,options);
+    if(u.searchParams.get('alt')==='media'&&u.pathname.endsWith('/'+oldFile.id))reads++;
+    if(reads>0&&options.method==='PATCH'&&u.pathname.startsWith('/upload/'))fail=true;
+    if(fail&&u.searchParams.get('alt')==='media'&&!u.pathname.endsWith('/'+oldFile.id)){
+      const data=JSON.parse(await res.text());data.tasks.push({id:'bad'});return {...res,text:async()=>JSON.stringify(data)};
+    }
+    return res;
+  });
+  client.run("db=defaultDB();saveDB()");await client.run("driveSyncWithToken('fake')");
+  fail=false;reads=0;let rejected=false;
+  try{await client.run("driveSyncWithToken('fake','consolidation',["+JSON.stringify(oldFile.id)+"])");}catch(e){rejected=/confirmação/.test(e.message);}
+  assert(rejected&&!oldFile.appProperties?.vidaArchivedAt&&!oldFile.trashed,'arquivou antes de confirmar');
+});
+checkAsync('P22: sessão temporária não pode arquivar e dados concorrentes não são descartados',async()=>{
+  const drive=makeFakeDrive(),a=makeSyncContext(drive.fetch),b=makeSyncContext(drive.fetch);
+  a.run("driveSetTemporary(true);saveDB()");await a.run("driveSyncWithToken('fake')");
+  const id=[...drive.files.values()].find(f=>f.name.startsWith('vida-plus-device-temp-')).id;
+  let rejected=false;try{await a.run("driveSyncWithToken('fake','consolidation',["+JSON.stringify(id)+"])");}catch(e){rejected=/permanente/.test(e.message);}
+  assert(rejected,'sessão temporária pode arquivar');
+  b.run("db=defaultDB();saveDB()");await b.run("driveSyncWithToken('fake')");
+  const res=await b.run("driveSyncWithToken('fake','consolidation',["+JSON.stringify(id)+"])");
+  assert(res.archivedCount===1,'arquivo temporário não arquivado');
+  a.run("db.tasks.push({id:'late',title:'edição posterior'});saveDB()");await a.run("driveSyncWithToken('fake')");await b.run("driveSyncWithToken('fake')");
+  assert(b.run("db.tasks.some(t=>t.id==='late')"),'escrita após arquivamento perdida');
+});
+checkAsync('P22: aparelho permanente arquiva somente temporários inativos e mantém alterações concorrentes',async()=>{
+  const drive=makeFakeDrive(),t=makeSyncContext(drive.fetch),legacy=makeSyncContext(drive.fetch);
+  t.run("driveSetTemporary(true);db.tasks.push({id:'before',title:'antes'});saveDB()");await t.run("driveSyncWithToken('fake')");
+  legacy.run("db=defaultDB();saveDB()");await legacy.run("driveSyncWithToken('fake')");
+  const temp=[...drive.files.values()].find(f=>f.name===t.run('driveCurrentFileName()'));
+  const permanent=[...drive.files.values()].find(f=>f.name===legacy.run('driveCurrentFileName()'));
+  temp.modifiedTime='2020-01-01T00:00:00.000Z';permanent.modifiedTime=temp.modifiedTime;
+  let mutate=false;const pc=makeSyncContext(async(input,options={})=>{
+    const url=new URL(input);
+    if(mutate&&options.method==='POST'&&url.pathname.startsWith('/upload/')){
+      const value=JSON.parse(temp.content);value.tasks.push({id:'race',title:'escrita concorrente'});temp.content=JSON.stringify(value);
+    }
+    return drive.fetch(input,options);
+  });
+  pc.run("db=defaultDB();saveDB()");mutate=true;
+  const partial=await pc.run("driveSyncWithToken('fake')");
+  assert(partial.archiveFailures===1&&!temp.appProperties?.vidaArchivedAt&&!permanent.appProperties?.vidaArchivedAt,'arquivou fonte alterada ou legado não autorizado');
+  mutate=false;
+  const result=await pc.run("driveSyncWithToken('fake')");
+  assert(result.archivedCount===1&&temp.appProperties.vidaArchivedAt&&!permanent.appProperties?.vidaArchivedAt&&pc.run("db.tasks.some(t=>t.id==='race')"),'alteração concorrente ou arquivamento automático perdido');
+});
 checkAsync('Google Drive combina backups de PC e celular e preserva o backup local', async () => {
   const drive = makeFakeDrive();
   const phone = makeSyncContext(drive.fetch);

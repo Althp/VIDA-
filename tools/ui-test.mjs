@@ -420,7 +420,7 @@ await check('agenda: grade bissexta, navegação mantém seleção no mês e lis
 
 await check('central de segurança: opção automática, backup e recuperação seletiva confirmada', async()=>{
   run("closeSheet(true); db=defaultDB('Central'); getAccount('acc-bank').name='Nome histórico';saveDB();openDriveSyncSheet();");
-  assert($('#drive-security-panel') && /Aparelhos observados/.test($('#drive-security-panel').textContent) && /Backups e recuperação/.test($('#drive-security-panel').textContent),'central ausente');
+  assert($('#drive-security-panel') && /Gerenciar dispositivos/.test($('#drive-security-panel').textContent) && /Backups e recuperação/.test($('#drive-security-panel').textContent),'central ausente');
   const toggle=$('#drive-auto-enable');toggle.checked=true;toggle.dispatchEvent(new window.Event('change',{bubbles:true}));
   assert(run('driveAutoEnabled()') && /Aguardando autorização/.test($('#drive-security-panel').textContent),'automática não configurada ou pediu login');
   $('[data-drive-checkpoint]').click();
@@ -438,6 +438,21 @@ await check('central de segurança: opção automática, backup e recuperação 
   run('driveSetAutoEnabled(false);closeSheet(true)');
 });
 
+await check('P22: modo temporário visível antes de sincronizar e gestão agrupada não alteram base V4',async()=>{
+  run("closeSheet(true);db=defaultDB();saveDB();openDriveSyncSheet()");
+  const original=run("localStorage.getItem(STORAGE_KEY)");
+  const toggle=$('#drive-temporary-mode');
+  assert(toggle && !toggle.checked && (toggle.compareDocumentPosition($('#drive-sync-start'))&4),'modo não aparece antes do envio');
+  toggle.checked=true;toggle.dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert(run('driveSessionState().temporary') && $('#drive-session-hint').textContent.includes('Confirme') && $('[data-drive-consolidate]').disabled,'modo temporário não aplicado');
+  run("driveHistory({status:'success'},[{id:'p',name:'permanent',kind:'permanent',label:'Meu PC'},{id:'t',name:'temp',kind:'temporary'},{id:'a',name:'old',kind:'archived'}])");
+  assert($$('.drive-device-group').length===3 && /Permanentes \(1\)/.test($('#drive-security-panel').textContent) && /Arquivados \(1\)/.test($('#drive-security-panel').textContent),'grupos incorretos');
+  assert(!$('[data-drive-archive]'),'temporário permite arquivo');
+  toggle.checked=false;toggle.dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert($$('[data-drive-archive]').length===2 && !$('[data-drive-archive="a"]'),'opções de consolidação incorretas');
+  assert(run("localStorage.getItem(STORAGE_KEY)")===original,'preferência alterou base V4');
+  run("closeSheet(true)");
+});
 await check('sugestão: confirmar apenas no formulário, editar ou ignorar antes de salvar',async()=>{
   run("closeSheet(true);db=defaultDB();db.transactions.push({id:'old',type:'expense',note:'Mercado Central',categoryId:'cat-food',accountId:'acc-bank',amount:10,date:todayISO()});saveDB();openTransactionSheet()");
   const before=run('JSON.stringify(db)');

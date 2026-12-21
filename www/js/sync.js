@@ -14,6 +14,75 @@ const DRIVE_LAST_SYNC_KEY = 'vidaplus.drive.lastSyncAt';
 const DRIVE_FOLDER_NAME = 'Vida+';
 const DRIVE_FILE_PREFIX = 'vida-plus-device-';
 const DRIVE_FILE_SUFFIX = '.json';
+const DRIVE_TEMP_PREFIX = DRIVE_FILE_PREFIX + 'temp-';
+const DRIVE_SESSION_KEY = 'vidaplus.drive.session.v1';
+const DRIVE_TEMP_ARCHIVE_AGE = 24*60*60*1000;
+// This preference is deliberately not synced or stored in the V4 database.
+// Private windows cannot reliably be detected. Each temporary session has its own writer.
+let driveSession = null;
+function driveSessionState() {
+  if (driveSession) return driveSession;
+  try {
+    const value=JSON.parse(sessionStorage.getItem(DRIVE_SESSION_KEY)||'null');
+    if(value?.temporary===true && /^[a-zA-Z0-9_-]{1,80}$/.test(value.id)) return driveSession=value;
+  } catch(e) { /* storage may be unavailable */ }
+  return driveSession={temporary:false,id:''};
+}
+function driveSetTemporary(enabled) {
+  if(driveSyncBusy||driveAuthBusy||driveRecoveryBusy)return false;
+  const prior=driveSessionState();
+  const next=enabled?{temporary:true,id:prior.temporary?prior.id:uid()}:{temporary:false,id:''};
+  try{sessionStorage.setItem(DRIVE_SESSION_KEY,JSON.stringify(next));}catch(e){/* retain for current page */}
+  driveSession=next;driveRenderSecurity();return true;
+}
+function driveCurrentFileName() {
+  const session=driveSessionState();
+  return (session.temporary?DRIVE_TEMP_PREFIX+session.id:DRIVE_FILE_PREFIX+driveDeviceId())+DRIVE_FILE_SUFFIX;
+}
+function driveFileKind(file,snapshot) {
+  const archived=file.appProperties?.vidaArchivedAt;
+  const generated=snapshot?.meta?.driveSnapshot?.generatedAt;
+  // A device that writes again is active, including older V4 clients.
+  if(archived && (!generated || generated<=archived))return 'archived';
+  return String(file.name||'').startsWith(DRIVE_TEMP_PREFIX)?'temporary':'permanent';
+}
+function driveSyncStateFingerprint(value) {
+  const copy=normalizeDB(JSON.parse(JSON.stringify(value))), meta=syncMeta(copy);
+  const stable=x=>Array.isArray(x)?x.map(stable):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,stable(x[k])])):x;
+  return JSON.stringify(stable([copy.settings,meta.clock,meta.settings,meta.tombstones,
+    ...SYNC_COLLECTIONS.map(k=>(copy[k]||[]).slice().sort((a,b)=>String(a.id).localeCompare(String(b.id))))]));
+}
+function driveLabel(value) {
+  return typeof value==='string'?Array.from(value.trim()).slice(0,24).join(''):'';
+}
+async function driveSetFileProperties(file,token,properties) {
+  const updated=await driveApi('/files/'+encodeURIComponent(file.id)+'?fields=id,name,appProperties',token,{
+    method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({appProperties:properties})
+  });
+  if(updated?.id!==file.id||Object.entries(properties).some(([k,v])=>updated.appProperties?.[k]!==v))
+    throw new Error('Alteração dos metadados do Drive não confirmada.');
+  return updated;
+}
+async function driveRenameDevice(id,label,token) {
+  if(driveSyncBusy||driveAuthBusy||driveRecoveryBusy)throw new Error('Aguarde a sincronização.');
+  driveSyncBusy=true;
+  try{
+    driveAssertCurrentLocal();
+    const folder=await driveEnsureFolder(token);
+    const files=await driveListFiles(`'${folder}' in parents and name contains '${DRIVE_FILE_PREFIX}' and trashed = false`,token);
+    const file=files.find(f=>f.id===id);
+    if(!file)throw new Error('Dispositivo não localizado na pasta Vida+.');
+    const value=driveLabel(label);
+    if(!value)throw new Error('Informe um nome.');
+    await driveSetFileProperties(file,token,{vidaLabel:value});
+    const security=driveSecurityState();
+    if(Array.isArray(security.devices)){
+      security.devices=security.devices.map(d=>d.id===id?{...d,label:value}:d);
+      driveWriteLocal(DRIVE_SECURITY_KEY,security);
+    }
+  }finally{driveSyncBusy=false;driveRenderSecurity();}
+}
+
 let driveSyncBusy = false;
 let driveSyncTokenClient = null;
 let driveGisPromise = null;
@@ -91,6 +160,7 @@ async function driveAutoTick() {
   if (typeof document !== 'undefined' && document.hidden) return false;
   // Não fechar nem alterar formulários/importações/recuperações em andamento.
   if (typeof document !== 'undefined' && document.querySelector('.sheet') && !document.getElementById('drive-security-panel')) return false;
+  if(typeof document!=='undefined' && (document.activeElement?.matches?.('[data-drive-label]')||document.querySelector('[data-drive-archive]:checked')))return false;
   try {
     await driveSyncWithToken(driveAccess.token, 'automatic');
     driveSetStatus('Sincronização automática concluída.');
@@ -235,7 +305,7 @@ function driveDivergences(local, snapshots) {
 function driveDeviceRows(files,snapshots,ownFile,uploadedAt) {
   return files.map((file,i)=>{
     const snapshot=snapshots[i], metadata=snapshot?.meta?.driveSnapshot||{};
-    return {name:file.name, own:ownFile?.id===file.id, modifiedAt:file.modifiedTime||'', appVersion:metadata.appVersion||'',schema:snapshot?.version||null, observedAt:uploadedAt, history:Array.isArray(metadata.history)?metadata.history.slice(0,5):[]};
+    return {id:file.id,name:file.name,label:driveLabel(file.appProperties?.vidaLabel),kind:driveFileKind(file,snapshot),generatedAt:metadata.generatedAt||'', own:ownFile?.id===file.id, modifiedAt:file.modifiedTime||'', appVersion:metadata.appVersion||'',schema:snapshot?.version||null, observedAt:uploadedAt, history:Array.isArray(metadata.history)?metadata.history.slice(0,5):[]};
   });
 }
 function driveCompareVersions(a,b) {
@@ -423,7 +493,7 @@ async function driveListFiles(q, token) {
     q,
     spaces: 'drive',
     pageSize: '1000',
-    fields: 'nextPageToken,files(id,name,mimeType,modifiedTime)',
+    fields: 'nextPageToken,files(id,name,mimeType,modifiedTime,appProperties)',
   });
   const files=[];
   const visited=new Set();
@@ -480,7 +550,7 @@ async function driveReadSnapshot(fileId, token) {
   return parsed;
 }
 
-async function driveWriteSnapshot(file, folderId, token, content) {
+async function driveWriteSnapshot(file, folderId, token, content, fileName=driveCurrentFileName()) {
   assertWritableLegacyStorage();
   const parsed=JSON.parse(content); assertCompatibleDB(parsed);
   if (parsed?.version !== DB_VERSION) throw Error("Schema de upload incompatível");
@@ -493,7 +563,7 @@ async function driveWriteSnapshot(file, folderId, token, content) {
   }
   const boundary = 'vida_plus_' + uid();
   const metadata = JSON.stringify({
-    name: DRIVE_FILE_PREFIX + driveDeviceId() + DRIVE_FILE_SUFFIX,
+    name: fileName,
     mimeType: 'application/json',
     parents: [folderId],
   });
@@ -505,8 +575,11 @@ async function driveWriteSnapshot(file, folderId, token, content) {
   });
 }
 
-async function driveSyncWithToken(token, mode='manual') {
+async function driveSyncWithToken(token, mode='manual', archiveIds=[]) {
   if (driveSyncBusy || driveRecoveryBusy) { const e=new Error('A sincronização já está em andamento.');e.code='DRIVE_BUSY';throw e; }
+  if(!Array.isArray(archiveIds)||new Set(archiveIds).size!==archiveIds.length)throw new Error('Seleção inválida.');
+  const temporary=driveSessionState().temporary;
+  if(temporary&&archiveIds.length)throw new Error('Consolide os dispositivos a partir de um aparelho permanente.');
   driveSyncBusy = true;
   driveRenderSecurity();
   let received=null,sent=null,divergences=null,devices=null,localApplied=false;
@@ -517,9 +590,19 @@ async function driveSyncWithToken(token, mode='manual') {
     const q = `'${folderId}' in parents and name contains '${DRIVE_FILE_PREFIX}' and trashed = false`;
     const files = await driveListFiles(q, token);
     const snapshots = await Promise.all(files.map((file) => driveReadSnapshot(file.id, token)));
-    const deviceName = DRIVE_FILE_PREFIX + driveDeviceId() + DRIVE_FILE_SUFFIX;
+    const deviceName = driveCurrentFileName();
     const ownIndex=files.findIndex(file=>file.name===deviceName);
     const ownFile=ownIndex>=0?files[ownIndex]:null;
+    const selected=archiveIds.map(id=>files.findIndex(f=>f.id===id));
+    if(selected.some(i=>i<0||i===ownIndex||driveFileKind(files[i],snapshots[i])==='archived'))
+      throw new Error('A seleção mudou. Sincronize e selecione novamente.');
+    // Only explicitly identified temporary writers can be auto-archived;
+    // unidentified legacy devices must be selected by the owner.
+    if(!temporary)for(let i=0;i<files.length;i++){
+      const age=Date.now()-Date.parse(files[i].modifiedTime||snapshots[i]?.meta?.driveSnapshot?.generatedAt||'');
+      if(i!==ownIndex&&!selected.includes(i)&&driveFileKind(files[i],snapshots[i])==='temporary'&&age>=DRIVE_TEMP_ARCHIVE_AGE)selected.push(i);
+    }
+
     const firstSync = snapshots.length > 0 && !ownFile && !localStorage.getItem(DRIVE_LAST_SYNC_KEY);
     driveAssertCurrentLocal();
     const before=JSON.parse(JSON.stringify(db));
@@ -535,14 +618,43 @@ async function driveSyncWithToken(token, mode='manual') {
     upload.meta=upload.meta||{}; upload.meta.driveSnapshot={appVersion:APP_VERSION,generatedAt:new Date().toISOString(),
       history:(driveSecurityState().history||[]).slice(0,5).map(h=>({at:h.at,mode:h.mode,status:h.status,received:h.received?{added:h.received.added,updated:h.received.updated,deleted:h.received.deleted}:null,error:h.error||''}))};
     const uploadedClock=upload.meta.sync?.clock||0;
-    const uploaded=await driveWriteSnapshot(ownFile, folderId, token, JSON.stringify(upload));
+    // A temporary consultation does not need a new file if a single remote
+    // snapshot already covers every synchronized record, stamp and tombstone.
+    const covered=temporary?snapshots.findIndex(v=>driveSyncStateFingerprint(v)===driveSyncStateFingerprint(upload)):-1;
+    const readOnly=covered>=0;
+    const uploaded=readOnly?null:await driveWriteSnapshot(ownFile, folderId, token, JSON.stringify(upload),deviceName);
+    // A temporary session may vanish at any moment. Confirm its actual bytes
+    // before displaying success. Consolidation also requires a verified copy.
+    if(readOnly){
+      if(driveSyncStateFingerprint(await driveReadSnapshot(files[covered].id,token))!==driveSyncStateFingerprint(upload))throw new Error('Os dados no Drive mudaram; sincronize novamente antes de fechar a sessão.');
+    }else if(temporary||selected.length){
+      if(!uploaded?.id || JSON.stringify(await driveReadSnapshot(uploaded.id,token))!==JSON.stringify(upload))
+        throw new Error('Leitura de confirmação do backup no Drive falhou; mantenha a sessão aberta e tente novamente.');
+    }
+    let archivedCount=0, archiveFailures=0;
+    // Archive only metadata, never delete, exclude or rename the source.
+    // Old clients and concurrent writers retain their independent snapshots.
+    // A new write can reactivate a previously archived device.
+    if(selected.length){
+      for(const i of selected){
+        try{
+          const source=await driveReadSnapshot(files[i].id,token);
+          if(JSON.stringify(source)!==JSON.stringify(snapshots[i]))throw new Error('Snapshot mudou durante consolidação.');
+          const archiveAt=new Date().toISOString();
+          await driveSetFileProperties(files[i],token,{vidaArchivedAt:archiveAt});
+          devices[i].kind='archived';archivedCount++;
+        }catch(e){archiveFailures++;}
+      }
+    }
     driveSaveLastSync();
     const now=new Date().toISOString();
-    devices=devices.filter(d=>!d.own);
-    devices.push({name:deviceName,own:true,modifiedAt:uploaded?.modifiedTime||'',confirmedAt:now,appVersion:APP_VERSION,schema:DB_VERSION,observedAt:now,history:upload.meta.driveSnapshot.history});
+    if(!readOnly){
+      devices=devices.filter(d=>!d.own);
+      devices.push({id:uploaded?.id||ownFile?.id,name:deviceName,label:driveLabel(ownFile?.appProperties?.vidaLabel),kind:temporary?'temporary':'permanent',own:true,modifiedAt:uploaded?.modifiedTime||'',confirmedAt:now,appVersion:APP_VERSION,schema:DB_VERSION,observedAt:now,history:upload.meta.driveSnapshot.history});
+    }
     driveAutoBlocked=false;
-    driveHistory({at:now,mode,status:'success',received,sent,divergences},devices,uploadedClock);
-    return {devices:devices.length,records:upload.transactions.length,received,sent,divergences};
+    driveHistory({at:now,mode,status:archiveFailures?'partial':'success',received,sent:readOnly?null:sent,divergences,archivedCount,archiveFailures,readOnly},devices,uploadedClock);
+    return {devices:devices.filter(d=>d.kind==='permanent').length,temporary:devices.filter(d=>d.kind==='temporary').length,archived:devices.filter(d=>d.kind==='archived').length,archivedCount,archiveFailures,readOnly,records:upload.transactions.length,received,sent,divergences};
   };
   try {
     if(typeof navigator!=='undefined' && navigator.locks?.request) return await navigator.locks.request('vidaplus-drive-sync',{ifAvailable:true},async lock=>{
@@ -572,8 +684,8 @@ async function driveSyncNow() {
     syncing=true;
     driveSetStatus('Mesclando os dados e salvando o backup no Drive...');
     const result=await driveSyncWithToken(token);
-    driveSetStatus(`Sincronização concluída. ${result.records} lançamento(s); ${result.devices} aparelho(s) na pasta Vida+.`);
-    toast('Dados sincronizados no Google Drive');
+    driveSetStatus(`Sincronização concluída. ${result.records} lançamento(s); ${result.devices} aparelho(s) permanente(s); ${result.temporary} temporário(s).`);
+    toast(result.archiveFailures?'Dados sincronizados; parte dos arquivos não foi arquivada.':result.readOnly?'Dados já confirmados no Drive; nenhum arquivo novo.':'Dados sincronizados no Google Drive');
   } catch(e){
     if(!syncing)driveHistory({at:new Date().toISOString(),mode:'manual',status:'error',error:'Autorização Google não concluída.'});
     driveSetStatus(e.message||'Não foi possível sincronizar com o Drive.',true);
@@ -602,11 +714,22 @@ function driveSecurityHTML() {
   const devices=Array.isArray(security.devices)?security.devices:[];
   const currentClock=Number(db.meta?.sync?.clock||0);
   const pending=security.uploadedClock==null?'Ainda não apurado':currentClock>security.uploadedClock?'Alterações locais desde o último envio':'Sem novas alterações identificadas pelo carimbo local';
-  const last=history[0];
+  const last=history[0], temporary=driveSessionState().temporary;
+  const ready=!(driveSyncBusy||driveAuthBusy||driveRecoveryBusy);
+  const groupKind=d=>d.kind||'permanent';
+  const deviceRow=d=>{
+    const cmp=driveCompareVersions(d.appVersion,APP_VERSION);
+    const title=d.label||('Aparelho '+String(d.name||'').replace(DRIVE_FILE_SUFFIX,'').slice(-8));
+    return `<div class="drive-security-row"><b>${esc(title)}${d.own?' · Esta sessão':''}</b><small>Arquivo atualizado: ${esc(driveFormatDate(d.modifiedAt))} · Último envio: ${esc(driveFormatDate(d.generatedAt||d.confirmedAt||d.modifiedAt))} · Versão: ${esc(d.appVersion||'Não informada')} · Schema: ${esc(String(d.schema||'Não informado'))}${cmp===-1?' · Atualização disponível':''}</small>
+    ${d.id?`<div class="drive-device-actions"><label>Nome <input class="input" maxlength="24" data-drive-label value="${esc(d.label||'')}" placeholder="Ex.: meu PC"></label><button type="button" class="btn ghost small" data-drive-rename="${esc(d.id)}" ${ready?'':'disabled'}>Renomear</button></div>`:''}
+    ${d.id&&!d.own&&groupKind(d)!=='archived'&&!temporary?`<label class="drive-security-toggle"><input type="checkbox" data-drive-archive="${esc(d.id)}" ${ready?'':'disabled'}> Selecionar para consolidar e arquivar</label>`:''}
+    ${d.history?.length?`<details><summary>Histórico compartilhado</summary>${d.history.map(h=>`<p class="hint">${esc(driveFormatDate(h.at))} · ${esc(h.status||'')} · ${esc(h.mode||'')}${h.error?' · '+esc(h.error):''}</p>`).join('')}</details>`:''}</div>`;
+  };
+  const group=(kind,title)=>{const rows=devices.filter(d=>groupKind(d)===kind);return `<details class="drive-device-group" ${kind==='permanent'?'open':''}><summary><b>${title} (${rows.length})</b></summary>${rows.length?rows.map(deviceRow).join(''):'<p class="hint">Nenhum arquivo nesta categoria.</p>'}</details>`;};
   const backups=driveRecoveryEntries();
   return `
     <div class="drive-security-summary">
-      <div class="drive-security-stat"><small>Último envio confirmado</small><b>${esc(driveLastSyncLabel().replace('Última sincronização neste aparelho: ','').replace('Ainda não sincronizado neste aparelho','Não realizado'))}</b></div>
+      <div class="drive-security-stat"><small>Última sincronização confirmada</small><b>${esc(driveLastSyncLabel().replace('Última sincronização neste aparelho: ','').replace('Ainda não sincronizado neste aparelho','Não realizado'))}</b></div>
       <div class="drive-security-stat"><small>Autorização nesta sessão</small><b>${driveTokenValid()?'Válida':'Não confirmada'}</b></div>
       <div class="drive-security-stat"><small>Dados locais</small><b>${esc(pending)}</b></div>
       <div class="drive-security-stat"><small>Última operação registrada</small><b>${last?(last.status==='success'?'Concluída':'Não concluída'):'Sem histórico'}</b></div>
@@ -619,12 +742,11 @@ function driveSecurityHTML() {
       <button type="button" class="btn ghost small block" data-drive-stop-auth ${driveTokenValid()?'':'disabled'}>Encerrar autorização desta sessão</button>
     </div>
     <div class="drive-security-group">
-      <h3>Aparelhos observados</h3>
-      <p class="hint">Dados da última consulta ao Drive, não status ao vivo.</p>
-      ${devices.length?devices.map(d=>{
-        const cmp=driveCompareVersions(d.appVersion,APP_VERSION);
-        return `<div class="drive-security-row"><b>${d.own?'Este aparelho':esc('Aparelho '+String(d.name||'').replace(DRIVE_FILE_SUFFIX,'').slice(-8))}</b><small>Arquivo atualizado: ${esc(driveFormatDate(d.modifiedAt))} · ${d.own?'Envio confirmado':'Observado'}: ${esc(driveFormatDate(d.own?d.confirmedAt:d.observedAt))}</small><small>Versão: ${esc(d.appVersion||'Não informada')} · Schema: ${esc(String(d.schema||'Não informado'))}${cmp===-1?' · Atualize este aparelho':cmp===null?' · Versão não verificada':cmp===1?' · Versão mais recente':''}</small>${!d.own&&d.history?.length?`<details><summary>Histórico compartilhado na última atualização</summary>${d.history.map(h=>`<p class="hint">${esc(driveFormatDate(h.at))} · ${h.status==='success'?'Concluída':'Não concluída'} · ${esc(h.mode||'')}${h.error?' · '+esc(h.error):''}</p>`).join('')}</details>`:''}</div>`;
-      }).join(''):'<p class="hint">Sincronize para consultar os arquivos dos aparelhos.</p>'}
+      <h3>Gerenciar dispositivos</h3>
+      <p class="hint">Dispositivos observados na última consulta. Arquivados e temporários não contam como permanentes; seus backups continuam protegidos e disponíveis para mesclagem.</p>
+      ${group('permanent','Permanentes')}${group('temporary','Temporários')}${group('archived','Arquivados')}
+      <button type="button" class="btn ghost small block" data-drive-consolidate ${ready&&!temporary?'':'disabled'}>Consolidar e arquivar selecionados</button>
+      <p class="hint">A consolidação grava e verifica uma cópia completa neste aparelho permanente antes de arquivar os selecionados. Nenhum arquivo é apagado. Sessões temporárias sem atualização há 24 horas são arquivadas automaticamente ao sincronizar neste aparelho permanente. Um dispositivo pode voltar a ficar ativo.</p>
     </div>
     <div class="drive-security-group">
       <h3>Backups e recuperação</h3>
@@ -635,8 +757,9 @@ function driveSecurityHTML() {
     <div class="drive-security-group">
       <h3>Histórico neste aparelho</h3>
       <p class="hint">Até 30 operações. Divergências são versões diferentes ou exclusões concorrentes possíveis; não comprovam edição simultânea. As regras atuais de mesclagem continuam valendo.</p>
-      ${history.length?history.map(h=>`<details class="drive-security-row"><summary><b>${h.status==='success'?'Concluída':'Falhou'} · ${h.mode==='automatic'?'Automática':h.mode==='recovery'?'Recuperação':'Manual'}</b> <small>${esc(driveFormatDate(h.at))}</small></summary>
+      ${history.length?history.map(h=>`<details class="drive-security-row"><summary><b>${h.status==='success'?'Concluída':h.status==='partial'?'Parcial':'Falhou'} · ${h.mode==='automatic'?'Automática':h.mode==='recovery'?'Recuperação':h.mode==='consolidation'?'Consolidação':'Manual'}</b> <small>${esc(driveFormatDate(h.at))}</small></summary>
       ${h.error?`<p class="hint">${esc(h.error)}${h.localApplied?' Dados mesclados localmente; envio não confirmado.':''}</p>`:''}
+      ${h.archivedCount>0||h.archiveFailures>0?`<p>Arquivados: ${h.archivedCount} · Não arquivados: ${h.archiveFailures||0}</p>`:''}
       ${h.restored!=null?`<p>${h.restored} registro(s) restaurado(s).</p>`:''}
       ${h.received?`<p><b>Recebidos:</b> ${esc(driveChangeText(h.received))}</p><ul>${driveDiffDetails(h.received)}</ul>`:''}
       ${h.sent?`<p><b>Alterações no arquivo deste aparelho:</b> ${esc(driveChangeText(h.sent))}</p><ul>${driveDiffDetails(h.sent)}</ul>`:''}
@@ -647,7 +770,20 @@ function driveSecurityHTML() {
 function driveRenderSecurity() {
   if(typeof document==='undefined')return;
   const panel=document.getElementById('drive-security-panel');
-  if(panel)try{panel.innerHTML=driveSecurityHTML();}catch(e){panel.textContent='Não foi possível carregar o diagnóstico local.';}
+  if(panel)try{
+    const checked=new Set(Array.from(panel.querySelectorAll('[data-drive-archive]:checked')).map(e=>e.dataset.driveArchive));
+    const opened=Array.from(panel.querySelectorAll('.drive-device-group')).map(e=>e.open);
+    if(!driveSyncBusy&&!driveAuthBusy&&!driveRecoveryBusy&&document.activeElement?.matches?.('[data-drive-label]'))return;
+    panel.innerHTML=driveSecurityHTML();
+    if(!driveSyncBusy&&!driveAuthBusy&&!driveRecoveryBusy){
+      panel.querySelectorAll('[data-drive-archive]').forEach(e=>{e.checked=checked.has(e.dataset.driveArchive);});
+      if(opened.length)panel.querySelectorAll('.drive-device-group').forEach((e,i)=>{e.open=!!opened[i];});
+    }
+  }catch(e){panel.textContent='Não foi possível carregar o diagnóstico local.';}
+  const session=document.getElementById('drive-temporary-mode');
+  if(session){session.checked=driveSessionState().temporary;session.disabled=driveSyncBusy||driveAuthBusy||driveRecoveryBusy;}
+  const hint=document.getElementById('drive-session-hint');
+  if(hint)hint.textContent=driveSessionState().temporary?'Modo temporário ativo. Confirme a sincronização antes de fechar a guia.':'Ative antes de sincronizar na guia anônima. Não altera seus dados.';
   const status=document.getElementById('drive-sync-status');
   if(status){status.textContent=driveStatusText;status.style.color=driveStatusError?'var(--red)':'';}
   const btn=document.getElementById('drive-sync-start');
@@ -711,15 +847,40 @@ function openDriveSyncSheet() {
     ${sheetHead('Sincronizar no Google Drive')}
     <p class="sheet-lead">Central de segurança — combine os dados dos aparelhos em uma pasta privada chamada <b>Vida+</b>.</p>
     ${configured?'':'<p class="hint" style="color:var(--red)">Falta configurar o Client ID OAuth do Google para este app. O app não solicita sua senha nem guarda o token do Google.</p>'}
+    <div class="drive-session-mode"><label class="drive-security-toggle"><input type="checkbox" id="drive-temporary-mode" ${driveSessionState().temporary?'checked':''}> Usar sessão temporária (guia anônima)</label>
+    <p class="hint" id="drive-session-hint"></p></div>
     <button class="btn primary block" type="button" id="drive-sync-start" ${configured&&!driveSyncBusy&&!driveAuthBusy&&!driveRecoveryBusy?'':'disabled'}>${icon('cloud')}Sincronizar agora / autorizar Google</button>
     <p class="hint" id="drive-sync-status" role="status" aria-live="polite" style="${driveStatusError?'color:var(--red)':''}">${esc(driveStatusText)}</p>
     <div id="drive-security-panel">${driveSecurityHTML()}</div>
     <p class="hint">Use a mesma conta Google em todos os aparelhos. Não compartilhe a pasta Vida+ com outras pessoas. As alterações ficam neste aparelho até confirmação de envio.</p>`,{
     onMount(sheet){
       sheet.querySelector('#drive-sync-start').addEventListener('click',driveSyncNow);
-      sheet.addEventListener('change',e=>{if(e.target.id==='drive-auto-enable')driveSetAutoEnabled(e.target.checked);});
+      driveRenderSecurity();
+      sheet.addEventListener('change',e=>{if(e.target.id==='drive-auto-enable')driveSetAutoEnabled(e.target.checked);if(e.target.id==='drive-temporary-mode')driveSetTemporary(e.target.checked);});
       sheet.addEventListener('click',e=>{
         if(e.target.closest('[data-drive-stop-auth]'))driveForgetAuthorization();
+        const rename=e.target.closest('[data-drive-rename]');
+        const consolidate=e.target.closest('[data-drive-consolidate]');
+        if(rename||consolidate){
+          if(driveSyncBusy||driveAuthBusy||driveRecoveryBusy)return;
+          const ids=consolidate?Array.from(sheet.querySelectorAll('[data-drive-archive]:checked')).map(el=>el.dataset.driveArchive):[];
+          const label=rename?rename.closest('.drive-device-actions').querySelector('[data-drive-label]').value:'';
+          if(consolidate&&(!ids.length||!confirm('Consolidar e arquivar '+ids.length+' dispositivo(s)? Nenhum backup será excluído.')))return;
+          if(rename&&!driveLabel(label)){toast('Informe um nome.');return;}
+          void (async()=>{
+            try{
+              // Authorization occurs before the operation acquires the sync lock.
+              driveAuthBusy=true;
+              const token=driveTokenValid()?driveAccess.token:await driveRequestToken();
+              driveAuthBusy=false;
+              if(rename){await driveRenameDevice(rename.dataset.driveRename,label,token);toast('Nome atualizado');}
+              else {const r=await driveSyncWithToken(token,'consolidation',ids);toast(r.archiveFailures?'Consolidação parcial: '+r.archivedCount+' arquivado(s); repita a consulta.':r.archivedCount+' dispositivo(s) arquivado(s) com segurança');}
+            }catch(err){toast(err.message||'Operação não confirmada');}
+            finally{driveAuthBusy=false;driveRenderSecurity();}
+          })();
+          return;
+        }
+
         const backup=e.target.closest('[data-drive-checkpoint]');
         if(backup){
           if(driveSyncBusy||driveAuthBusy||driveRecoveryBusy)return;
