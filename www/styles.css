@@ -1380,3 +1380,14 @@ body {
 @media(min-width:600px) { .intel-filters{grid-template-columns:repeat(3,minmax(0,1fr));} .intel-head .intel-metrics{grid-template-columns:repeat(4,minmax(0,1fr));} }
 @media(min-width:1024px) { .intel-dashboard{grid-template-columns:repeat(2,minmax(0,1fr));} .intel-head,.intel-records,.intel-alerts{grid-column:1/-1;} }
 @media(max-width:350px) { .intel-metrics,.intel-cash{grid-template-columns:minmax(0,1fr);} .intel-history-row{grid-template-columns:3.2rem minmax(0,1fr) minmax(4rem,auto);} }
+
+
+/* Revisão financeira: textos de diagnóstico completos, inclusive no celular. */
+.financial-review .chips { margin: 12px 0; }
+.financial-review .chip { flex-shrink: 0; }
+.financial-review .list-row { padding: 12px 0; border-top: 1px solid var(--line); }
+.financial-review .list-row-main { display: grid; gap: 5px; }
+.financial-review .list-row-title, .financial-review .list-row-sub {
+  white-space: normal; overflow-wrap: anywhere; text-overflow: clip;
+}
+.financial-review .list-row-main .btn { justify-self: start; }

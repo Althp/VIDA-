@@ -590,8 +590,10 @@ await check('P11.1: ação manual Pagar cartão e parcelamento total pelo formul
 
 await check('P11.1: nova transferência manual para crédito também abre revisão; aviso legado abre registro',async()=>{
   run("closeSheet(true);db=defaultDB();db.accounts.push({id:'visa',name:'Visa Teste',type:'credit',initial:-10000});db.transactions.push({id:'oldbill',type:'expense',accountId:'acc-bank',categoryId:'cat-bills',amount:1200,date:todayISO(),note:'Fatura do cartão Visa Teste'});saveDB();switchTab('finance');state.finTab='resumo';renderFinance()");
-  assert($('.finance-integrity [data-tx-id="oldbill"]'),'candidato antigo não visível');
-  $('.finance-integrity [data-tx-id="oldbill"]').click();assert($('#tx-del'),'não abriu edição existente');
+  assert($('.finance-integrity [data-fintab="revisao"]'),'atalho de revisão não visível');
+  $('.finance-integrity [data-fintab="revisao"]').click();
+  assert($('[data-fin-review-edit="oldbill"]'),'candidato antigo não visível');
+  $('[data-fin-review-edit="oldbill"]').click();assert($('#tx-del'),'não abriu edição existente');
   run("closeSheet(true);openTransactionSheet({type:'transfer'})");$('#tx-acc').value='acc-bank';$('#tx-toacc').value='visa';$('#tx-amount').value='100,00';$('#tx-note').value='Baixa manual';$('#tx-save').click();
   assert($('#afr-confirm') && run('db.transactions.length===1'),'transferência de cartão foi gravada sem revisão');
   $('#afr-confirm').click();
@@ -805,6 +807,23 @@ await check('P13: Assessor apresenta consulta baseada no painel; atalho de Iníc
   const before=run('JSON.stringify(db)');
   const answer=run("assistantReply('qual meu patrimônio?').text");assert(answer.includes('Saldo líquido registrado')&&answer.includes('somente registros locais'),'resposta sem fonte');
   assert(run('JSON.stringify(db)')===before,'consulta alterou base');
+});
+await check('P14: revisão filtra problemas, sinaliza suspeitas e bloqueia IDs ambíguos sem gravar',async()=>{
+  run(`db=defaultDB();db.transactions=[
+    {id:'dup',type:'expense',amount:100,date:todayISO(),accountId:'acc-bank',categoryId:'cat-food',note:'Duplicado A'},
+    {id:'dup',type:'expense',amount:200,date:todayISO(),accountId:'acc-bank',categoryId:'cat-food',note:'Duplicado B'},
+    {id:'suspect',type:'expense',amount:5000,date:todayISO(),accountId:'acc-bank',categoryId:'cat-food',note:'Fatura cartão <img src=x>'}];
+    saveDB();state.finTab='inteligencia';switchTab('finance')`);
+  const before=run('JSON.stringify(db)');
+  $('.intel-warning + [data-fintab="revisao"]').click();
+  assert($('#fin-tab-revisao').getAttribute('aria-selected')==='true','atalho não navegou');
+  assert($$('.list-row [data-fin-review-edit]').length===1&&$('[data-fin-review-edit="suspect"]'),'ID ambíguo editável');
+  $('[data-fin-review-filter="duplicateId"]').click();
+  assert($('#fin-body').textContent.includes('Duplicado A')&&$('#fin-body').textContent.includes('Duplicado B')&&!$('[data-fin-review-edit]'),'filtro de duplicidade incorreto');
+  $('[data-fin-review-filter="legacy"]').click();
+  assert($('[data-fin-review-edit="suspect"]')&&!$('#fin-body img'),'suspeita ou escape incorreto');
+  $('[data-fin-review-edit="suspect"]').click();assert($('#sheet-root .sheet'),'edição manual ausente');run('closeSheet(true)');
+  assert(run('JSON.stringify(db)')===before,'revisão alterou base');
 });
 let fail = 0;
 for (const r of results) {

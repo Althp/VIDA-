@@ -49,18 +49,59 @@ function possibleLegacyCardPayments() {
   }).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
 }
 
+// Filtros efêmeros: a central não cria configuração nem modifica lançamentos.
+const financeReviewView = { filter: 'all', limit: 40 };
+const financeReviewLabels = {
+  invalidAmount: 'Valor inválido', invalidDate: 'Data inválida', invalidAccount: 'Conta inválida',
+  invalidCategory: 'Categoria incompatível', invalidType: 'Tipo inválido',
+  duplicateId: 'Identificador ausente ou repetido', legacy: 'Possível pagamento de fatura'
+};
+function financialReviewReport() {
+  const {counts, rows} = financeIntegrityReport(true);
+  const legacy = new Set(possibleLegacyCardPayments());
+  const candidates = rows.map(row => ({...row, issues: legacy.has(row.tx) ? [...row.issues, 'legacy'] : row.issues}))
+    .filter(row => row.issues.length);
+  return { counts: {...counts, legacy: legacy.size}, rows: candidates };
+}
+function finReviewHTML() {
+  const report = financialReviewReport();
+  const filter = financeReviewView.filter;
+  const rows = report.rows.filter(row => filter === 'all' || row.issues.includes(filter));
+  const shown = rows.slice(0, financeReviewView.limit);
+  return `<section class="card financial-review">
+    <h2>Revisão financeira</h2>
+    <p class="hint">Confira os registros sinalizados. Nenhuma correção é automática. Possíveis pagamentos de fatura são indícios, não duplicidades comprovadas.</p>
+    <p role="status"><strong>${report.rows.length}</strong> lançamento(s) para revisar de ${db.transactions.length}.</p>
+    <div class="chips" aria-label="Filtrar diagnóstico">
+      ${[['all','Todos'],...Object.entries(financeReviewLabels)].map(([key,label])=>`<button type="button" class="chip ${filter===key?'active':''}" data-fin-review-filter="${key}" aria-pressed="${filter===key}">${esc(label)} · ${key==='all'?report.rows.length:report.rows.filter(row=>row.issues.includes(key)).length}</button>`).join('')}
+    </div>
+    <p class="hint">IDs repetidos: todos os registros envolvidos aparecem; não é seguro abrir um deles por identificador. Faça backup e confira a origem antes de corrigir.</p>
+    ${shown.map(({tx,issues,editable})=>`<div class="list-row">
+        <div class="list-row-main">
+          <strong class="list-row-title">${esc(String(tx.note || 'Sem descrição'))}</strong>
+          <span class="list-row-sub">${esc(String(tx.date ?? 'Sem data'))} · ${Number.isSafeInteger(Number(tx.amount))?esc(fmtMoney(Number(tx.amount))):esc(String(tx.amount ?? 'Sem valor'))}</span>
+          <span class="list-row-sub">Conta: ${esc(String(getAccount(tx.accountId)?.name || tx.accountId || 'Ausente'))} · ID: ${esc(String(tx.id ?? 'Ausente'))}</span>
+          <span class="list-row-sub">${issues.map(key=>esc(financeReviewLabels[key])).join(' · ')}</span>
+          ${editable?`<button class="btn ghost" type="button" data-fin-review-edit="${esc(tx.id)}">Abrir lançamento</button>`:'<span class="hint">Edição direta bloqueada por ID ambíguo.</span>'}
+        </div>
+      </div>`).join('') || '<p class="hint">Nenhum lançamento sinalizado neste filtro.</p>'}
+    ${rows.length>shown.length?`<button class="btn ghost block" type="button" data-fin-review-more>Ver mais (${rows.length-shown.length})</button>`:''}
+  </section>`;
+}
 function renderFinance() {
   const el = document.getElementById('view-finance');
   if (!el) return;
   const integrity = financeIntegrityReport();
   const hasIssues = Object.values(integrity).some((count) => count > 0);
-  const warning = hasIssues ? '<div class="card finance-integrity" role="status"><strong>Há lançamentos que precisam de revisão.</strong><p>Verifique valores, datas, contas e categorias. Nenhum histórico foi alterado automaticamente. Saldos e projeções podem estar incompletos.</p></div>' : '';
+  const reviewLink = !ISOLATED_V5_APP ? '<button class="btn ghost block" type="button" data-fintab="revisao">Abrir revisão financeira</button>' : '';
+  const warning = hasIssues && state.finTab !== 'revisao' ? '<div class="card finance-integrity" role="status"><strong>Há lançamentos que precisam de revisão.</strong><p>Verifique valores, datas, contas e categorias. Nenhum histórico foi alterado automaticamente. Saldos e projeções podem estar incompletos.</p>'+reviewLink+'</div>' : '';
   const legacy = possibleLegacyCardPayments();
-  const legacyWarning = legacy.length ? `<div class="card finance-integrity" role="status"><strong>${legacy.length} possível(is) pagamento(s) de cartão registrado(s) como despesa</strong><p>Confira os candidatos abaixo antes de corrigir. O texto não comprova duplicidade e nenhum registro foi modificado.</p>
-    ${legacy.slice(0,5).map(t=>`<button class="list-row-btn" type="button" data-tx-id="${esc(t.id)}"><span class="list-row-main"><span class="list-row-title">${esc(t.note || 'Pagamento')}</span><span class="list-row-sub">${esc(humanDate(t.date))} · ${esc(fmtMoney(t.amount))}</span></span>${icon('chevron-right')}</button>`).join('')}
-    ${legacy.length>5 ? '<p>Há outros candidatos no histórico de transações.</p>' : ''}</div>` : '';
+  const legacyWarning = legacy.length && state.finTab !== 'revisao' ? `<div class="card finance-integrity" role="status"><strong>${legacy.length} possível(is) pagamento(s) de cartão registrado(s) como despesa</strong><p>Confira os candidatos antes de corrigir. O texto não comprova duplicidade e nenhum registro foi modificado.</p>
+    ${!ISOLATED_V5_APP ? reviewLink : legacy.slice(0,5).map(t=>`<button class="list-row-btn" type="button" data-tx-id="${esc(t.id)}"><span class="list-row-main"><span class="list-row-title">${esc(t.note || 'Pagamento')}</span><span class="list-row-sub">${esc(humanDate(t.date))} · ${esc(fmtMoney(t.amount))}</span></span>${icon('chevron-right')}</button>`).join('')}
+    ${ISOLATED_V5_APP && legacy.length>5 ? '<p>Há outros candidatos no histórico de transações.</p>' : ''}</div>` : '';
   const tabs = [['resumo', 'Resumo'], ['transacoes', 'Transações'], ['orcamentos', 'Orçamentos'], ['metas', 'Metas'], ['fechamentos', 'Fechamentos'], ['projecao', 'Projeção']];
   if (!ISOLATED_V5_APP && typeof finIntelligenceHTML === 'function') tabs.splice(1,0,['inteligencia','Inteligência']);
+  if (!ISOLATED_V5_APP) tabs.splice(tabs.length-1,0,['revisao','Revisão']);
   if (ISOLATED_V5_APP) tabs.push(['cartoes','Cartões'],['faturas','Faturas']);
   el.innerHTML = `
     <div class="page-head">
@@ -111,6 +152,7 @@ function renderFinBody() {
   if (ISOLATED_V5_APP && ['cartoes','faturas'].includes(state.finTab)) { globalThis.VidaV5Panels.mount(body,state.finTab); return; }
   if (state.finTab === 'resumo') body.innerHTML = finResumoHTML();
   else if (state.finTab === 'inteligencia' && !ISOLATED_V5_APP && typeof finIntelligenceHTML === 'function') body.innerHTML = finIntelligenceHTML();
+  else if (state.finTab === 'revisao' && !ISOLATED_V5_APP) body.innerHTML = finReviewHTML();
   else if (state.finTab === 'transacoes') body.innerHTML = finTransacoesHTML();
   else if (state.finTab === 'orcamentos') body.innerHTML = finOrcamentosHTML();
   else if (state.finTab === 'metas') body.innerHTML = finMetasHTML();
@@ -119,6 +161,25 @@ function renderFinBody() {
 }
 
 function onFinanceClick(e) {
+  if (!ISOLATED_V5_APP && state.finTab === 'revisao') {
+    const filter = e.target.closest('[data-fin-review-filter]');
+    if (filter) {
+      const key = filter.dataset.finReviewFilter;
+      if (key === 'all' || Object.hasOwn(financeReviewLabels,key)) {
+        financeReviewView.filter = key; financeReviewView.limit = 40; renderFinBody();
+        [...document.querySelectorAll('[data-fin-review-filter]')].find(b=>b.dataset.finReviewFilter===key)?.focus();
+      }
+      return;
+    }
+    if (e.target.closest('[data-fin-review-more]')) { financeReviewView.limit += 40; renderFinBody(); return; }
+    const edit = e.target.closest('[data-fin-review-edit]');
+    if (edit) {
+      const id = edit.dataset.finReviewEdit;
+      if (financialReviewReport().rows.some(row=>row.editable && row.tx.id===id)) openTransactionSheet({id});
+      else { toast('Registro ambíguo ou não encontrado. Atualize a revisão.'); renderFinBody(); }
+      return;
+    }
+  }
   if (!ISOLATED_V5_APP && typeof insightFinanceClick === 'function' && insightFinanceClick(e)) return;
   if (ISOLATED_V5_APP && e.target.closest('[data-review-recurring]')) { reviewPendingRecurring(); return; }
   if (ISOLATED_V5_APP && e.target.closest('#cards-lab,#invoices-lab')) return;

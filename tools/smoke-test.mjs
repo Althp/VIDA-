@@ -912,6 +912,16 @@ check('Ciclo 4: diagnóstico de referências e valores não modifica dados, proj
   assert(run('JSON.stringify(db)')===before,'diagnóstico alterou registros');
 });
 
+check('P14: detalhes compartilham contagens, mostram todos os IDs repetidos e preservam a base',()=>{
+  run("db=defaultDB();db.transactions=[{id:'dup',type:'expense',amount:100,date:'2026-12-01',accountId:'acc-bank',categoryId:'cat-food'},{id:'dup',type:'expense',amount:'abc',date:'invalid',accountId:'phantom',categoryId:'missing'},{id:'unique',type:'expense',amount:120,date:'2026-12-01',accountId:'acc-bank',categoryId:'cat-food',note:'Fatura cartão'},{id:'',type:'expense',amount:100,date:'2026-12-01',accountId:'acc-bank',categoryId:'cat-food'}]");
+  const before=run('JSON.stringify(db)');
+  const report=run('financeIntegrityReport(true)');
+  assert(JSON.stringify(report.counts)===JSON.stringify(run('financeIntegrityReport()')),'contadores divergentes');
+  assert(report.counts.duplicateId===2&&report.rows.filter(r=>r.issues.includes('duplicateId')).length===3,'IDs envolvidos ausentes');
+  assert(report.rows.filter(r=>r.editable).length===1&&report.rows[1].issues.includes('invalidAmount'),'permissão ou diagnóstico incorreto');
+  assert(run('JSON.stringify(db)')===before,'diagnóstico alterou base');
+});
+
 check('P11.1: compra por cartão nomeado não é gravada até revisão; total em 3x exato',()=>{
   run("db=defaultDB();db.accounts=[{id:'bank',name:'Banco Teste',type:'checking',initial:200000},{id:'visa',name:'Visa Teste',type:'credit',initial:0}];saveDB()");
   const before=run('JSON.stringify(db)');

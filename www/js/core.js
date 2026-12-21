@@ -4,7 +4,7 @@
    Vida+ — núcleo: utilitários, armazenamento, cálculos, UI base
    ============================================================ */
 
-const APP_VERSION = '1.9.7';
+const APP_VERSION = '1.9.8';
 const STORAGE_KEY = 'vidaplus.v2';
 const DB_VERSION = 4;
 const AUTOBACKUP_KEY = 'vidaplus.autobackup';
@@ -624,22 +624,31 @@ function accountBalance(acc) {
 function accountBalanceAt(acc, date) {
   return accountBalancesAt(date, [acc]).get(acc.id) ?? (Number(acc.initial) || 0);
 }
-// Diagnóstico somente leitura, sem identificar ou corrigir registros automaticamente.
-function financeIntegrityReport() {
+// Diagnóstico somente leitura; os contadores e detalhes compartilham as mesmas regras.
+function financeIntegrityReport(details = false) {
   const accountIds = new Set(db.accounts.map((a) => a.id));
   const categories = new Map(db.categories.map((c) => [c.id, c.type]));
   const seen = new Set();
   const result = { invalidAmount: 0, invalidDate: 0, invalidAccount: 0, invalidCategory: 0, invalidType: 0, duplicateId: 0 };
+  const rows = [], occurrences = new Map();
+  if (details) for (const tx of db.transactions) occurrences.set(tx.id, (occurrences.get(tx.id) || 0) + 1);
   for (const tx of db.transactions) {
-    if (!tx.id || seen.has(tx.id)) result.duplicateId++;
+    const issues = [];
+    const flag = key => { result[key]++; if (details) issues.push(key); };
+    if (!tx.id || seen.has(tx.id)) flag('duplicateId');
     seen.add(tx.id);
-    if (!Number.isSafeInteger(Number(tx.amount)) || Number(tx.amount) <= 0) result.invalidAmount++;
-    if (!isValidDateISO(tx.date)) result.invalidDate++;
-    if (!accountIds.has(tx.accountId) || (tx.type === 'transfer' && (!accountIds.has(tx.toAccountId) || tx.accountId === tx.toAccountId))) result.invalidAccount++;
-    if (!['income', 'expense', 'transfer'].includes(tx.type)) result.invalidType++;
-    if (['income', 'expense'].includes(tx.type) && categories.get(tx.categoryId) !== tx.type) result.invalidCategory++;
+    if (!Number.isSafeInteger(Number(tx.amount)) || Number(tx.amount) <= 0) flag('invalidAmount');
+    if (!isValidDateISO(tx.date)) flag('invalidDate');
+    if (!accountIds.has(tx.accountId) || (tx.type === 'transfer' && (!accountIds.has(tx.toAccountId) || tx.accountId === tx.toAccountId))) flag('invalidAccount');
+    if (!['income', 'expense', 'transfer'].includes(tx.type)) flag('invalidType');
+    if (['income', 'expense'].includes(tx.type) && categories.get(tx.categoryId) !== tx.type) flag('invalidCategory');
+    if (details) {
+      // Mostrar todos os envolvidos, inclusive a primeira ocorrência, sem alterar o contador histórico.
+      if (occurrences.get(tx.id) > 1 && !issues.includes('duplicateId')) issues.push('duplicateId');
+      rows.push({ tx, issues, editable: typeof tx.id === 'string' && !!tx.id.trim() && occurrences.get(tx.id) === 1 });
+    }
   }
-  return result;
+  return details ? { counts: result, rows } : result;
 }
 
 function totalBalance() {

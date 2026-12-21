@@ -391,6 +391,12 @@ Planejamento autorizado pelo proprietário em 21/12/2026, após confirmação da
 
 **Gate de distribuição:** testes com dados fictícios, regressões de saldo/transferência/cartões/parcelamentos/estornos e períodos, UI móvel/offline, sem perda ou duplicação de dados; CI verde e revisão do proprietário antes da publicação. P6 CSV/OFX permanece adiada; P11 avançada permanece condicionada aos gates V5 independentes. CI #90 aprovado (390/390: 16 inteligência, 12 PWA, 93 núcleo, 42 interface, 222 módulos, 5 preflight). Proprietário autorizou publicação V4 da 1.9.7 em 21/12/2026; distribuição condicionada à nova execução verde e deploy. Verificações físicas em iPhone/PC desta versão permanecem pendentes.
 
+**Publicação confirmada:** PR #55 mesclado em 21/12/2026, CI #91 e GitHub Pages #56 verdes; 390/390 verificações após merge. Schema V4, migração V5 desativada; validações físicas pendentes.
+
+### Prioridade 14 — Revisão financeira (proposta implementada na candidata 1.9.8)
+
+Evolução direta da P13: converter diagnósticos e alertas de qualidade em uma central de revisão. Identificar registros afetados por valores, datas, contas, categorias, tipos e identificadores inválidos/repetidos; apresentar separadamente candidatos a pagamentos de fatura legados, sem tratá-los como duplicidade comprovada. Filtros, paginação e acesso à edição manual apenas quando o identificador é inequívoco. Nenhuma correção automática, persistência adicional ou mudança de schema; P6 e P11 permanecem condicionadas. Publicação ainda não autorizada.
+
 ## Entregas adicionais já realizadas
 
 - [x] **Busca global (1.5.6):** pesquisar transações, compromissos e tarefas em uma única interface e abrir o item selecionado.
