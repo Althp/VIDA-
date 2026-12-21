@@ -423,7 +423,7 @@ Intervalo de datas explicitamente aplicado e validado, categoria combinável com
 
 ### Prioridade 19 — Vidro mais leve (candidata 1.10.3)
 
-Refinar a transparência solicitada pelo proprietário: cartões 30% claros e 34% escuros; barras 84% com contraste mínimo 4,5:1 nos cenários testados; iluminação ampla em PC com ponteiro fino, sem novos desfoques nos cartões; folhas, campos, avisos críticos e ações mantêm superfícies existentes. Respeitar contraste forçado e redução de transparência. Sem alteração funcional, de dados, schema ou V5. Publicar somente após CI e autorização específica.
+Refinar a transparência solicitada pelo proprietário: cartões 30% claros e 34% escuros; barras 84% com contraste mínimo 4,5:1 nos cenários testados; iluminação ampla em PC com ponteiro fino, sem novos desfoques nos cartões; folhas, campos, avisos críticos e ações mantêm superfícies existentes. Respeitar contraste forçado e redução de transparência. Sem alteração funcional, de dados, schema ou V5. CI #102 verde (401/401); autorização específica em 21/12/2026, publicar somente após novo CI verde.
 
 ## Entregas adicionais já realizadas
 
