@@ -261,7 +261,7 @@ function insightDetailHTML(report) {
     '<div class="intel-detail">'+visible.map(t=>{
       const category=t.type==='transfer'?'Transferência':insightCategoryName(t.categoryId,t.type);
       const title=t.note||category;
-      const description=t.date+' · '+category+' · '+accountLabel(t.accountId)+(t.type==='transfer'?' → '+accountLabel(t.toAccountId):'')+
+      const description=displayDateBR(t.date)+' · '+category+' · '+accountLabel(t.accountId)+(t.type==='transfer'?' → '+accountLabel(t.toAccountId):'')+
         (t.installment?' · Parcela '+t.installment.index+'/'+t.installment.total:'');
       return '<button type="button" class="intel-detail-row" data-tx-id="'+esc(t.id)+'"><span><strong>'+esc(title)+'</strong><small>'+esc(description)+'</small></span><b class="'+(t.type==='expense'?'neg':t.type==='income'?'pos':'')+'">'+esc((t.type==='expense'?'− ':t.type==='income'?'+ ':'')+fmtMoney(t.amount))+'</b></button>';
     }).join('')+'</div>'+(list.length>visible.length?'<button type="button" class="btn ghost block" data-intel-more>Ver mais '+Math.min(50,list.length-visible.length)+' registros</button>':'');
@@ -269,8 +269,8 @@ function insightDetailHTML(report) {
 function insightRecurringHTML(report) {
   const r=report.recurring;
   return '<h3>Regras cadastradas atualmente</h3>'+(r.configured.length?'<div class="intel-list">'+r.configured.map(rule=>'<div><strong>'+esc(rule.description||'Conta fixa')+'</strong><small>Dia '+esc(rule.day)+' · '+esc(accountLabel(rule.accountId))+'</small><b>'+esc(fmtMoney(rule.amount))+'</b></div>').join('')+'</div>':'<p class="hint">Nenhuma regra de despesa ativa neste filtro.</p>')+
-    '<h3>Padrões possíveis</h3><p class="hint">Histórico de '+esc(r.from)+' a '+esc(r.to)+'. Pelo menos 3 datas, intervalos de 5–9 ou 21–40 dias e valores próximos (variação até 20% da mediana). Exclui regras registradas e parcelas. Não cria recorrências.</p>'+
-    (r.candidates.length?'<div class="intel-list">'+r.candidates.map((c,i)=>'<div><strong>'+esc(c.description)+'</strong><small>'+esc(c.cadence)+' · '+c.count+' registros · '+esc(accountLabel(c.accountId))+' · '+esc(insightCategoryName(c.categoryId))+'</small><b>'+esc(fmtMoney(c.median))+'</b><small>Mediana observada · '+esc(c.first)+' a '+esc(c.last)+'</small><details><summary>Ver registros</summary>'+c.ids.map(id=>{const t=db.transactions.find(x=>x.id===id);return t?'<button type="button" class="link-btn" data-tx-id="'+esc(id)+'">'+esc(t.date)+' · '+esc(fmtMoney(t.amount))+'</button>':''}).join('')+'</details></div>').join('')+'</div>':'<p class="hint">Nenhum padrão suficientemente consistente identificado.</p>');
+    '<h3>Padrões possíveis</h3><p class="hint">Histórico de '+esc(displayDateBR(r.from))+' a '+esc(displayDateBR(r.to))+'. Pelo menos 3 datas, intervalos de 5–9 ou 21–40 dias e valores próximos (variação até 20% da mediana). Exclui regras registradas e parcelas. Não cria recorrências.</p>'+
+    (r.candidates.length?'<div class="intel-list">'+r.candidates.map((c,i)=>'<div><strong>'+esc(c.description)+'</strong><small>'+esc(c.cadence)+' · '+c.count+' registros · '+esc(accountLabel(c.accountId))+' · '+esc(insightCategoryName(c.categoryId))+'</small><b>'+esc(fmtMoney(c.median))+'</b><small>Mediana observada · '+esc(displayDateBR(c.first))+' a '+esc(displayDateBR(c.last))+'</small><details><summary>Ver registros</summary>'+c.ids.map(id=>{const t=db.transactions.find(x=>x.id===id);return t?'<button type="button" class="link-btn" data-tx-id="'+esc(id)+'">'+esc(displayDateBR(t.date))+' · '+esc(fmtMoney(t.amount))+'</button>':''}).join('')+'</details></div>').join('')+'</div>':'<p class="hint">Nenhum padrão suficientemente consistente identificado.</p>');
 }
 function insightAlertHTML(report) {
   if(report.suppressed)return '<p class="hint">Os alertas foram suspensos: revise a integridade indicada no topo antes de interpretar os dados.</p>';
@@ -280,8 +280,8 @@ function insightAlertHTML(report) {
   return insightSelect('intel-alert','Exibir alertas',[['all','Todos'],['budget','Orçamento'],['variation','Variação'],['cash','Caixa'],['upcoming','Próximas saídas']],selected)+
     '<p class="hint">Variação: pelo menos 2 despesas no período anterior e aumento de 30% e R$ 50 ou mais. Orçamentos: a partir de 80% do limite, no mês atual sem filtro de conta. Caixa: projeção V4 até 30 dias, sem filtro de categoria. Não é previsão bancária.</p>'+
     (list.length?'<div class="intel-alert-list">'+list.map(a=>'<article><strong>'+esc(a.title)+'</strong><p>'+esc(a.description)+'</p><small>'+esc(a.recommendation)+'</small>'+(a.category&&getCategory(a.category)?'<button type="button" class="link-btn" data-intel-category="'+esc(a.category)+'">Ver categoria</button>':'')+'</article>').join('')+'</div>':'<p class="hint">Nenhum alerta deste tipo com os registros disponíveis. Isso não confirma ausência de riscos.</p>')+
-    (pressure?'<div class="intel-cash">'+insightMetric('Caixa projetado em 30 dias',fmtMoney(pressure.end),'Somente contas não crédito/investimento')+insightMetric('Menor caixa previsto',fmtMoney(pressure.lowest.total),pressure.lowest.date)+'</div>'+
-      ((selected==='all'||selected==='upcoming')&&pressure.upcoming.length?'<h3>Saídas previstas · próximos 7 dias</h3><div class="intel-list">'+pressure.upcoming.slice(0,10).map(e=>'<div><strong>'+esc(e.description)+'</strong><small>'+esc(e.date)+' · '+esc(accountLabel(e.accountId))+' · '+esc(e.source)+'</small><b>'+esc(fmtMoney(e.amount))+'</b>'+(e.id.startsWith('tx:')?'<button class="link-btn" type="button" data-tx-id="'+esc(e.id.slice(3))+'">Ver registro</button>':'')+'</div>').join('')+'</div>'+(pressure.upcoming.length>10?'<p class="hint">Outros '+(pressure.upcoming.length-10)+' registros na projeção completa.</p>':''):'')+
+    (pressure?'<div class="intel-cash">'+insightMetric('Caixa projetado em 30 dias',fmtMoney(pressure.end),'Somente contas não crédito/investimento')+insightMetric('Menor caixa previsto',fmtMoney(pressure.lowest.total),displayDateBR(pressure.lowest.date))+'</div>'+
+      ((selected==='all'||selected==='upcoming')&&pressure.upcoming.length?'<h3>Saídas previstas · próximos 7 dias</h3><div class="intel-list">'+pressure.upcoming.slice(0,10).map(e=>'<div><strong>'+esc(e.description)+'</strong><small>'+esc(displayDateBR(e.date))+' · '+esc(accountLabel(e.accountId))+' · '+esc(e.source)+'</small><b>'+esc(fmtMoney(e.amount))+'</b>'+(e.id.startsWith('tx:')?'<button class="link-btn" type="button" data-tx-id="'+esc(e.id.slice(3))+'">Ver registro</button>':'')+'</div>').join('')+'</div>'+(pressure.upcoming.length>10?'<p class="hint">Outros '+(pressure.upcoming.length-10)+' registros na projeção completa.</p>':''):'')+
       '<button type="button" class="btn ghost block" data-fintab="projecao">Abrir projeção completa</button>':'');
 }
 
@@ -289,19 +289,19 @@ function finIntelligenceHTML() {
   try {
     const r=financialInsightReport(financialInsightView), f=r.filter, b=r.balances;
     financialInsightView.month=f.month;financialInsightView.account=f.account;financialInsightView.category=f.category;
-    const filters='<div class="intel-filters"><label class="intel-field" for="intel-month"><span>Período</span><input id="intel-month" type="month" value="'+esc(f.month)+'" max="'+esc(currentMonth())+'"></label>'+
+    const filters='<div class="intel-filters"><label class="intel-field" for="intel-month"><span>Período · '+esc(monthLabel(f.month))+'</span><input id="intel-month" lang="pt-BR" type="month" value="'+esc(f.month)+'" max="'+esc(currentMonth())+'"></label>'+
       insightSelect('intel-account','Conta',[['','Todas as contas'],...db.accounts.map(a=>[a.id,a.name])],f.account)+
       insightSelect('intel-category','Categoria',[['','Todas as categorias'],...db.categories.map(c=>[c.id,c.name+(c.type==='income'?' · Receita':' · Despesa')])],f.category)+'</div>'+
       '<div class="intel-actions"><button type="button" class="btn ghost small" data-intel-month="-1">Mês anterior</button><button type="button" class="btn ghost small" data-intel-month="1"'+(f.month===currentMonth()?' disabled':'')+'>Próximo mês</button><button type="button" class="btn ghost small" data-intel-reset>Limpar filtros</button></div>';
-    const info='Período: '+f.from+' a '+f.to+' · anterior: '+f.prevFrom+' a '+f.prevTo+'.';
+    const info='Período: '+displayDateBR(f.from)+' a '+displayDateBR(f.to)+' · anterior: '+displayDateBR(f.prevFrom)+' a '+displayDateBR(f.prevTo)+'.';
     const value=b?fmtMoney(b.net):'Indisponível';
     const delta=b&&r.before?insightSignedMoney(insightSum([b.net,-r.before.net])):'Não disponível';
     const sync=typeof driveLastSyncLabel==='function'?driveLastSyncLabel():'Registros locais';
-    return '<div class="intel-dashboard"><section class="card intel-head"><h2>Inteligência financeira</h2><p class="hint">Calculado dos registros deste aparelho em '+esc(r.calculatedAt)+' · '+esc(sync)+'.</p>'+filters+'<p class="hint" id="intel-period">'+esc(info)+'</p>'+
+    return '<div class="intel-dashboard"><section class="card intel-head"><h2>Inteligência financeira</h2><p class="hint">Calculado dos registros deste aparelho em '+esc(displayDateBR(r.calculatedAt))+' · '+esc(sync)+'.</p>'+filters+'<p class="hint" id="intel-period">'+esc(info)+'</p>'+
       (r.quality?'<p role="status" class="intel-warning">Há registros que precisam de revisão; os indicadores podem divergir do extrato. Nenhum dado foi corrigido.</p><button class="btn ghost block" type="button" data-fintab="revisao">Abrir revisão financeira</button>':'')+
       '<div class="intel-metrics">'+insightMetric('Receitas',fmtMoney(r.current.income))+insightMetric('Despesas',fmtMoney(r.current.expense))+insightMetric('Resultado',fmtMoney(r.current.net))+insightMetric('Despesas vs. anterior',insightSignedMoney(r.change.delta),r.change.percent===null?'Sem base percentual':r.change.percent+'%')+'</div>'+
       '<p class="hint">Transferências não contam como receita ou despesa; estornos seguem o tipo registrado no V4. Futuro excluído do mês atual.</p></section>'+
-      '<section class="card intel-assets"><h2>Patrimônio financeiro registrado</h2><p class="hint">Saldos calculados até '+esc(f.to)+', considerando os saldos iniciais e o histórico de lançamentos. Filtro de conta aplicado; categoria não altera saldo. Não é avaliação patrimonial nem saldo bancário ao vivo.</p>'+
+      '<section class="card intel-assets"><h2>Patrimônio financeiro registrado</h2><p class="hint">Saldos calculados até '+esc(displayDateBR(f.to))+', considerando os saldos iniciais e o histórico de lançamentos. Filtro de conta aplicado; categoria não altera saldo. Não é avaliação patrimonial nem saldo bancário ao vivo.</p>'+
       '<div class="intel-net"><span>Saldo líquido registrado</span><strong>'+esc(value)+'</strong><small>Variação no período: '+esc(delta)+'</small></div>'+
       (b?'<div class="intel-metrics">'+insightMetric('Caixa registrado',fmtMoney(b.cash),'Bancos, carteiras e poupanças')+insightMetric('Investimentos registrados',fmtMoney(b.investments))+insightMetric('Dívida de cartões',fmtMoney(b.debt),'Saldo negativo dos cartões')+insightMetric('Crédito nos cartões',fmtMoney(b.cardCredit),'Não é limite disponível')+'</div>':'<p class="hint">Nenhuma conta cadastrada.</p>')+
       '<h3>Evolução dos últimos seis meses</h3>'+insightChart(r.history)+'</section>'+
@@ -372,7 +372,7 @@ function insightAssistantAnswer(q,raw) {
     const explicitCategory=db.categories.filter(c=>named(c.name));
     if(explicitAccount.length>1||explicitCategory.length>1)return 'Para comparar contas ou categorias específicas, selecione um filtro no painel Finanças → Inteligência.';
     const r=financialInsightReport({month,account:explicitAccount[0]?.id||'',category:explicitCategory[0]?.id||''},today),f=r.filter;
-    const lines=['**Inteligência financeira** · '+monthLabel(f.month)+' ('+f.from+' a '+f.to+')'+(f.account?' · '+accountLabel(f.account):'')+(f.category?' · '+getCategory(f.category)?.name:'')+'.'];
+    const lines=['**Inteligência financeira** · '+monthLabel(f.month)+' ('+displayDateBR(f.from)+' a '+displayDateBR(f.to)+')'+(f.account?' · '+accountLabel(f.account):'')+(f.category?' · '+getCategory(f.category)?.name:'')+'.'];
     if(r.quality)lines.push('Há registros que precisam de revisão; os alertas foram suspensos.');
     if(/\b(patrimonio|evolucao patrimonial)\b/.test(q)){
       if(r.balances){

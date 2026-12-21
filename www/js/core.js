@@ -4,7 +4,7 @@
    Vida+ — núcleo: utilitários, armazenamento, cálculos, UI base
    ============================================================ */
 
-const APP_VERSION = '1.10.4';
+const APP_VERSION = '1.10.5';
 const STORAGE_KEY = 'vidaplus.v2';
 const DB_VERSION = 4;
 const AUTOBACKUP_KEY = 'vidaplus.autobackup';
@@ -137,6 +137,10 @@ function dayDiff(a, b) {
 }
 function weekdayIndex(iso) {
   return fromISO(iso).getDay();
+}
+// Display only: keep ISO dates in storage and native input values.
+function displayDateBR(iso) {
+  return isValidDateISO(iso) ? iso.slice(8,10)+'/'+iso.slice(5,7)+'/'+iso.slice(0,4) : String(iso || '');
 }
 function humanDate(iso) {
   if (!iso) return '';
@@ -1493,9 +1497,9 @@ function openSettingsSheet() {
         <button class="action-btn" type="button" data-data="export"><span class="quick-ic blue">${icon('download')}</span>Exportar</button>
         <button class="action-btn" type="button" data-data="import"><span class="quick-ic green">${icon('upload')}</span>Importar</button>
         <button class="action-btn" type="button" data-data="example"><span class="quick-ic amber">${icon('sparkles')}</span>Exemplo</button>
-        <button class="action-btn" type="button" data-data="reset"><span class="quick-ic red">${icon('trash')}</span>Apagar tudo</button>
         <button class="action-btn sync-action" type="button" data-data="sync" style="grid-column:1/-1"><span class="quick-ic blue">${icon('wifi')}</span><span class="sync-action-copy"><span>Sincronizar agora</span><small id="set-sync-last">${typeof driveLastSyncLabel === 'function' ? esc(driveLastSyncLabel()) : 'Ainda não sincronizado neste aparelho'}</small></span></button>
       </div>
+      <button class="action-btn block" type="button" data-data="reset" style="width:100%;margin-top:12px"><span class="quick-ic red">${icon('trash')}</span>Apagar tudo</button>
       ${getRawAutoBackup() ? `<button class="btn ghost small block" type="button" id="set-auto-restore" style="margin-top:8px">${icon('undo')}Restaurar backup automático</button>` : ''}
       <p class="hint" id="set-backup-hint">Os dados ficam neste aparelho e podem ser sincronizados manualmente com sua pasta privada Vida+ no Google Drive.${db.meta.lastBackupAt ? ` Último backup exportado: ${esc(humanDate(db.meta.lastBackupAt))}.` : ''}</p>
     </div>

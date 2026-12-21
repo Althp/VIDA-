@@ -427,6 +427,11 @@ Refinar a transparência solicitada pelo proprietário: cartões 30% claros e 34
 
 **Publicação 1.10.3 confirmada:** PR #61 integrado, CI #103 e deploy Pages #62 concluídos (401/401 verificações). Validação física pendente.
 
+### Prioridade 21 — Auditoria visual (candidata 1.10.5)
+- Revisão da interface observada em produção: gráficos, metas, extrato, fechamento, projeção, inteligência, início e formulários.
+- Regredientes de geometria com dados fictícios nas 5 áreas, 8 abas de finanças, claro/escuro em desktop e mobile. Validar evidências do CI; iPhone físico pendente.
+- Schema V4, dados, sincronização e bloqueio de ativação V5 preservados. Não publicar sem autorização e evidências.
+
 ### Prioridade 20 — Densidade adaptativa no PC (candidata 1.10.4)
 
 Corrigir lacunas observadas nas capturas de início e resumo financeiro: largura integral por padrão, pareamento somente de vizinhos compactos no início ou gráficos preenchidos no resumo; preservar a ordem e visibilidade personalizadas dos cartões. Estados vazios horizontais, indicadores fluidos, gráficos com altura proporcional limitada e identificação de meses com zero movimentações, listas de recorrências e lançamentos que se expandem conforme a largura disponível. Escopo exclusivo de PC para alterações de layout, sem ocultar controles ou comprometer toque. V4 ativo e V5 desativada; sem alteração de persistência ou sincronização. CI #104 verde (403/403); autorização explícita em 21/12/2026, publicar somente após novo CI verde. Verificações físicas pendentes.

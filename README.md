@@ -4,6 +4,8 @@ Site (PWA): **https://althp.github.io/VIDA-/** — repo: `Althp/VIDA-` (público
 
 **Produção: VIDA+ 1.10.3 — vidro mais leve.** PR #61 integrado, CI #103 verde e deploy Pages #62 concluído (401/401 verificações); V4 ativo, V5 desativada. Verificações físicas pendentes.
 
+**Candidata 1.10.5 — auditoria visual:** gráficos lado a lado quando ambos preenchidos, metas fluidas, filtros compactos, fechamento com semântica correta, projeção com escala monetária, alertas legíveis e diálogos de PC centralizados. Schema V4 e V5 desativada; publicação bloqueada até validação e autorização.
+
 **Candidata 1.10.4 — densidade adaptativa no PC:** cartões isolados em largura integral, agenda/metas compactas pareadas somente quando adjacentes, indicadores em linha com quebra responsiva, gráficos alinhados com altura limitada e meses sem movimento identificados como zero, contas fixas e lançamentos recentes fluidos. Estados vazios compactos com ações preservadas. Sem alteração dos dados; CI #104 verde (403/403), autorização explícita em 21/12/2026, condicionada a novo CI e deploy. Verificações físicas pendentes.
 
 App completo em HTML/CSS/JS (mobile-first, em português) empacotado para iOS com Capacitor. Os dados ficam no aparelho (`localStorage`) e podem ser sincronizados opcionalmente com uma pasta privada do Google Drive.

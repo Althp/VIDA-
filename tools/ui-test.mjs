@@ -880,6 +880,7 @@ await check('P20: resumo distingue gráficos preenchidos de estados vazios sem m
     const body=template.content;
     assert(Array.from(body.querySelectorAll('[data-summary-panel]'),x=>x.dataset.summaryPanel).join(',')==='categories,history,rules,recent','ordem original alterada');
     assert(body.querySelector('[data-summary-panel="categories"] .donut-svg'),'categorias ausentes');
+    assert(body.querySelectorAll('.summary-paired').length===2,'marca explícita de pareamento ausente');
     assert(body.querySelectorAll('[data-summary-panel="history"]  .bars-svg .chart-month-label').length===6,'meses omitidos');
     assert(body.querySelectorAll('[data-summary-panel="history"] .chart-zero-label').length===4,'meses sem movimento não identificados');
     assert(body.querySelector('[data-summary-panel="rules"] [data-fin-act="rules"]'),'controle de recorrências ausente');
@@ -887,10 +888,26 @@ await check('P20: resumo distingue gráficos preenchidos de estados vazios sem m
     run("state.finMonth='2024-01'");
     template.innerHTML=run('finResumoHTML()');
     assert(template.content.querySelector('[data-summary-panel="categories"] .empty'),'estado vazio ausente');
+    assert(!template.content.querySelector('.summary-paired'),'estado vazio pareado indevidamente');
     assert(!template.content.querySelector('[data-summary-panel="history"] .bars-svg, [data-summary-panel="history"] .chart-legend'),'gráfico sem dados');
     assert(template.content.querySelector('[data-summary-panel="recent"] [data-fin-act="new-tx"]'),'ação para lançar ausente');
     assert(run('JSON.stringify(db)')===before,'renderização alterou dados');
   } finally {run('state.finMonth='+JSON.stringify(month));}
+});
+await check('P21: fechamento mensal sinaliza despesas corretamente, data localizada e projeção com escala',async()=>{
+  run(`db=defaultDB();db.transactions=[
+    {id:'old-exp',type:'expense',accountId:'acc-bank',categoryId:'cat-food',amount:100,date:'2025-02-01'},
+    {id:'new-exp',type:'expense',accountId:'acc-bank',categoryId:'cat-food',amount:300,date:'2025-03-01'}];
+    state.finMonth='2025-03';state.finTab='fechamentos';switchTab('finance')`);
+  const before=run('JSON.stringify(db)');
+  assert($$('.comparison-row')[1].querySelector('strong').classList.contains('neg'),'aumento de despesa deve ser negativo');
+  assert($$('.comparison-row')[0].querySelector('strong').classList.contains('neutral'),'variação zero não é positiva');
+  assert($('.comparison-balance > strong').textContent.includes('31/03/2025'),'data exibida em ISO');
+  assert(run("displayDateBR('2025-03-02')")==='02/03/2025','data visual incorreta');
+  run("state.finTab='projecao';renderFinBody()");
+  assert($$('.projection-scale span').length===3,'escala de saldo ausente');
+  assert($('.projection-chart').getAttribute('aria-label').includes('escala'),'escala inacessível');
+  assert(run('JSON.stringify(db)')===before,'renderização modificou dados');
 });
 let fail = 0;
 for (const r of results) {

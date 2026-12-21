@@ -317,11 +317,11 @@ function finClosingsHTML() {
   const mk = state.finMonth || currentMonth();
   const balances = accountBalancesAt(date);
   const closings = new Map(db.accountClosings.map((record) => [record.id, record]));
-  return `<section class="card close-card">
+  return `<section class="card close-card daily-close">
     <div class="section-head"><div><p class="eyebrow">Conferência por banco</p><h2>Fechamento diário</h2></div></div>
     <p class="hint">Informe o saldo real de cada conta no fim do dia. Compare com o saldo calculado pelos lançamentos até essa data.</p>
-    <label class="field-label" for="fin-close-date">Data da conferência</label>
-    <input class="input" id="fin-close-date" type="date" value="${esc(date)}" max="${todayISO()}">
+    <label class="field-label" for="fin-close-date">Data da conferência · ${esc(displayDateBR(date))}</label>
+    <input class="input" id="fin-close-date" lang="pt-BR" type="date" value="${esc(date)}" max="${todayISO()}">
     <div class="close-account-list">${db.accounts.map((a) => {
       const id = `close:${date}:${a.id}`;
       const record = closings.get(id);
@@ -338,7 +338,7 @@ function finClosingsHTML() {
     <button class="btn primary block" type="button" data-close-save>Salvar fechamento do dia</button>
     <p class="hint close-note">Uma diferença aponta a conta e o valor a revisar. O app não identifica qual lançamento está faltando sem importar o extrato; nenhum lançamento será criado automaticamente.</p>
   </section>
-  <section class="card close-card">
+  <section class="card close-card monthly-close">
     <div class="section-head"><div><p class="eyebrow">Visão comparativa</p><h2>Fechamento mensal</h2></div></div>
     ${finMonthNavHTML()}
     ${monthlyComparisonHTML(mk)}
@@ -433,24 +433,25 @@ function cashProjection(days) {
 }
 
 function projectionChart(data) {
-  const width = 320;
-  const height = 116;
-  const pad = 8;
-  const values = data.points.map((point) => point.total);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const span = Math.max(1, max - min);
-  const points = values.map((value, index) => {
-    const x = pad + (index / Math.max(1, values.length - 1)) * (width - pad * 2);
-    const y = height - pad - ((value - min) / span) * (height - pad * 2);
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  });
-  return `<svg class="projection-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Projeção do saldo total nos próximos ${data.days} dias">
-    <line x1="${pad}" y1="${height - pad}" x2="${width - pad}" y2="${height - pad}" class="projection-axis"></line>
-    <polyline points="${points.join(' ')}" class="projection-line"></polyline>
-    <circle cx="${points[0].split(',')[0]}" cy="${points[0].split(',')[1]}" r="3" class="projection-dot"></circle>
-    <circle cx="${points[points.length - 1].split(',')[0]}" cy="${points[points.length - 1].split(',')[1]}" r="3" class="projection-dot"></circle>
-  </svg>`;
+  const width = 320, height = 116, pad = 5;
+  const values = data.points.map(point => point.total);
+  // Include zero as a reference to avoid visually exaggerating small changes.
+  let min = Math.min(0, ...values), max = Math.max(0, ...values);
+  if (min === max) max = 100;
+  const span = max - min;
+  const y = value => height - pad - (value - min) / span * (height - pad * 2);
+  const points = values.map((value, index) =>
+    `${(pad + index / Math.max(1, values.length - 1) * (width - pad * 2)).toFixed(1)},${y(value).toFixed(1)}`);
+  const ticks = [max, (min + max) / 2, min];
+  return `<div class="projection-plot">
+    <div class="projection-scale" aria-hidden="true">${ticks.map(t => `<span>${esc(fmtMoney(Math.round(t)))}</span>`).join('')}</div>
+    <svg class="projection-chart" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="Projeção do saldo total nos próximos ${data.days} dias, escala de ${esc(fmtMoney(min))} a ${esc(fmtMoney(max))}">
+      ${ticks.map(t => `<line x1="${pad}" y1="${y(t)}" x2="${width-pad}" y2="${y(t)}" class="projection-axis"></line>`).join('')}
+      ${min < 0 && max > 0 && !ticks.includes(0) ? `<line x1="${pad}" y1="${y(0)}" x2="${width-pad}" y2="${y(0)}" class="projection-zero"></line>` : ''}
+      <polyline points="${points.join(' ')}" class="projection-line"></polyline>
+    </svg>
+    <div class="projection-chart-labels"><span>Hoje</span><span>${esc(displayDateBR(data.endDate))}</span></div>
+  </div>`;
 }
 
 function finCashProjectionHTML() {
@@ -492,7 +493,6 @@ function finCashProjectionHTML() {
         <div><span>Menor saldo previsto</span><b class="${data.lowest.total < 0 ? 'neg' : ''}">${esc(fmtMoney(data.lowest.total))}</b><small>${esc(humanDate(data.lowest.date))}</small></div>
       </div>
       ${projectionChart(data)}
-      <div class="projection-chart-labels"><span>Hoje</span><span>${esc(humanDate(data.endDate))}</span></div>
     </section>
     <section class="card projection-accounts-card">
       <div class="section-head"><h3 class="section-title">${icon('wallet')}Saldo estimado por conta</h3></div>
@@ -562,12 +562,16 @@ function monthlyComparisonHTML(mk) {
   const now = monthlyPeriodTotals(mk, cutoff);
   const before = monthlyPeriodTotals(priorMk, current ? Math.min(cutoff, daysInMonth(priorMk)) : daysInMonth(priorMk));
   const delta = (a, b) => a - b;
-  const metric = (label, a, b) => `<div class="comparison-row"><span>${label}</span><b>${esc(fmtMoney(a))}</b><span class="comparison-prev">${esc(fmtMoney(b))} no período anterior</span><strong class="${delta(a, b) < 0 ? 'neg' : 'pos'}">${delta(a, b) > 0 ? '+' : ''}${esc(fmtMoney(delta(a, b)))}</strong></div>`;
+  const metric = (label, a, b, expense = false) => {
+    const change = delta(a, b);
+    const tone = change === 0 ? 'neutral' : (expense ? change < 0 : change > 0) ? 'pos' : 'neg';
+    return `<div class="comparison-row"><span>${label}</span><b>${esc(fmtMoney(a))}</b><span class="comparison-prev">${esc(fmtMoney(b))} no período anterior</span><strong class="${tone}">${change > 0 ? '+' : ''}${esc(fmtMoney(change))}</strong></div>`;
+  };
   const endDate = `${mk}-${pad2(cutoff)}`;
   const balances = accountBalancesAt(endDate);
   return `<p class="hint">${current ? `Comparando os dias 1 a ${cutoff} com o mesmo período do mês anterior.` : 'Comparando o mês completo com o mês anterior.'}</p>
-    <div class="comparison-list">${metric('Receitas', now.income, before.income)}${metric('Despesas', now.expense, before.expense)}${metric('Resultado', now.net, before.net)}</div>
-    <div class="comparison-balance"><strong>Saldos calculados em ${esc(endDate)}</strong>${db.accounts.map((a) => `<div class="list-row"><span>${esc(a.name)}</span><b>${esc(fmtMoney(balances.get(a.id)))}</b></div>`).join('')}</div>`;
+    <div class="comparison-list">${metric('Receitas', now.income, before.income)}${metric('Despesas', now.expense, before.expense, true)}${metric('Resultado', now.net, before.net)}</div>
+    <div class="comparison-balance"><strong>Saldos calculados em ${esc(displayDateBR(endDate))}</strong>${db.accounts.map((a) => `<div class="list-row"><span>${esc(a.name)}</span><b>${esc(fmtMoney(balances.get(a.id)))}</b></div>`).join('')}</div>`;
 }
 
 function finMonthNavHTML() {
@@ -715,7 +719,7 @@ function finResumoHTML() {
       </div>
     </div>
 
-    <div class="section" data-summary-panel="categories">
+    <div class="section${byCat.rows.length && hasBars ? ' summary-paired' : ''}" data-summary-panel="categories">
       <div class="section-head">
         <h3 class="section-title">${icon('chart')}Gastos por categoria</h3>
       </div>
@@ -725,7 +729,7 @@ function finResumoHTML() {
       </div>
     </div>
 
-    <div class="section" data-summary-panel="history">
+    <div class="section${byCat.rows.length && hasBars ? ' summary-paired' : ''}" data-summary-panel="history">
       <div class="section-head">
         <h3 class="section-title">${icon('activity')}Receitas x despesas</h3>
         <span class="sub">últimos 6 meses</span>
@@ -873,8 +877,8 @@ function txnPeriodHTML() {
   return `${custom ? `<div class="month-nav txn-custom-period"><strong>${esc(humanDate(from))} a ${esc(humanDate(to))}</strong><button type="button" class="btn ghost small" data-txn-period-reset>Voltar ao mês</button></div>` : finMonthNavHTML()}
     <section class="card txn-period-controls">
       <div class="txn-period-fields">
-        <label class="field-label" for="txn-from">Data inicial<input class="input" id="txn-from" type="date" value="${esc(from)}"></label>
-        <label class="field-label" for="txn-to">Data final<input class="input" id="txn-to" type="date" value="${esc(to)}"></label>
+        <label class="field-label" for="txn-from">Data inicial<input lang="pt-BR" class="input" id="txn-from" type="date" value="${esc(from)}"></label>
+        <label class="field-label" for="txn-to">Data final<input lang="pt-BR" class="input" id="txn-to" type="date" value="${esc(to)}"></label>
         <button class="btn ghost" type="button" data-txn-period-apply>Aplicar período</button>
       </div>
       <p class="hint" role="status" id="txn-period-error"></p>
@@ -894,7 +898,7 @@ function finTransacoesHTML() {
     <div class="chips no-scrollbar" id="txn-filters">
       ${filters.map(([k, l]) => `<button class="chip ${state.txnFilter === k ? 'active' : ''}" type="button" data-txn-filter="${k}" aria-pressed="${state.txnFilter === k}">${l}</button>`).join('')}
     </div>
-    ${!ISOLATED_V5_APP ? `<div class="txn-account-filter"><label class="field-label" for="txn-account">Conta</label><div class="txn-filter-controls"><select class="input" id="txn-account"><option value="">Todas as contas</option>${db.accounts.map(a => `<option value="${esc(a.id)}" ${state.txnAccount === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select><button class="btn ghost small" type="button" data-txn-clear>Limpar filtros</button></div><label class="field-label" for="txn-category">Categoria</label><select class="input" id="txn-category"><option value="">Todas as categorias</option>${db.categories.map(c=>`<option value="${esc(c.id)}" ${state.txnCategory===c.id?'selected':''}>${esc(c.name)} · ${c.type==='income'?'Receita':'Despesa'}</option>`).join('')}</select></div>` : ''}
+    ${!ISOLATED_V5_APP ? `<div class="txn-account-filter"><div class="txn-filter-field"><label class="field-label" for="txn-account">Conta</label><div class="txn-filter-controls"><select class="input" id="txn-account"><option value="">Todas as contas</option>${db.accounts.map(a => `<option value="${esc(a.id)}" ${state.txnAccount === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select><button class="btn ghost small" type="button" data-txn-clear>Limpar filtros</button></div></div><div class="txn-filter-field"><label class="field-label" for="txn-category">Categoria</label><select class="input" id="txn-category"><option value="">Todas as categorias</option>${db.categories.map(c=>`<option value="${esc(c.id)}" ${state.txnCategory===c.id?'selected':''}>${esc(c.name)} · ${c.type==='income'?'Receita':'Despesa'}</option>`).join('')}</select></div></div>` : ''}
     <div class="txn-tools"><button class="link-btn" type="button" data-fin-act="templates">${icon('layers')}Modelos</button><button class="link-btn" type="button" data-fin-act="export-csv">${icon('download')}${ISOLATED_V5_APP?'Exportar CSV':'Exportar tudo'}</button>${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-txn-export-filtered>Exportar filtrados</button>':''}</div>
     <div id="txn-list">${txnListHTML()}</div>`;
 }
@@ -1102,7 +1106,7 @@ function openTransactionSheet(opts = {}) {
     </div>
     <div class="form-row">
       <label class="field-label" for="tx-date">Data</label>
-      <input class="input" id="tx-date" type="date" value="${esc(form.date)}">
+      <input class="input" id="tx-date" lang="pt-BR" type="date" value="${esc(form.date)}">
     </div>
     <div class="form-row" id="tx-inst-row" style="${existing || form.type === 'transfer' ? 'display:none' : ''}">
       <label class="field-label" for="tx-inst">Parcelas</label>
