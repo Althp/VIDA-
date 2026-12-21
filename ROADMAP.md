@@ -419,6 +419,12 @@ Evolução do workspace PC: atalhos Ctrl/Cmd+K preservam campos de texto, rascun
 
 Intervalo de datas explicitamente aplicado e validado, categoria combinável com os filtros atuais, retorno ao mês, totais da seleção completa (transferências neutras e valores inválidos sinalizados), CSV filtrado com proteção de fórmulas e exportação integral anterior preservada. Não criar novas estruturas de persistência nem alterar schema, pagamentos ou sincronização. V4 ativo, V5 desativada; CI #100 verde (400/400); publicação V4 1.10.2 autorizada em 21/12/2026, condicionada à revalidação e deploy; verificações físicas pendentes.
 
+**1.10.2:** PR #60 integrado, CI #101 verde (400/400), deploy Pages #61 concluído (400/400 verificações); verificações físicas pendentes.
+
+### Prioridade 19 — Vidro mais leve (candidata 1.10.3)
+
+Refinar a transparência solicitada pelo proprietário: cartões 30% claros e 34% escuros; barras 84% com contraste mínimo 4,5:1 nos cenários testados; iluminação ampla em PC com ponteiro fino, sem novos desfoques nos cartões; folhas, campos, avisos críticos e ações mantêm superfícies existentes. Respeitar contraste forçado e redução de transparência. Sem alteração funcional, de dados, schema ou V5. CI #102 verde (401/401); autorização específica em 21/12/2026, publicar somente após novo CI verde.
+
 ## Entregas adicionais já realizadas
 
 - [x] **Busca global (1.5.6):** pesquisar transações, compromissos e tarefas em uma única interface e abrir o item selecionado.

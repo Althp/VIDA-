@@ -5,7 +5,7 @@
   --card-2: #f5f5fb;
   --text: #18233c;
   --text-2: #3d4960;
-  --muted: #505d75;
+  --muted: #46536a;
   --line: rgba(79, 85, 131, 0.19);
   --fill: rgba(76, 88, 145, 0.09);
   --fill-2: rgba(76, 88, 145, 0.18);
@@ -889,8 +889,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   --aurora-hero: linear-gradient(135deg, #4d48b6 0%, #6448b8 58%, #7954ae 100%);
   --aurora-green-solid: #187448;
   --aurora-red-solid: #ad2846;
-  --aurora-glass: rgba(248, 247, 255, 0.86);
-  --glass-surface: rgba(255, 255, 255, 0.52);
+  --aurora-glass: rgba(248, 247, 255, 0.84);
+  --glass-surface: rgba(255, 255, 255, 0.30);
   --glass-highlight: rgba(255, 255, 255, 0.72);
   --aurora-edge: rgba(255, 255, 255, 0.92);
   --aurora-control: #7d89a6;
@@ -906,8 +906,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --aurora-glass: rgba(35, 38, 60, 0.86);
-  --glass-surface: rgba(36, 38, 61, 0.54);
+    --aurora-glass: rgba(35, 38, 60, 0.84);
+  --glass-surface: rgba(36, 38, 61, 0.34);
   --glass-highlight: rgba(197, 190, 245, 0.23);
     --aurora-edge: rgba(197, 190, 245, 0.18);
     --aurora-control: #78829e;
@@ -919,8 +919,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --aurora-glass: rgba(35, 38, 60, 0.86);
-  --glass-surface: rgba(36, 38, 61, 0.54);
+  --aurora-glass: rgba(35, 38, 60, 0.84);
+  --glass-surface: rgba(36, 38, 61, 0.34);
   --glass-highlight: rgba(197, 190, 245, 0.23);
   --aurora-edge: rgba(197, 190, 245, 0.18);
   --aurora-control: #78829e;
@@ -1597,4 +1597,36 @@ body {
 }
 @media (max-width: 360px) {
   .txn-period-fields { grid-template-columns: minmax(0,1fr); }
+}
+
+/* VIDA+ 1.10.3 — vidro mais leve, com superfícies sólidas de segurança. */
+@supports ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
+  @media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+    body {
+      background-image: radial-gradient(ellipse at 92% 0%, var(--aurora-glow-a), transparent 65%),
+                        radial-gradient(ellipse at 0% 45%, var(--aurora-glow-b), transparent 65%);
+      background-size: 100% max(100vh, 1100px);
+    }
+    #app.aurora-desktop-ready .aurora-desktop-header {
+      -webkit-backdrop-filter: saturate(130%) blur(22px);
+      backdrop-filter: saturate(130%) blur(22px);
+    }
+  }
+  .card:where(:not(.hero, .projection-hero, .finance-integrity, .backup-nudge)),
+  .tile, .quick-btn, .acc-card:where(:not(.acc-add)), .goal-card,
+  .event-row, .task-list, .txn-list-card, .msg:not(.user) .msg-bubble {
+    box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow);
+  }
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  body { background-image: none; }
+  #app.aurora-desktop-ready #view-assistant.active { background-image: none; }
+  #app.aurora-desktop-ready .aurora-desktop-header {
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  .card:where(:not(.hero, .projection-hero, .finance-integrity, .backup-nudge)),
+  .tile, .quick-btn, .acc-card:where(:not(.acc-add)), .goal-card,
+  .event-row, .task-list, .txn-list-card, .msg:not(.user) .msg-bubble {
+    box-shadow: none;
+  }
 }

@@ -28,7 +28,7 @@ test('opaque fallback, focus, reduced-motion and zoom remain available',()=>{
   assert.doesNotMatch(html,/user-scalable\s*=\s*no|maximum-scale\s*=\s*1/);
 });
 test('foundation does not activate V5 or compromise V4 release policy',()=>{
-  assert.equal(policy.activeSchema,4);assert.equal(policy.activationEnabled,false);assert.equal(policy.physicalChecksConfirmed,false);if(policy.status==='approved-v4-pending-physical'){assert.equal(policy.version,'1.10.2');assert.equal(policy.distributionAuthorized,true);assert.equal(policy.physicalExceptionVersion,policy.version);assert.equal(policy.physicalExceptionAccepted,true);}else{assert.equal(policy.status,'prepared');assert.equal(policy.distributionAuthorized,false);assert.equal(policy.physicalExceptionVersion,undefined);assert.equal(policy.physicalExceptionAccepted,undefined);}
+  assert.equal(policy.activeSchema,4);assert.equal(policy.activationEnabled,false);assert.equal(policy.physicalChecksConfirmed,false);if(policy.status==='approved-v4-pending-physical'){assert.equal(policy.version,'1.10.3');assert.equal(policy.distributionAuthorized,true);assert.equal(policy.physicalExceptionVersion,policy.version);assert.equal(policy.physicalExceptionAccepted,true);}else{assert.equal(policy.status,'prepared');assert.equal(policy.distributionAuthorized,false);assert.equal(policy.physicalExceptionVersion,undefined);assert.equal(policy.physicalExceptionAccepted,undefined);}
   assert.match(html,/href="styles.css"/);
   assert.doesNotMatch(css,/@import\s+url\s*\(/i);
 });
@@ -76,15 +76,15 @@ test('VIDA+ transparent cards and bars retain readable contrast across both them
   assert.deepEqual(rgba(d,'aurora-glass'),rgba(auto,'aurora-glass'));
   for(const [tokens,theme] of [[light,l],[dark,d]]){
     const surface=rgba(theme,'glass-surface'),bar=rgba(theme,'aurora-glass'),glows=block(theme);
-    assert.ok(surface[3]>=.45&&surface[3]<=.60,'card translucency');
-    assert.ok(bar[3]>=.80&&bar[3]<=.88,'bar translucency');
+    assert.ok(surface[3]>=.28&&surface[3]<=.35,'card translucency');
+    assert.ok(bar[3]>=.83&&bar[3]<=.85,'bar translucency');
     for(const under of [tokens.bg,glows['aurora-glow-a'],glows['aurora-glow-b']]){
       const bg=composite(surface,under);
       for(const fg of ['text','text-2','muted','accent','green','red','orange','blue'])assert.ok(contrast(tokens[fg],bg)>=4.5,fg+' / '+bg);
     }
     for(const under of ['#000000','#ffffff']){
       const bg=composite(bar,under);
-      for(const fg of ['text','text-2','accent'])assert.ok(contrast(tokens[fg],bg)>=4.5,fg+' / '+bg);
+      for(const fg of ['text','text-2','muted','accent'])assert.ok(contrast(tokens[fg],bg)>=4.5,fg+' / '+bg);
     }
   }
 });
@@ -119,4 +119,13 @@ test('desktop refinement exposes all controls and keeps accessible financial, ca
   assert.match(pc,/\.intel-recurring[^}]*grid-column: 1 \/ -1/);
   assert.match(pc,/\.cal-day[^}]*min-height: clamp\(56px, 5.3vw, 80px\)/);
   assert.match(pc,/#txn-list \.txn-main[^}]*grid-template-columns/);
+});
+
+test('lighter glass uses desktop-only workspace lighting and keeps system accessibility overrides',()=>{
+  const style=css.split('/* VIDA+ 1.10.3')[1];
+  assert.match(style,/@media \(min-width: 1024px\) and \(hover: hover\) and \(pointer: fine\)/);
+  assert.match(style,/background-size: 100% max\(100vh, 1100px\)/);
+  assert.match(style,/prefers-reduced-transparency: reduce[\s\S]+background-image: none/);
+  assert.match(style,/forced-colors: active[\s\S]+backdrop-filter: none/);
+  assert.doesNotMatch(style,/\bopacity\s*:|\.input\s*\{|\.sheet\s*\{/);
 });
