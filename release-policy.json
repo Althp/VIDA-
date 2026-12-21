@@ -1,11 +1,9 @@
 {
-  "version": "1.10.2",
-  "status": "approved-v4-pending-physical",
+  "version": "1.10.3",
+  "status": "prepared",
   "activeSchema": 4,
   "activationEnabled": false,
-  "distributionAuthorized": true,
+  "distributionAuthorized": false,
   "physicalChecksConfirmed": false,
-  "approvalReference": "Autorização explícita do proprietário em 21/12/2026 — publicação V4 1.10.2; validação física permanece pendente conforme histórico e PR #60.",
-  "physicalExceptionAccepted": true,
-  "physicalExceptionVersion": "1.10.2"
+  "approvalReference": null
 }
