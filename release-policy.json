@@ -1,9 +1,11 @@
 {
   "version": "1.9.6",
-  "status": "prepared",
+  "status": "approved-v4-pending-physical",
   "activeSchema": 4,
   "activationEnabled": false,
-  "distributionAuthorized": false,
+  "distributionAuthorized": true,
   "physicalChecksConfirmed": false,
-  "approvalReference": null
+  "approvalReference": "Proprietário autorizou explicitamente a publicação da versão 1.9.6 Aurora em 21/12/2026 (PR #54), mantendo schema V4, todos os dados preservados, V5 desativada e validação física iPhone pendente.",
+  "physicalExceptionAccepted": true,
+  "physicalExceptionVersion": "1.9.6"
 }

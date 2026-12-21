@@ -588,4 +588,4 @@ Execução em branches isoladas e PRs com revisão, sem merge pelo agente. 7A–
 
 - Incidente no iPhone: HTTP 503 por cache incompleto; a antiga rotina não tentava recuperação pela rede.
 - Correção: precache integral verificado por SHA-256, reparo de recursos ausentes/contaminados da própria versão, recuperação visual, preservação do cache estável anterior, verificação de atualização sem ativação forçada, e recuperação legada via recover.html.
-- V4 e chaves de armazenamento preservados; V5 desativada; sem limpeza da base do aparelho. Publicação bloqueada até validação e autorização específica; validação física iPhone/PWA permanece pendente.
+- V4 e chaves de armazenamento preservados; V5 desativada; sem limpeza da base do aparelho. CI #86 aprovado (370/370 verificações); autorização específica da publicação 1.9.6 V4 concedida em 21/12/2026, com exceção estrita para verificações físicas pendentes. Publicação condicionada ao novo CI, preflight e deploy bem-sucedidos. V5 permanece desativada.

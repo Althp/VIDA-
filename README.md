@@ -2,7 +2,7 @@
 
 Site (PWA): **https://althp.github.io/VIDA-/** — repo: `Althp/VIDA-` (público).
 
-**Versão candidata 1.9.6 — produtividade e recuperação PWA:** atalhos diretos de lançamento, filtros de conta e área, busca por múltiplas palavras e exibição progressiva de transações. **Produção: 1.9.4** (PR #53, deploy 50696704760 concluído). V4 ativo, migração V5 desativada, distribuição da 1.9.6 bloqueada até aprovação e verificações físicas pendentes.
+**Versão 1.9.6 Aurora — produtividade e recuperação PWA:** atalhos diretos de lançamento, filtros de conta e área, busca por múltiplas palavras e exibição progressiva de transações. Publicação V4 da 1.9.6 explicitamente autorizada pelo proprietário em 21/12/2026 (PR #54), condicionada ao CI, preflight e deploy bem-sucedidos. Verificação física no iPhone permanece pendente; V4 ativo e V5 desativada. Confirme a versão servida no endereço do PWA.
 
 App completo em HTML/CSS/JS (mobile-first, em português) empacotado para iOS com Capacitor. Os dados ficam no aparelho (`localStorage`) e podem ser sincronizados opcionalmente com uma pasta privada do Google Drive.
 
