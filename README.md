@@ -2,9 +2,9 @@
 
 Site (PWA): **https://althp.github.io/VIDA-/** — repo: `Althp/VIDA-` (público).
 
-**Produção: VIDA+ 1.9.6 — produtividade e recuperação PWA.** PR #54 integrado, CI #88 e deploy Pages #55 concluídos (370/370 verificações). Recuperação no iPhone confirmada pelo proprietário em 21/12/2026; demais verificações físicas pendentes. V4 ativo e V5 desativada.
+**Produção: VIDA+ 1.9.7 — Inteligência financeira.** PR #55 integrado, CI #91 e deploy Pages #56 concluídos (390/390 verificações). V4 ativo e V5 desativada; verificações físicas 1.9.7 pendentes. A marca oficial é VIDA+.
 
-**VIDA+ 1.9.7 — publicação autorizada:** prioridade 13 — Inteligência financeira implementada em V4 no PR #55: patrimônio financeiro registrado, comparação de categorias, recorrências inferidas, alertas, relatórios interativos com CSV e consultas do Assessor. A marca oficial é simplesmente VIDA+; o visual existente permanece. CI #90 aprovado (390/390); publicação V4 expressamente autorizada em 21/12/2026, condicionada à revalidação CI/preflight e deploy. Validação física da candidata permanece pendente. [Métodos e limites](docs/INTELIGENCIA-FINANCEIRA-V4.md).
+**1.9.8 — Revisão financeira, publicação autorizada:** próxima melhoria V4: diagnóstico acionável, filtros, identificação de todos os registros com IDs ambíguos, navegação segura para edição manual. Sem nova persistência; CI #92 verde (392/392); publicação V4 autorizada em 21/12/2026, condicionada à revalidação e deploy. Validação física pendente.
 
 App completo em HTML/CSS/JS (mobile-first, em português) empacotado para iOS com Capacitor. Os dados ficam no aparelho (`localStorage`) e podem ser sincronizados opcionalmente com uma pasta privada do Google Drive.
 
@@ -12,7 +12,7 @@ App completo em HTML/CSS/JS (mobile-first, em português) empacotado para iOS co
 
 - **Início**: saldo total, receitas/despesas do mês, insights automáticos, ações rápidas, próximos 7 dias (eventos, tarefas e contas fixas), metas e acesso ao assessor.
 - **Finanças**: contas (corrente, dinheiro, poupança), transações (despesa, receita, transferência) com parcelamento (até 24x, com edição/exclusão da compra inteira e indicação "Parcela i/n"), busca e filtros, exportação CSV (com coluna Parcela), orçamentos por categoria, metas de economia com depósitos, contas fixas recorrentes, fechamento diário por conta e comparação mensal, modelos reutilizáveis de receita/despesa e projeções de caixa de 30/90 dias.
-- **Inteligência financeira (candidata 1.9.7)**: Finanças → Inteligência, com saldo líquido registrado, gráficos de evolução e comparação de categorias, filtros, padrões de gastos recorrentes, alertas baseados em registros e exportação do relatório; Assessor atende consultas locais sobre os indicadores. Sem integração bancária, nova persistência ou migração.
+- **Inteligência financeira (1.9.7)**: Finanças → Inteligência, com saldo líquido registrado, gráficos de evolução e comparação de categorias, filtros, padrões de gastos recorrentes, alertas baseados em registros e exportação do relatório; Assessor atende consultas locais sobre os indicadores. Sem integração bancária, nova persistência ou migração.
 - **Agenda**: calendário mensal, eventos com horário, local, cor, observações e lembretes (notificação nativa no iOS), tarefas e contas fixas do dia.
 - **Tarefas**: adição rápida, filtros (abertas, hoje, próximas, concluídas), prazos, hora e prioridade.
 - **Assessor**: chat em linguagem natural. Exemplos:
