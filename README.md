@@ -4,7 +4,7 @@ Site (PWA): **https://althp.github.io/VIDA-/** — repo: `Althp/VIDA-` (público
 
 **Produção: VIDA+ 1.10.1 — busca global e produtividade.** PR #59 integrado, CI #99 verde e deploy Pages #60 concluído (398/398 verificações); V4 ativo, V5 desativada; verificações físicas pendentes.
 
-**Candidata 1.10.2 — extrato aprimorado:** intervalo de datas e categoria combináveis com conta, tipo e busca; totais calculados sobre todos os registros da seleção com transferências neutras; CSV filtrado separado da exportação integral. Somente leitura, nenhuma configuração persistente e nenhuma autorização de publicação.
+**Candidata 1.10.2 — extrato aprimorado:** intervalo de datas e categoria combináveis com conta, tipo e busca; totais calculados sobre todos os registros da seleção com transferências neutras; CSV filtrado separado da exportação integral. Somente leitura, nenhuma configuração persistente. CI #100 verde (400/400), publicação autorizada em 21/12/2026, condicionada a novo CI e deploy; verificações físicas pendentes.
 
 App completo em HTML/CSS/JS (mobile-first, em português) empacotado para iOS com Capacitor. Os dados ficam no aparelho (`localStorage`) e podem ser sincronizados opcionalmente com uma pasta privada do Google Drive.
 

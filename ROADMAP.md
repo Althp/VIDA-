@@ -417,7 +417,7 @@ Evolução do workspace PC: atalhos Ctrl/Cmd+K preservam campos de texto, rascun
 
 ### Prioridade 18 — Extrato personalizado (candidata 1.10.2)
 
-Intervalo de datas explicitamente aplicado e validado, categoria combinável com os filtros atuais, retorno ao mês, totais da seleção completa (transferências neutras e valores inválidos sinalizados), CSV filtrado com proteção de fórmulas e exportação integral anterior preservada. Não criar novas estruturas de persistência nem alterar schema, pagamentos ou sincronização. V4 ativo, V5 desativada; publicação depende de CI e aprovação específica.
+Intervalo de datas explicitamente aplicado e validado, categoria combinável com os filtros atuais, retorno ao mês, totais da seleção completa (transferências neutras e valores inválidos sinalizados), CSV filtrado com proteção de fórmulas e exportação integral anterior preservada. Não criar novas estruturas de persistência nem alterar schema, pagamentos ou sincronização. V4 ativo, V5 desativada; CI #100 verde (400/400); publicação V4 1.10.2 autorizada em 21/12/2026, condicionada à revalidação e deploy; verificações físicas pendentes.
 
 ## Entregas adicionais já realizadas
 
