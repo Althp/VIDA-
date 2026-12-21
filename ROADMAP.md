@@ -425,6 +425,12 @@ Intervalo de datas explicitamente aplicado e validado, categoria combinável com
 
 Refinar a transparência solicitada pelo proprietário: cartões 30% claros e 34% escuros; barras 84% com contraste mínimo 4,5:1 nos cenários testados; iluminação ampla em PC com ponteiro fino, sem novos desfoques nos cartões; folhas, campos, avisos críticos e ações mantêm superfícies existentes. Respeitar contraste forçado e redução de transparência. Sem alteração funcional, de dados, schema ou V5. CI #102 verde (401/401); autorização específica em 21/12/2026, publicar somente após novo CI verde.
 
+**Publicação 1.10.3 confirmada:** PR #61 integrado, CI #103 e deploy Pages #62 concluídos (401/401 verificações). Validação física pendente.
+
+### Prioridade 20 — Densidade adaptativa no PC (candidata 1.10.4)
+
+Corrigir lacunas observadas nas capturas de início e resumo financeiro: largura integral por padrão, pareamento somente de vizinhos compactos no início ou gráficos preenchidos no resumo; preservar a ordem e visibilidade personalizadas dos cartões. Estados vazios horizontais, indicadores fluidos, gráficos com altura proporcional limitada e identificação de meses com zero movimentações, listas de recorrências e lançamentos que se expandem conforme a largura disponível. Escopo exclusivo de PC para alterações de layout, sem ocultar controles ou comprometer toque. V4 ativo e V5 desativada; sem alteração de persistência ou sincronização. CI #104 verde (403/403); autorização explícita em 21/12/2026, publicar somente após novo CI verde. Verificações físicas pendentes.
+
 ## Entregas adicionais já realizadas
 
 - [x] **Busca global (1.5.6):** pesquisar transações, compromissos e tarefas em uma única interface e abrir o item selecionado.

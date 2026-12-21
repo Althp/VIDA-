@@ -2,9 +2,9 @@
 
 Site (PWA): **https://althp.github.io/VIDA-/** — repo: `Althp/VIDA-` (público).
 
-**Produção: VIDA+ 1.10.2 — extrato personalizado:** PR #60 integrado, CI #101 verde (400/400), deploy Pages #61 concluído (400/400 verificações). V4 ativo, V5 desativada; verificações físicas pendentes.
+**Produção: VIDA+ 1.10.3 — vidro mais leve.** PR #61 integrado, CI #103 verde e deploy Pages #62 concluído (401/401 verificações); V4 ativo, V5 desativada. Verificações físicas pendentes.
 
-**Candidata 1.10.3 — vidro mais leve:** opacidade dos cartões reduzida de 52% para 30% (claro) e de 54% para 34% (escuro); barras de 86% para 84% para preservar contraste sobre conteúdo rolado. Iluminação do fundo mais ampla no PC, realce das bordas, preferências de acessibilidade e superfícies de segurança preservadas. Sem alterações de dados; CI #102 verde (401/401); publicação autorizada em 21/12/2026, condicionada a revalidação e deploy. Verificações físicas pendentes.
+**Candidata 1.10.4 — densidade adaptativa no PC:** cartões isolados em largura integral, agenda/metas compactas pareadas somente quando adjacentes, indicadores em linha com quebra responsiva, gráficos alinhados com altura limitada e meses sem movimento identificados como zero, contas fixas e lançamentos recentes fluidos. Estados vazios compactos com ações preservadas. Sem alteração dos dados; CI #104 verde (403/403), autorização explícita em 21/12/2026, condicionada a novo CI e deploy. Verificações físicas pendentes.
 
 App completo em HTML/CSS/JS (mobile-first, em português) empacotado para iOS com Capacitor. Os dados ficam no aparelho (`localStorage`) e podem ser sincronizados opcionalmente com uma pasta privada do Google Drive.
 

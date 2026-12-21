@@ -870,6 +870,28 @@ await check('P18: datas aplicadas explicitamente e CSV filtrado sem alterar base
   $('[data-txn-clear]').click();assert(!run('txnCustomPeriod()')&&$$('#txn-list .txn-row').length===2,'limpeza não voltou ao mês');
   assert(run('JSON.stringify(db)')===before,'consulta alterou base');
 });
+
+await check('P20: resumo distingue gráficos preenchidos de estados vazios sem modificar registros',async()=>{
+  const before=run('JSON.stringify(db)'), month=run('state.finMonth');
+  const template=doc.createElement('template');
+  try {
+    run("state.finMonth='2025-03'");
+    template.innerHTML=run('finResumoHTML()');
+    const body=template.content;
+    assert(Array.from(body.querySelectorAll('[data-summary-panel]'),x=>x.dataset.summaryPanel).join(',')==='categories,history,rules,recent','ordem original alterada');
+    assert(body.querySelector('[data-summary-panel="categories"] .donut-svg'),'categorias ausentes');
+    assert(body.querySelectorAll('[data-summary-panel="history"]  .bars-svg .chart-month-label').length===6,'meses omitidos');
+    assert(body.querySelectorAll('[data-summary-panel="history"] .chart-zero-label').length===4,'meses sem movimento não identificados');
+    assert(body.querySelector('[data-summary-panel="rules"] [data-fin-act="rules"]'),'controle de recorrências ausente');
+    assert(body.querySelector('[data-summary-panel="recent"] [data-tx-id="next"]'),'lançamento recente ausente');
+    run("state.finMonth='2024-01'");
+    template.innerHTML=run('finResumoHTML()');
+    assert(template.content.querySelector('[data-summary-panel="categories"] .empty'),'estado vazio ausente');
+    assert(!template.content.querySelector('[data-summary-panel="history"] .bars-svg, [data-summary-panel="history"] .chart-legend'),'gráfico sem dados');
+    assert(template.content.querySelector('[data-summary-panel="recent"] [data-fin-act="new-tx"]'),'ação para lançar ausente');
+    assert(run('JSON.stringify(db)')===before,'renderização alterou dados');
+  } finally {run('state.finMonth='+JSON.stringify(month));}
+});
 let fail = 0;
 for (const r of results) {
   if (!r.ok) fail++;

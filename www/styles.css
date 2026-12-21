@@ -1630,3 +1630,83 @@ body {
     box-shadow: none;
   }
 }
+
+
+/* VIDA+ 1.10.4 — densidade adaptativa no PC, sem mudar ordem ou dados. */
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  #app.aurora-desktop-ready #view-home.active > *,
+  #app.aurora-desktop-ready #fin-body:has(> .net-row) > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  #app.aurora-desktop-ready #view-home > .insight-card {
+    display: flex; flex-wrap: wrap; gap: 10px 18px;
+  }
+  #app.aurora-desktop-ready #view-home > .insight-card > .insight-item {
+    flex: 1 1 230px; padding: 5px 0; min-width: 0;
+    border-bottom: 0; overflow-wrap: anywhere;
+  }
+  #app.aurora-desktop-ready #view-home > .insight-card > .insight-foot {
+    flex: 1 0 100%; flex-wrap: wrap; gap: 6px 16px;
+    border-top: 1px solid var(--line); margin-top: 0; padding-top: 8px;
+  }
+  #app.aurora-desktop-ready #view-home > [data-home-card="agenda"] > .card,
+  #app.aurora-desktop-ready #view-home > [data-home-card="goals"] > .card {
+    display: flex; flex-wrap: wrap; gap: 8px 18px;
+  }
+  #app.aurora-desktop-ready #view-home .upcoming-item,
+  #app.aurora-desktop-ready #view-home .goal-mini {
+    flex: 1 1 260px; min-width: 0; width: auto; padding: 8px 0;
+    border-bottom: 0;
+  }
+  #app.aurora-desktop-ready #view-home .goal-mini-top { flex-wrap: wrap; }
+  #app.aurora-desktop-ready #view-home > [data-home-card] > .card > .empty.compact,
+  #app.aurora-desktop-ready #fin-body > [data-summary-panel] > .card > .empty.compact {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px;
+    width: 100%; padding: 4px 0; text-align: left;
+  }
+  #app.aurora-desktop-ready #view-home > [data-home-card] > .card > .empty.compact > .ic,
+  #app.aurora-desktop-ready #fin-body > [data-summary-panel] > .card > .empty.compact > .ic {
+    margin: 0; flex: 0 0 auto; width: 26px; height: 26px;
+  }
+  #app.aurora-desktop-ready #view-home > [data-home-card] > .card > .empty.compact > p,
+  #app.aurora-desktop-ready #fin-body > [data-summary-panel] > .card > .empty.compact > p {
+    flex: 1 1 160px; max-width: none; margin: 0; overflow-wrap: anywhere;
+  }
+  #app.aurora-desktop-ready #fin-body > [data-summary-panel="history"] .bars-svg {
+    width: 100%; height: clamp(150px, 12vw, 190px); margin: 0 auto;
+  }
+  #app.aurora-desktop-ready #fin-body > [data-summary-panel="categories"] .legend-name {
+    white-space: normal; overflow-wrap: anywhere;
+  }
+  #app.aurora-desktop-ready #fin-body > [data-summary-panel="rules"] > .card,
+  #app.aurora-desktop-ready #fin-body > [data-summary-panel="recent"] .txn-list-card {
+    display: flex; flex-wrap: wrap; overflow: hidden;
+  }
+  #app.aurora-desktop-ready #fin-body > [data-summary-panel="rules"] .list-row-btn {
+    flex: 1 1 280px; width: auto; min-width: 0; padding: 8px 10px; border-bottom: 0;
+  }
+  #app.aurora-desktop-ready #fin-body > [data-summary-panel="recent"] .txn-row {
+    flex: 1 1 380px; min-width: 0; width: auto;
+    border-bottom: 1px solid var(--line); padding: 12px 16px;
+  }
+  #app.aurora-desktop-ready #fin-body > [data-summary-panel="recent"] .txn-main { min-width: 0; }
+}
+@media (min-width: 1280px) and (hover: hover) and (pointer: fine) {
+  /* Só parear cartões adjacentes e compactos; personalização mantém a ordem. */
+  #app.aurora-desktop-ready #view-home > :is([data-home-card="agenda"], [data-home-card="goals"]):has(> .card > :only-child):has(+ :is([data-home-card="agenda"], [data-home-card="goals"]):has(> .card > :only-child)),
+  #app.aurora-desktop-ready #view-home > :is([data-home-card="agenda"], [data-home-card="goals"]):has(> .card > :only-child) + :is([data-home-card="agenda"], [data-home-card="goals"]):has(> .card > :only-child),
+  #app.aurora-desktop-ready #fin-body > [data-summary-panel="categories"]:has(.donut-wrap):has(+ [data-summary-panel="history"] .bars-svg),
+  #app.aurora-desktop-ready #fin-body > [data-summary-panel="categories"]:has(.donut-wrap) + [data-summary-panel="history"]:has(.bars-svg) {
+    grid-column: auto; align-self: stretch;
+    display: flex; flex-direction: column;
+  }
+  #app.aurora-desktop-ready #view-home > :is([data-home-card="agenda"], [data-home-card="goals"]) > .card,
+  #app.aurora-desktop-ready #fin-body > :is([data-summary-panel="categories"], [data-summary-panel="history"]) > .card {
+    flex: 1; align-content: center;
+  }
+  #app.aurora-desktop-ready #fin-body > [data-summary-panel="categories"] > .card {
+    display: flex; align-items: center;
+  }
+  #app.aurora-desktop-ready #fin-body > [data-summary-panel="categories"] .donut-wrap { width: 100%; }
+}

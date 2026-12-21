@@ -28,7 +28,7 @@ test('opaque fallback, focus, reduced-motion and zoom remain available',()=>{
   assert.doesNotMatch(html,/user-scalable\s*=\s*no|maximum-scale\s*=\s*1/);
 });
 test('foundation does not activate V5 or compromise V4 release policy',()=>{
-  assert.equal(policy.activeSchema,4);assert.equal(policy.activationEnabled,false);assert.equal(policy.physicalChecksConfirmed,false);if(policy.status==='approved-v4-pending-physical'){assert.equal(policy.version,'1.10.3');assert.equal(policy.distributionAuthorized,true);assert.equal(policy.physicalExceptionVersion,policy.version);assert.equal(policy.physicalExceptionAccepted,true);}else{assert.equal(policy.status,'prepared');assert.equal(policy.distributionAuthorized,false);assert.equal(policy.physicalExceptionVersion,undefined);assert.equal(policy.physicalExceptionAccepted,undefined);}
+  assert.equal(policy.activeSchema,4);assert.equal(policy.activationEnabled,false);assert.equal(policy.physicalChecksConfirmed,false);if(policy.status==='approved-v4-pending-physical'){assert.equal(policy.version,'1.10.4');assert.equal(policy.distributionAuthorized,true);assert.equal(policy.physicalExceptionVersion,policy.version);assert.equal(policy.physicalExceptionAccepted,true);}else{assert.equal(policy.status,'prepared');assert.equal(policy.distributionAuthorized,false);assert.equal(policy.physicalExceptionVersion,undefined);assert.equal(policy.physicalExceptionAccepted,undefined);}
   assert.match(html,/href="styles.css"/);
   assert.doesNotMatch(css,/@import\s+url\s*\(/i);
 });
@@ -128,4 +128,17 @@ test('lighter glass uses desktop-only workspace lighting and keeps system access
   assert.match(style,/prefers-reduced-transparency: reduce[\s\S]+background-image: none/);
   assert.match(style,/forced-colors: active[\s\S]+backdrop-filter: none/);
   assert.doesNotMatch(style,/\bopacity\s*:|\.input\s*\{|\.sheet\s*\{/);
+});
+
+test('PC compact dashboard defaults to full width; only adjacent compatible panels pair',()=>{
+  const layout=css.split('/* VIDA+ 1.10.4')[1];
+  assert.ok(layout);
+  for(const m of layout.matchAll(/@media ([^{]+)\{/g))assert.match(m[1],/min-width: (1024|1280)px.*hover: hover.*pointer: fine/);
+  assert.match(layout,/#view-home\.active > \*,[\s\S]*?#fin-body:has\(> \.net-row\) > \*\s*\{\s*grid-column: 1 \/ -1/);
+  assert.match(layout,/:has\(> \.card > :only-child\):has\(\+ :is/);
+  assert.match(layout,/\[data-summary-panel="categories"\]:has\(\.donut-wrap\) \+ \[data-summary-panel="history"\]:has\(\.bars-svg\)/);
+  assert.match(layout,/height: clamp\(150px, 12vw, 190px\)/);
+  assert.match(layout,/\.empty\.compact > p[\s\S]*?max-width: none/);
+  assert.match(layout,/\.txn-row[\s\S]*?flex: 1 1 380px/);
+  assert.doesNotMatch(layout,/grid-auto-flow:\s*dense|\border\s*:|display\s*:\s*none|visibility\s*:\s*hidden/);
 });
