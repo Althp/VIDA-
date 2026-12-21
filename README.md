@@ -4,7 +4,7 @@ Site (PWA): **https://althp.github.io/VIDA-/** — repo: `Althp/VIDA-` (público
 
 **Produção: VIDA+ 1.9.6 — produtividade e recuperação PWA.** PR #54 integrado, CI #88 e deploy Pages #55 concluídos (370/370 verificações). Recuperação no iPhone confirmada pelo proprietário em 21/12/2026; demais verificações físicas pendentes. V4 ativo e V5 desativada.
 
-**Candidato VIDA+ 1.9.7:** prioridade 13 — Inteligência financeira implementada em V4 no PR #55: patrimônio financeiro registrado, comparação de categorias, recorrências inferidas, alertas, relatórios interativos com CSV e consultas do Assessor. A marca oficial é simplesmente VIDA+; o visual existente permanece. Distribuição bloqueada até autorização específica e validação do CI. [Métodos e limites](docs/INTELIGENCIA-FINANCEIRA-V4.md).
+**VIDA+ 1.9.7 — publicação autorizada:** prioridade 13 — Inteligência financeira implementada em V4 no PR #55: patrimônio financeiro registrado, comparação de categorias, recorrências inferidas, alertas, relatórios interativos com CSV e consultas do Assessor. A marca oficial é simplesmente VIDA+; o visual existente permanece. CI #90 aprovado (390/390); publicação V4 expressamente autorizada em 21/12/2026, condicionada à revalidação CI/preflight e deploy. Validação física da candidata permanece pendente. [Métodos e limites](docs/INTELIGENCIA-FINANCEIRA-V4.md).
 
 App completo em HTML/CSS/JS (mobile-first, em português) empacotado para iOS com Capacitor. Os dados ficam no aparelho (`localStorage`) e podem ser sincronizados opcionalmente com uma pasta privada do Google Drive.
 

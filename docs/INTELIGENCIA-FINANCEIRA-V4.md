@@ -15,4 +15,4 @@ Finanças → Inteligência. O atalho de Início aparece no cartão de indicador
 
 ## Validação e publicação
 
-16 casos dedicados de cálculo/segurança, 4 novos cenários DOM de interface, regressões existentes, manifesto SHA-256 do PWA regenerado e pacote compatível com abertura offline. A distribuição permanece bloqueada no release-policy; validar CI e preflight V4, ainda sem teste físico desta versão. A versão 1.9.7 é a candidata já aberta no PR #55; nenhuma nova identidade visual ou topologia de armazenamento.
+16 casos dedicados de cálculo/segurança, 4 novos cenários DOM de interface, regressões existentes, manifesto SHA-256 do PWA regenerado e pacote compatível com abertura offline. CI #90: 390/390 aprovações. Publicação específica 1.9.7 V4 autorizada pelo proprietário em 21/12/2026; revalidação e deploy obrigatórios, ainda sem teste físico desta versão. A versão 1.9.7 é a candidata já aberta no PR #55; nenhuma nova identidade visual ou topologia de armazenamento.
