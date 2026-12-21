@@ -411,7 +411,7 @@ Solicitação do proprietário em 21/12/2026: aprimorar a apresentação em comp
 
 ### Prioridade 17 — Busca global e produtividade (candidata 1.10.1)
 
-Evolução do workspace PC: atalhos Ctrl/Cmd+K preservam campos de texto, rascunhos e diálogos; setas, Enter e Esc permitem navegação; resultados em lotes de 50, filtros preservados e sem limite fixo de 50 resultados. Identificadores repetidos em qualquer coleção bloqueiam abertura ambígua. Busca somente local e leitura dos dados; nenhuma nova persistência, alteração de schema ou V5. Publicação depende de CI e aprovação específica.
+Evolução do workspace PC: atalhos Ctrl/Cmd+K preservam campos de texto, rascunhos e diálogos; setas, Enter e Esc permitem navegação; resultados em lotes de 50, filtros preservados e sem limite fixo de 50 resultados. Identificadores repetidos em qualquer coleção bloqueiam abertura ambígua. Busca somente local e leitura dos dados; nenhuma nova persistência, alteração de schema ou V5. CI #98 verde (398/398); publicação V4 autorizada em 21/12/2026, condicionada à revalidação e deploy. Verificações físicas pendentes.
 
 ## Entregas adicionais já realizadas
 
