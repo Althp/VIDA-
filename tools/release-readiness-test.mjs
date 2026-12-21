@@ -65,10 +65,9 @@ test('versioned V4 policy permits only authorized main release and never activat
   const p=JSON.parse(readFileSync(new URL('../release-policy.json',import.meta.url),'utf8'));
   assert.equal(p.version,JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version);
   assert.equal(p.activeSchema,4);assert.equal(p.activationEnabled,false);assert.equal(p.physicalChecksConfirmed,false);
-  assert.equal(p.status,'approved-v4-pending-physical');assert.equal(p.distributionAuthorized,true);
-  assert.equal(p.version,'1.9.9');assert.equal(p.physicalExceptionAccepted,true);assert.equal(p.physicalExceptionVersion,p.version);
-  assert.ok(typeof p.approvalReference==='string'&&p.approvalReference.includes('21/12/2026'));
-  assert.equal(readReleaseGate(root,'refs/heads/main').allowed,true);
+  assert.equal(p.status,'prepared');assert.equal(p.distributionAuthorized,false);
+  assert.equal(p.physicalExceptionAccepted,undefined);assert.equal(p.physicalExceptionVersion,undefined);assert.equal(p.approvalReference,null);
+  assert.equal(readReleaseGate(root,'refs/heads/main').allowed,false);
   for(const ref of ['refs/heads/feat/ciclo-7d-formularios-oauth-isolado',undefined])assert.equal(readReleaseGate(root,ref).allowed,false);
   const pages=readFileSync(new URL('../.github/workflows/pages.yml',import.meta.url),'utf8');
   assert.match(pages,/if: github\.ref == 'refs\/heads\/main' && needs\.test\.outputs\.distribution_allowed == 'true'/);

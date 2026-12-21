@@ -1217,7 +1217,7 @@ body {
 
 /* VIDA+ Glass Aurora — P10.4: desktop workspace, V4 presentation only. */
 .aurora-desktop-header { display: none; }
-@media (min-width: 1200px) {
+@media (min-width: 1200px), (min-width: 1024px) and (hover: hover) and (pointer: fine) {
   #app.aurora-desktop-ready {
     --aurora-rail-width: 184px;
     --aurora-rail-offset: calc(var(--aurora-rail-width) + max(12px, env(safe-area-inset-left, 0px)) + 12px);
@@ -1438,4 +1438,120 @@ body {
     background: Canvas; border-color: CanvasText;
     -webkit-backdrop-filter: none; backdrop-filter: none;
   }
+}
+
+
+/* VIDA+ 1.10.0 — workspace para PC. Ordem DOM, áreas clicáveis e
+   formulários permanecem os mesmos. Não muda layout móvel ou tablet por toque. */
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  #app.aurora-desktop-ready {
+    --aurora-rail-width: clamp(148px, 14vw, 214px);
+    --desktop-gap: clamp(16px, 1.6vw, 26px);
+    --desktop-gutter: clamp(20px, 2.1vw, 36px);
+  }
+  #app.aurora-desktop-ready .tabbar { padding: 10px; gap: 7px; }
+  #app.aurora-desktop-ready .tab {
+    min-height: 50px; padding-inline: 12px;
+    gap: 10px; font-size: 14px; font-weight: 650;
+  }
+  #app.aurora-desktop-ready .tab.active {
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  #app.aurora-desktop-ready .aurora-desktop-header {
+    padding: 8px clamp(12px, 1.4vw, 22px);
+    gap: 12px;
+  }
+  #app.aurora-desktop-ready .aurora-desktop-actions { gap: clamp(6px, 1vw, 14px); }
+  #app.aurora-desktop-ready .aurora-desktop-sync { gap: 8px; }
+  #app.aurora-desktop-ready #desktop-sync-last {
+    max-width: clamp(112px, 13vw, 240px); color: var(--text-2); overflow-wrap: anywhere;
+  }
+  #app.aurora-desktop-ready .view:not(#view-assistant) {
+    padding-inline: var(--desktop-gutter);
+    max-width: 1600px;
+  }
+  #app.aurora-desktop-ready .page-head { align-items: center; margin-bottom: var(--desktop-gap); }
+  #app.aurora-desktop-ready .page-head h1 { font-size: clamp(29px, 2.2vw, 36px); }
+  #app.aurora-desktop-ready .section-title { font-size: 18px; }
+  #app.aurora-desktop-ready .card { padding: clamp(16px, 1.5vw, 24px); }
+  #app.aurora-desktop-ready #view-home.active,
+  #app.aurora-desktop-ready #fin-body:has(> .net-row) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--desktop-gap);
+  }
+  #app.aurora-desktop-ready #view-home > .hero {
+    padding: clamp(22px, 2.3vw, 36px);
+  }
+  #app.aurora-desktop-ready #view-home .hero-balance { font-size: clamp(36px, 3vw, 54px); }
+  #app.aurora-desktop-ready #view-home .hero-row { max-width: 900px; }
+  #app.aurora-desktop-ready .quick-grid { gap: 12px; }
+  #app.aurora-desktop-ready .quick-btn {
+    flex-direction: row; justify-content: flex-start; min-height: 68px;
+    text-align: left; padding: 12px; font-size: 14px; gap: 10px;
+  }
+  #app.aurora-desktop-ready .up-title,
+  #app.aurora-desktop-ready .up-sub { white-space: normal; overflow-wrap: anywhere; }
+  #app.aurora-desktop-ready #fin-seg { gap: 4px; padding: 5px; }
+  #app.aurora-desktop-ready #fin-seg .seg-btn { font-size: 14px; min-height: 44px; }
+  #app.aurora-desktop-ready #fin-body:has(> #txn-list) {
+    display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px var(--desktop-gap);
+    align-items: end;
+  }
+  #app.aurora-desktop-ready #fin-body:has(> #txn-list) > :not(.search-box, #txn-filters, .txn-account-filter, .txn-tools) {
+    grid-column: 1 / -1;
+  }
+  #app.aurora-desktop-ready #fin-body:has(> #txn-list) > * { min-width: 0; margin-block: 0; }
+  #app.aurora-desktop-ready #txn-filters { flex-wrap: wrap; overflow: visible; }
+  #app.aurora-desktop-ready #txn-list:has(> .txn-day) {
+    grid-template-columns: minmax(0,1fr); gap: 14px;
+  }
+  #app.aurora-desktop-ready #txn-list .txn-row {
+    display: grid; grid-template-columns: 38px minmax(0,1fr) minmax(6rem,auto);
+    gap: 14px; padding: 12px 20px; min-height: 60px;
+  }
+  #app.aurora-desktop-ready #txn-list .txn-amt { max-width: none; }
+  #app.aurora-desktop-ready #view-agenda.active {
+    grid-template-columns: minmax(0,1.12fr) minmax(0,1fr); gap: var(--desktop-gap);
+  }
+  #app.aurora-desktop-ready #view-agenda .cal-grid { gap: 5px; }
+  #app.aurora-desktop-ready #view-agenda .cal-day { min-height: clamp(56px, 5.3vw, 80px); max-height: none; }
+  #app.aurora-desktop-ready #view-agenda .cal-num { font-size: 15px; }
+  #app.aurora-desktop-ready #view-agenda .event-row { padding: 14px; }
+  #app.aurora-desktop-ready #view-tasks .quick-add { max-width: 100%; gap: 12px; }
+  #app.aurora-desktop-ready #view-tasks .quick-add input { padding: 14px 16px; }
+  #app.aurora-desktop-ready #view-tasks .task-item { padding: 14px 20px; align-items: center; }
+  #app.aurora-desktop-ready #view-tasks .task-check,
+  #app.aurora-desktop-ready #view-tasks .task-del { width: 44px; height: 44px; }
+  #app.aurora-desktop-ready .intel-dashboard { gap: var(--desktop-gap); }
+  #app.aurora-desktop-ready .intel-dashboard h2 { font-size: 1.25rem; }
+  #app.aurora-desktop-ready .intel-metric { padding: 16px; }
+  #app.aurora-desktop-ready .intel-recurring { grid-column: 1 / -1; }
+  #app.aurora-desktop-ready .intel-list,
+  #app.aurora-desktop-ready .intel-alert-list {
+    grid-template-columns: repeat(auto-fit,minmax(min(100%, 260px),1fr));
+  }
+  #app.aurora-desktop-ready .intel-detail-row { padding: 14px 8px; }
+  #app.aurora-desktop-ready .financial-review .chips { flex-wrap: wrap; overflow: visible; gap: 8px; }
+  #app.aurora-desktop-ready .financial-review .list-row-main { gap: 7px; }
+  #app.aurora-desktop-ready #view-assistant.active {
+    background-image: radial-gradient(ellipse at 90% 0%,var(--aurora-glow-a),transparent 55%),
+      radial-gradient(ellipse at 0% 18%,var(--aurora-glow-b),transparent 55%);
+  }
+  #app.aurora-desktop-ready .chat-inner,
+  #app.aurora-desktop-ready .chat-inputbar-inner { max-width: 1080px; }
+  #app.aurora-desktop-ready .msg-bubble { line-height: 1.55; }
+}
+@media (min-width: 1024px) and (max-width: 1199px) and (hover: hover) and (pointer: fine) {
+  #app.aurora-desktop-ready .aurora-desktop-brand { font-size: 19px; }
+  #app.aurora-desktop-ready .aurora-desktop-actions .btn { padding-inline: 10px; font-size: 13px; }
+  #app.aurora-desktop-ready .quick-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #app.aurora-desktop-ready #fin-body:has(> #txn-list) { grid-template-columns: minmax(0,1fr); }
+}
+@media (min-width: 1280px) and (hover: hover) and (pointer: fine) {
+  #app.aurora-desktop-ready #txn-list .txn-main {
+    display: grid; grid-template-columns: minmax(0,1.35fr) minmax(0,1fr); gap: 14px; align-items: center;
+  }
+  #app.aurora-desktop-ready #txn-list .txn-sub { margin-top: 0; }
+}
+@media (min-width: 1024px) and (max-height: 720px) and (hover: hover) and (pointer: fine) {
+  #app.aurora-desktop-ready #view-agenda .cal-day { min-height: 48px; }
 }
