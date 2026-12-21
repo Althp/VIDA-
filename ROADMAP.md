@@ -405,7 +405,7 @@ Solicitação do proprietário em 21/12/2026: efeito de vidro mais transparente 
 
 ### Prioridade 16 — Workspace PC (candidata 1.10.0)
 
-Solicitação do proprietário em 21/12/2026: aprimorar a apresentação em computadores. Cabeçalho disponível em notebooks com mouse/trackpad a partir de 1024 px, menu lateral dimensionado pela largura, leitura em duas colunas equilibradas, extrato cronológico amplo com metadados lado a lado a partir de 1280 px, filtros visíveis, agenda adaptada a telas baixas, tarefas com áreas de acionamento maiores, inteligência e revisão financeira adaptadas e Assessor com vidro. Manter ordem DOM, atalhos existentes e acesso à sincronização; alterações exclusivamente visuais em PC (viewport e ponteiro fino), sem nova persistência nem alteração de dados ou V5. Publicação condicionada à validação e autorização específica.
+Solicitação do proprietário em 21/12/2026: aprimorar a apresentação em computadores. Cabeçalho disponível em notebooks com mouse/trackpad a partir de 1024 px, menu lateral dimensionado pela largura, leitura em duas colunas equilibradas, extrato cronológico amplo com metadados lado a lado a partir de 1280 px, filtros visíveis, agenda adaptada a telas baixas, tarefas com áreas de acionamento maiores, inteligência e revisão financeira adaptadas e Assessor com vidro. Manter ordem DOM, atalhos existentes e acesso à sincronização; alterações exclusivamente visuais em PC (viewport e ponteiro fino), sem nova persistência nem alteração de dados ou V5. CI #96 verde (396/396); publicação V4 autorizada em 21/12/2026, condicionada à revalidação e deploy. Verificações físicas pendentes.
 
 ## Entregas adicionais já realizadas
 
