@@ -627,7 +627,7 @@ function barsSVG(months) {
   const groupW = (W - padL - padR) / months.length;
   const barW = Math.min(14, groupW / 3);
   const chartH = H - padT - padB;
-  let bars = '';
+  let bars = `<line x1="${padL}" x2="${W-padR}" y1="${padT+chartH}" y2="${padT+chartH}" stroke="var(--line)" stroke-width="1"/>`;
   months.forEach((m, i) => {
     const xc = padL + groupW * i + groupW / 2;
     if (m.income > 0) {
@@ -638,8 +638,11 @@ function barsSVG(months) {
       const he = Math.max(2, (m.expense / max) * chartH);
       bars += `<rect x="${(xc + 1.5).toFixed(1)}" y="${(padT + chartH - he).toFixed(1)}" width="${barW.toFixed(1)}" height="${he.toFixed(1)}" rx="${Math.min(4, barW / 2).toFixed(1)}" fill="var(--red)" opacity="0.85"/>`;
     }
+    if (m.income === 0 && m.expense === 0) {
+      bars += `<text class="chart-zero-label" x="${xc.toFixed(1)}" y="${padT+chartH-5}" text-anchor="middle" font-size="9" fill="var(--muted)">0</text>`;
+    }
     const label = MONTHS_SHORT[Number(m.mk.slice(5, 7)) - 1];
-    bars += `<text x="${xc.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" font-weight="600" fill="var(--muted)">${label}</text>`;
+    bars += `<text class="chart-month-label" x="${xc.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" font-weight="600" fill="var(--muted)">${label}</text>`;
   });
   return `<svg class="bars-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Receitas e despesas dos últimos 6 meses">${bars}</svg>`;
 }
@@ -712,7 +715,7 @@ function finResumoHTML() {
       </div>
     </div>
 
-    <div class="section">
+    <div class="section" data-summary-panel="categories">
       <div class="section-head">
         <h3 class="section-title">${icon('chart')}Gastos por categoria</h3>
       </div>
@@ -722,18 +725,18 @@ function finResumoHTML() {
       </div>
     </div>
 
-    <div class="section">
+    <div class="section" data-summary-panel="history">
       <div class="section-head">
         <h3 class="section-title">${icon('activity')}Receitas x despesas</h3>
         <span class="sub">últimos 6 meses</span>
       </div>
       <div class="card">
         ${hasBars ? barsSVG(months) : `<div class="empty compact">${icon('activity')}<p>Os comparativos aparecem quando houver lançamentos.</p></div>`}
-        <div class="chart-legend"><span><i style="background:var(--green)"></i>Receitas</span><span><i style="background:var(--red)"></i>Despesas</span></div>
+        ${hasBars ? '<div class="chart-legend"><span><i style="background:var(--green)"></i>Receitas</span><span><i style="background:var(--red)"></i>Despesas</span></div>' : ''}
       </div>
     </div>
 
-    <div class="section">
+    <div class="section" data-summary-panel="rules">
       <div class="section-head">
         <h3 class="section-title">${icon('repeat')}Contas fixas</h3>
         <button class="link-btn" type="button" data-fin-act="rules">Gerenciar ${icon('chevron-right')}</button>
@@ -743,7 +746,7 @@ function finResumoHTML() {
       </div>
     </div>
 
-    <div class="section">
+    <div class="section" data-summary-panel="recent">
       <div class="section-head">
         <h3 class="section-title">${icon('list')}Últimos lançamentos</h3>
         ${recent.length ? `<button class="link-btn" type="button" data-fin-act="see-tx">Ver todas ${icon('chevron-right')}</button>` : ''}
