@@ -582,3 +582,10 @@ Execução em branches isoladas e PRs com revisão, sem merge pelo agente. 7A–
 **Isolamento do transporte V5 — ensaio (20/12/2026):** guarda de namespace independente e privado, checkpoint fixado por SHA-256, observação integral e somente leitura da origem legada, bloqueio de destino incorreto, ancoragem do histórico no candidato e quarentena após alteração concorrente. Motor de sincronização integrado ao adaptador simulado, preservação da edição local comprovada. Nenhuma pasta operacional ou credencial produtiva criada; V4 ativa, V5 desativada. [Protocolo e limites](docs/PLANO-PILOTO-V5-PRIVADO.md).
 
 **Inicialização e reversão V5 — integração ensaiada (20/12/2026):** coordenador com diário durável, guarda de V4 local não inventariada, confirmação por recibo/leitura após falha, bloqueio de reenvio ambíguo, arquivamento de diferenças legadas e exportação conjunta de V4/V5/histórico remoto. Integrado ao transporte isolado simulado; sem alterações ao shell produtivo, credenciais, release policy, distribuição ou schema ativo. Ver [protocolo](docs/PLANO-PILOTO-V5-PRIVADO.md).
+
+
+### P0 — Recuperação da inicialização PWA (1.9.6, PR #54)
+
+- Incidente no iPhone: HTTP 503 por cache incompleto; a antiga rotina não tentava recuperação pela rede.
+- Correção: precache integral verificado por SHA-256, reparo de recursos ausentes/contaminados da própria versão, recuperação visual, preservação do cache estável anterior, verificação de atualização sem ativação forçada, e recuperação legada via recover.html.
+- V4 e chaves de armazenamento preservados; V5 desativada; sem limpeza da base do aparelho. Publicação bloqueada até validação e autorização específica; validação física iPhone/PWA permanece pendente.

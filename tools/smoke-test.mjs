@@ -1037,21 +1037,10 @@ checkAsync('RC1: merge ou upload V4 depois de gravação V5 em outra aba são bl
 check('RC1: comparação de RC e versão estável é correta',()=>{
   assert(run("driveCompareVersions('1.8.18','1.9.0-rc.1')===-1 && driveCompareVersions('1.9.0','1.9.0-rc.1')===1 && driveCompareVersions('1.9.0-rc.2','1.9.0-rc.1')===1"),'ordem semver');
 });
-checkAsync('RC1: SW espera clientes, falha instalação parcial, fixa cache e preserva outros namespaces',async()=>{
-  const handlers={},deleted=[],requests=[];let fail=true;
-  const cacheName='vidaplus-'+JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version;
-  const oldCaches=['vidaplus-1.8.18','vidaplus-1.9.0','vidaplus-1.9.1','vidaplus-1.9.2'].filter(k=>k!==cacheName);
-  const cache={addAll:async items=>{requests.push(...items);if(fail)throw Error('download incompleto');},match:async req=>String(req.url||req).endsWith('core.js')?new Response('versão fixada'):undefined};
-  const ctx=vm.createContext({URL,Request,Response,Set,Promise,self:{location:new URL('https://example.test/VIDA-/sw.js'),addEventListener:(k,v)=>handlers[k]=v},caches:{open:async name=>{assert(name===cacheName,'cache da versão');return cache},keys:async()=>[...oldCaches,cacheName,'vida-v5-homologacao-shell-1.8.18','outro-app'],delete:async k=>deleted.push(k)}});
-  vm.runInContext(fs.readFileSync(path.join(root,'www/sw.js'),'utf8'),ctx);
-  const invoke=k=>{let p;handlers[k]({waitUntil:v=>p=v});return p;};
-  let rejected=false;try{await invoke('install')}catch(e){rejected=true;}
-  assert(rejected,'instalação parcial aceita');fail=false;await invoke('install');await invoke('activate');
-  assert(requests.every(r=>r.cache==='reload')&&deleted.join()===oldCaches.join(),'cache/namespace');
-  const fetchLocal=url=>{let p;handlers.fetch({request:new Request(url),respondWith:v=>p=v});return p;};
-  assert(await (await fetchLocal('https://example.test/VIDA-/js/core.js')).text()==='versão fixada','cache não fixado');
-  assert((await fetchLocal('https://example.test/VIDA-/js/main.js')).status===503,'fallback indevido');
-  assert(!fetchLocal('https://example.test/VIDA-/api')&&!fetchLocal('https://drive.google.com/test'),'interceptação indevida');
+check('PWA: integridade do bundle e recuperação com testes dedicados',()=>{
+  const result=spawnSync(process.execPath,[path.join(root,'tools/pwa-integrity.mjs')],{encoding:'utf8'});
+  assert(result.status===0,result.stderr||result.stdout);
+  assert(fs.existsSync(path.join(root,'tools/pwa-recovery-test.mjs')),'testes de recuperação ausentes');
 });
 await Promise.all(pending);
 let fail = 0;
