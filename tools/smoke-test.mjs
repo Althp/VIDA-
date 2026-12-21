@@ -292,6 +292,24 @@ check('CSV de lançamentos', () => {
   return lines.length + ' linhas';
 });
 
+check('P18: extrato de período inclui datas-limite, transferência neutra e CSV completo protegido',()=>{
+  const saved=run('JSON.stringify(db)'), view=run('JSON.stringify(state)');
+  try{
+    run(`db=defaultDB();db.transactions=[{id:'start',type:'expense',accountId:'acc-bank',categoryId:'cat-food',amount:100,date:'2025-02-28',note:'=1+1'},
+      {id:'end',type:'income',accountId:'acc-bank',categoryId:'cat-salary',amount:700,date:'2025-03-02',note:'Receita'},
+      {id:'move',type:'transfer',accountId:'acc-cash',toAccountId:'acc-bank',amount:500,date:'2025-03-01',note:'Transferência'},
+      {id:'outside',type:'expense',accountId:'acc-bank',categoryId:'cat-food',amount:800,date:'2025-03-03',note:'Fora'}];
+      Object.assign(state,{finMonth:'2025-03',txnFrom:'2025-02-28',txnTo:'2025-03-02',txnCategory:'',txnAccount:'acc-bank',txnSearch:'',txnFilter:'all',txnVisibleLimit:1})`);
+    const before=run('JSON.stringify(db)');
+    assert(run("txnFilteredRows().map(t=>t.id).join(',')")==='end,move,start','período/conta incorreto');
+    const totals=run('txnReportTotals(txnFilteredRows())');assert(totals.exp===100&&totals.inc===700&&totals.transfers===1&&totals.valid,'transferência incorreta');
+    const csv=run('transactionsFilteredCSV()');assert(csv.split('\r\n').length===4&&csv.includes("'=1+1")&&!csv.includes('outside'),'CSV truncado, fórmula ou filtro');
+    run("state.txnCategory='cat-food'");assert(run('txnFilteredRows().length')===1,'categoria inválida');
+    assert(run('transactionsCSV()').split('\r\n').length===5,'exportação integral alterada');
+    assert(run('JSON.stringify(db)')===before,'relatório alterou dados');
+    run("db.transactions[0].amount='abc'");assert(!run('txnReportTotals(txnFilteredRows()).valid'),'total inválido apresentado como válido');
+  } finally { run('db='+saved+';Object.assign(state,'+view+')'); }
+});
 check('export-csv no PC reproduz o CSV do app', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vidaplus-csv-'));
   try {

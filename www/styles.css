@@ -1578,3 +1578,23 @@ body {
     background: var(--card-2); white-space: nowrap;
   }
 }
+
+
+/* VIDA+ 1.10.2 — filtros de extrato, leitura local e adaptação ao iPhone. */
+.txn-period-controls { margin-bottom: 12px; }
+.txn-period-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; align-items: end; }
+.txn-period-fields .field-label { display: grid; gap: 5px; margin: 0; min-width: 0; }
+.txn-period-fields .input { min-width: 0; width: 100%; max-width: 100%; }
+.txn-period-fields .btn { grid-column: 1 / -1; min-height: 44px; }
+#txn-period-error:not(:empty) { color: var(--red); margin-top: 8px; }
+.txn-custom-period { flex-wrap: wrap; gap: 8px; }
+.txn-account-filter #txn-category { width: 100%; margin-top: 5px; }
+.txn-account-filter label[for="txn-category"] { display: block; margin-top: 12px; }
+.txn-tools { flex-wrap: wrap; align-items: center; }
+@media (min-width: 600px) {
+  .txn-period-fields { grid-template-columns: repeat(2,minmax(0,1fr)) auto; }
+  .txn-period-fields .btn { grid-column: auto; }
+}
+@media (max-width: 360px) {
+  .txn-period-fields { grid-template-columns: minmax(0,1fr); }
+}

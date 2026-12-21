@@ -28,7 +28,7 @@ test('opaque fallback, focus, reduced-motion and zoom remain available',()=>{
   assert.doesNotMatch(html,/user-scalable\s*=\s*no|maximum-scale\s*=\s*1/);
 });
 test('foundation does not activate V5 or compromise V4 release policy',()=>{
-  assert.equal(policy.activeSchema,4);assert.equal(policy.activationEnabled,false);assert.equal(policy.physicalChecksConfirmed,false);assert.equal(policy.version,'1.10.1');assert.equal(policy.status,'approved-v4-pending-physical');assert.equal(policy.distributionAuthorized,true);assert.equal(policy.physicalExceptionVersion,policy.version);assert.equal(policy.physicalExceptionAccepted,true);
+  assert.equal(policy.activeSchema,4);assert.equal(policy.activationEnabled,false);assert.equal(policy.physicalChecksConfirmed,false);assert.equal(policy.status,'prepared');assert.equal(policy.distributionAuthorized,false);assert.equal(policy.physicalExceptionVersion,undefined);assert.equal(policy.physicalExceptionAccepted,undefined);
   assert.match(html,/href="styles.css"/);
   assert.doesNotMatch(css,/@import\s+url\s*\(/i);
 });
@@ -89,7 +89,7 @@ test('VIDA+ transparent cards and bars retain readable contrast across both them
   }
 });
 test('VIDA+ glass is progressive, excludes sensitive surfaces and respects opaque system preferences',()=>{
-  const style=css.split('/* VIDA+ 1.9.9 — vidro')[1];
+  const style=css.split('/* VIDA+ 1.9.9 — vidro')[1].split('/* VIDA+ 1.10.0')[0];
   assert.match(style,/@supports[^{}]+\{[\s\S]+background: var\(--glass-surface\)/);
   assert.match(style,/\.card:where\(:not\(\.hero, \.projection-hero, \.finance-integrity, \.backup-nudge\)\)/);
   assert.match(style,/prefers-reduced-transparency: reduce[\s\S]+background: var\(--card\)/);

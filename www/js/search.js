@@ -184,7 +184,7 @@ function openGlobalSearchResult(kind, id) {
     state.finMonth = monthKey(entry.record.date || todayISO());
     state.txnFilter = 'all';
     state.txnSearch = '';
-    state.txnAccount = ''; state.txnVisibleLimit = 60;
+    state.txnAccount = ''; state.txnCategory = ''; resetTxnPeriod(); state.txnVisibleLimit = 60;
     switchTab('finance');
     openTransactionSheet({ id: entry.record.id });
   } else if (kind === 'event') {
