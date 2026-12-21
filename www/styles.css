@@ -1837,3 +1837,12 @@ body {
   }
   #app.aurora-desktop-ready #fin-body:has(> .net-row) > .summary-paired .legend { flex: 1 1 180px; min-width: 0; }
 }
+
+/* VIDA+ 1.10.6 — gerenciamento de dispositivos V4 */
+.drive-session-mode { border:1px solid var(--line); border-radius:14px; padding:8px 12px; margin:12px 0; background:var(--fill); }
+.drive-device-group { border:1px solid var(--line); border-radius:12px; padding:9px 12px; margin:8px 0; min-width:0; }
+.drive-device-group > summary { cursor:pointer; min-height:28px; }
+.drive-device-group > .drive-security-row:last-child { border:0; }
+.drive-device-actions { display:flex; align-items:end; flex-wrap:wrap; gap:8px; margin:8px 0; }
+.drive-device-actions label { flex:1 1 130px; min-width:0; font-size:12px; color:var(--muted); }
+.drive-device-actions input { display:block; min-width:0; width:100%; margin-top:4px; }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.10.6 — Dispositivos e sessões temporárias (candidata V4)
+
+- Modo temporário explícito com escritor independente, confirmação remota e reaproveitamento de consultas sem mudanças.
+- Central de dispositivos com rótulos no Drive, grupos permanentes/temporários/arquivados e consolidação verificada sem exclusão de arquivos.
+- Temporários inativos há 24 horas entram na consolidação automática; origens arquivadas permanecem disponíveis para mesclagem e reativação; schema V4 e migração V5 desativada.
+
+
 ## 1.10.5 — Auditoria visual (candidata V4)
 
 - Pareamento explícito de gráficos preenchidos, metas fluidas e hero de largura integral no PC.

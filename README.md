@@ -4,6 +4,10 @@ Site (PWA): **https://althp.github.io/VIDA-/** — repo: `Althp/VIDA-` (público
 
 **Produção: VIDA+ 1.10.3 — vidro mais leve.** PR #61 integrado, CI #103 verde e deploy Pages #62 concluído (401/401 verificações); V4 ativo, V5 desativada. Verificações físicas pendentes.
 
+**Produção 1.10.5:** PR #63 integrado; CI e deploy Pages concluídos. V4 ativo, V5 desativada; validação física pendente com autorização do proprietário.
+
+**Candidata 1.10.6 — dispositivos e sessões temporárias:** antes de sincronizar numa guia anônima, ative o modo temporário no painel Drive. A sessão mantém um escritor independente, não conta como dispositivo permanente e verifica os registros no Drive antes de confirmar o envio. Consultas já cobertas por um snapshot remoto idêntico não criam arquivo novo. Em um aparelho permanente, selecione dispositivos antigos e consolide: gravação e leitura confirmadas, origens arquivadas por metadados sem apagar nem excluir da mesclagem. Temporários sem atualização há 24 horas são consolidados e arquivados automaticamente por um aparelho permanente. Nomes são metadados do Drive. Arquivos antigos continuam consumindo espaço, por segurança; não são excluídos. Schema V4 e V5 desativada, publicação ainda bloqueada.
+
 **Candidata 1.10.5 — auditoria visual:** gráficos lado a lado quando ambos preenchidos, metas fluidas, filtros compactos, fechamento com semântica correta, projeção com escala monetária, alertas legíveis e diálogos de PC centralizados. Schema V4 e V5 desativada; publicação bloqueada até validação e autorização.
 
 **Candidata 1.10.4 — densidade adaptativa no PC:** cartões isolados em largura integral, agenda/metas compactas pareadas somente quando adjacentes, indicadores em linha com quebra responsiva, gráficos alinhados com altura limitada e meses sem movimento identificados como zero, contas fixas e lançamentos recentes fluidos. Estados vazios compactos com ações preservadas. Sem alteração dos dados; CI #104 verde (403/403), autorização explícita em 21/12/2026, condicionada a novo CI e deploy. Verificações físicas pendentes.

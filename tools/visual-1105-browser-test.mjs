@@ -83,6 +83,17 @@ try{
         }
         await page.locator('.tab[data-tab=home]').click();
         const desktop=width>=1024&&!touch;
+        // P22: inspect the temporary-mode control with synthetic metadata, no OAuth.
+        await page.locator(desktop?'[data-desktop-action=sync]':'[data-home-sync]').click();
+        await page.locator('#drive-temporary-mode').waitFor({state:'visible'});
+        await page.locator('#drive-temporary-mode').check();
+        assert.equal(await page.locator('[data-drive-consolidate]').isDisabled(),true);
+        assert.match(await page.locator('#drive-session-hint').textContent(),/Confirme/);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+        await snap(theme+'-devices');
+        await page.locator('#drive-temporary-mode').uncheck();
+        await page.locator('.sheet [data-close]').first().click();
+        await page.locator('#sheet-root .sheet').waitFor({state:'detached'});
         await page.locator(desktop?'[data-desktop-action=add]':'#fab').click();
         await page.locator('[data-add=expense]').click();
         const sheet=page.locator('.sheet');

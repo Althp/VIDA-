@@ -427,6 +427,11 @@ Refinar a transparência solicitada pelo proprietário: cartões 30% claros e 34
 
 **Publicação 1.10.3 confirmada:** PR #61 integrado, CI #103 e deploy Pages #62 concluídos (401/401 verificações). Validação física pendente.
 
+### Prioridade 22 — Gerenciamento de dispositivos (candidata 1.10.6)
+- Sessão temporária explícita antes do login; escritor independente, confirmação remota e não contagem entre permanentes; consulta sem alterações já cobertas evita novo arquivo.
+- Central: permanentes, temporários, arquivados, nome remoto e última atualização; consolidação selecionada de um aparelho permanente com read-back íntegro antes de alterar apenas metadados.
+- Temporários inativos há 24 horas: consolidação automática por aparelho permanente. Fontes arquivadas permanecem na leitura e podem reativar com novas gravações; não apagar arquivos ou dados nem compartilhar identificadores de escrita. Testar concorrência, exclusões, falhas, recuperação e V4. OAuth real/iPhone físico pendentes; publicação somente após CI e autorização específica.
+
 ### Prioridade 21 — Auditoria visual (candidata 1.10.5)
 - Revisão da interface observada em produção: gráficos, metas, extrato, fechamento, projeção, inteligência, início e formulários.
 - Regredientes de geometria com dados fictícios nas 5 áreas, 8 abas de finanças, claro/escuro em desktop e mobile. Validar evidências do CI; iPhone físico pendente.
