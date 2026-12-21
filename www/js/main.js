@@ -14,6 +14,8 @@ const state = {
   taskFilter: 'open',
   txnFilter: 'all',
   txnSearch: '',
+  txnAccount: '',
+  txnVisibleLimit: 60,
 };
 
 function renderCurrent() {
