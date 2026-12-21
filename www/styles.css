@@ -1555,3 +1555,26 @@ body {
 @media (min-width: 1024px) and (max-height: 720px) and (hover: hover) and (pointer: fine) {
   #app.aurora-desktop-ready #view-agenda .cal-day { min-height: 48px; }
 }
+
+
+/* VIDA+ 1.10.1 — busca local com teclado e resultados progressivos. */
+.global-search-keyboard { display: none; }
+.global-search-more { margin-top: 8px; min-height: 44px; }
+.global-search-ambiguous { display: block; color: var(--orange); font-size: 12px; overflow-wrap: anywhere; }
+.global-search-result[data-search-ambiguous] { cursor: not-allowed; transform: none; }
+.desktop-search-key { display: none; }
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  .global-search-sheet { width: min(calc(100% - 48px), 860px); }
+  .global-search-keyboard { display: block; margin: 6px 0 12px; }
+  .global-search-sheet .global-search-results { max-height: 52dvh; }
+  .global-search-sheet .global-search-title,
+  .global-search-sheet .global-search-meta { white-space: normal; overflow-wrap: anywhere; }
+  .global-search-sheet .global-search-result { min-height: 64px; padding: 12px 15px; }
+}
+@media (min-width: 1350px) and (hover: hover) and (pointer: fine) {
+  .desktop-search-key {
+    display: inline-block; margin-left: 3px; padding: 3px 5px; border: 1px solid var(--line);
+    border-radius: 6px; font: inherit; font-size: 11px; color: var(--text-2);
+    background: var(--card-2); white-space: nowrap;
+  }
+}

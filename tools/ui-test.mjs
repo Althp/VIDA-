@@ -825,6 +825,32 @@ await check('P14: revisão filtra problemas, sinaliza suspeitas e bloqueia IDs a
   $('[data-fin-review-edit="suspect"]').click();assert($('#sheet-root .sheet'),'edição manual ausente');run('closeSheet(true)');
   assert(run('JSON.stringify(db)')===before,'revisão alterou base');
 });
+await check('P17: atalho de busca e navegação por teclado preservam modal, digitação e dados',async()=>{
+  run("closeSheet(true);db=defaultDB();db.transactions=[{id:'key-a',type:'expense',amount:100,date:todayISO(),accountId:'acc-bank',categoryId:'cat-food',note:'Busca teclado A'},{id:'key-b',type:'expense',amount:200,date:todayISO(),accountId:'acc-bank',categoryId:'cat-food',note:'Busca teclado B'}];saveDB();switchTab('tasks')");
+  const before=run('JSON.stringify(db)'), key=(el,k,mods={})=>el.dispatchEvent(new window.KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true,...mods}));
+  const field=$('#quick-task-input');field.focus();key(field,'k',{ctrlKey:true});assert(!$('#global-search-input'),'atalho interceptou digitação');
+  $('#quick-task-input').blur();
+  key(doc.body,'k',{ctrlKey:true});const input=$('#global-search-input');assert(input,'atalho não abriu busca');
+  input.value='Busca teclado';input.dispatchEvent(new window.Event('input',{bubbles:true}));
+  key(input,'ArrowDown');const first=$('[data-search-kind]');assert(doc.activeElement===first,'seta não focou primeiro resultado');
+  key(first,'ArrowDown');assert(doc.activeElement===$$('[data-search-kind]')[1],'seta não avançou');
+  key(doc.activeElement,'ArrowUp');key(doc.activeElement,'ArrowUp');assert(doc.activeElement===input,'seta não retornou ao campo');
+  key(input,'k',{metaKey:true});assert($('#global-search-input')===input&&input.value==='Busca teclado','rascunho de busca substituído');
+  key(input,'Escape');assert($('#sheet-root .sheet')?.hasAttribute('inert') || !$('#sheet-root .sheet'),'Escape não fechou');
+  run('closeSheet(true)');assert(run('JSON.stringify(db)')===before,'atalhos alteraram dados');
+});
+await check('P17: busca pagina integralmente e bloqueia identificadores repetidos',async()=>{
+  run(`closeSheet(true);db=defaultDB();db.transactions=Array.from({length:105},(_,i)=>({id:'p'+i,type:'expense',amount:100,date:todayISO(),accountId:'acc-bank',categoryId:'cat-food',note:'Lote revisão '+i}));db.transactions.push({id:'dupx',type:'expense',amount:200,date:todayISO(),accountId:'acc-bank',categoryId:'cat-food',note:'Lote revisão repetido'}, {id:'dupx',type:'expense',amount:200,date:todayISO(),accountId:'acc-bank',categoryId:'cat-food',note:'Outra descrição'});saveDB();openGlobalSearch()`);
+  const before=run('JSON.stringify(db)'), input=$('#global-search-input');
+  input.value='Lote revisão';input.dispatchEvent(new window.Event('input',{bubbles:true}));
+  assert($$('[data-search-kind]').length===50&&$('[data-search-more]'),'limite inicial incorreto');
+  $('[data-search-more]').click();assert($$('[data-search-kind]').length===100,'segunda página incorreta');
+  $('[data-search-more]').click();assert($$('[data-search-kind]').length===106&&!$('[data-search-more]'),'resultados omitidos');
+  assert($('[data-search-id="dupx"]').disabled,'ID ambíguo editável');
+  run("openGlobalSearchResult('transaction','dupx')");assert($('#global-search-input')===input,'abriu registro ambíguo');
+  input.value='Lote revisão 1';input.dispatchEvent(new window.Event('input',{bubbles:true}));assert(!$('.global-search-result[data-search-id="p99"]'),'busca não reiniciou filtro');
+  run('closeSheet(true)');assert(run('JSON.stringify(db)')===before,'busca alterou histórico');
+});
 let fail = 0;
 for (const r of results) {
   if (!r.ok) fail++;

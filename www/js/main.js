@@ -286,7 +286,7 @@ function initAuroraDesktop() {
   header.className = 'aurora-desktop-header';
   header.setAttribute('aria-label','Atalhos do Vida+');
   header.innerHTML = '<span class="aurora-desktop-brand">VIDA+</span><div class="aurora-desktop-actions">' +
-    '<button class="btn ghost" type="button" data-desktop-action="search">' + icon('search') + 'Buscar</button>' +
+    '<button class="btn ghost" type="button" data-desktop-action="search" aria-keyshortcuts="Control+K Meta+K">' + icon('search') + 'Buscar <kbd class="desktop-search-key">Ctrl/⌘ K</kbd></button>' +
     '<div class="aurora-desktop-sync"><small id="desktop-sync-last"></small><button class="btn ghost" type="button" data-desktop-action="sync" aria-describedby="desktop-sync-last">' + icon('cloud') + 'Sincronizar</button></div>' +
     '<button class="btn primary" type="button" data-desktop-action="add">' + icon('plus') + 'Novo</button></div>';
   const stamp = header.querySelector('#desktop-sync-last');
@@ -301,6 +301,15 @@ function initAuroraDesktop() {
   });
   app.insertBefore(header, views);
   app.classList.add('aurora-desktop-ready');
+  document.addEventListener('keydown', e => {
+    if (e.defaultPrevented || e.repeat || e.isComposing || e.altKey || e.shiftKey ||
+        e.ctrlKey === e.metaKey || String(e.key).toLowerCase() !== 'k') return;
+    // Nunca interceptar digitação, diálogo ativo, rascunho ou aplicativo protegido.
+    if (e.target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])') ||
+        app.hasAttribute('inert') || document.querySelector('#sheet-root .sheet') || document.hidden) return;
+    e.preventDefault();
+    openGlobalSearch();
+  });
 }
 
 function init() {
