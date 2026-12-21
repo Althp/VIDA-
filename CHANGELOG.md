@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.7 — Desktop compacto (candidata V4)
+
+- Densidade compacta padrão no PC: cabeçalho, menu, cartões, extrato, calendário, tarefas e formulários; sem alterar a interface por toque.
+- Mantém navegação, segurança, sincronização, dados V4 e migração V5 desativada. Publicação exige autorização específica.
+
 ## 1.10.6 — Dispositivos e sessões temporárias (candidata V4)
 
 - Modo temporário explícito com escritor independente, confirmação remota e reaproveitamento de consultas sem mudanças.
