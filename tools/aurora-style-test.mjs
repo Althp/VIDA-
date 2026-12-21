@@ -122,7 +122,7 @@ test('desktop refinement exposes all controls and keeps accessible financial, ca
 });
 
 test('lighter glass uses desktop-only workspace lighting and keeps system accessibility overrides',()=>{
-  const style=css.split('/* VIDA+ 1.10.3')[1];
+  const style=css.split('/* VIDA+ 1.10.3')[1].split('/* VIDA+ 1.10.4')[0];
   assert.match(style,/@media \(min-width: 1024px\) and \(hover: hover\) and \(pointer: fine\)/);
   assert.match(style,/background-size: 100% max\(100vh, 1100px\)/);
   assert.match(style,/prefers-reduced-transparency: reduce[\s\S]+background-image: none/);
@@ -131,7 +131,7 @@ test('lighter glass uses desktop-only workspace lighting and keeps system access
 });
 
 test('PC compact dashboard defaults to full width; only adjacent compatible panels pair',()=>{
-  const layout=css.split('/* VIDA+ 1.10.4')[1];
+  const layout=css.split('/* VIDA+ 1.10.4')[1].split('/* VIDA+ 1.10.5')[0];
   assert.ok(layout);
   for(const m of layout.matchAll(/@media ([^{]+)\{/g))assert.match(m[1],/min-width: (1024|1280)px.*hover: hover.*pointer: fine/);
   assert.match(layout,/#view-home\.active > \*,[\s\S]*?#fin-body:has\(> \.net-row\) > \*\s*\{\s*grid-column: 1 \/ -1/);

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.10.5 — Auditoria visual (candidata V4)
+
+- Pareamento explícito de gráficos preenchidos, metas fluidas e hero de largura integral no PC.
+- Filtros de extrato compactos, fechamento por conta alinhado, cores semânticas para variação de despesas e datas visuais em pt-BR.
+- Projeção com eixo monetário incluindo zero, alertas espaçados, sugestões do Assessor com quebra e diálogos centralizados no desktop.
+- Subcartões de vidro mais leves, contraste e preferências de acessibilidade preservados; ação destrutiva destacada.
+- Schema V4 e namespace intactos, V5 desativada, autorização anterior não herdada; publicação condicionada a CI, validação visual e autorização específica.
+
 ## 1.9.5 — Produtividade e usabilidade (candidata V4)
 
 - Atalhos diretos na lista de transações para despesa, receita e transferência, reutilizando o formulário revisável e a data do mês selecionado.
