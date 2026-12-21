@@ -8,7 +8,7 @@ export function evaluateDistribution({policy,version,ref,dbVersion,activeSchema,
   // Physical checks remain pending. The owner's explicit exception is limited
   // to this exact stable V4 release, never inherited by future versions or V5.
   const standard=policy?.status==='approved-v4'&&policy.physicalChecksConfirmed===true;
-  const exception=version==='1.10.5'&&policy?.status==='approved-v4-pending-physical'&&
+  const exception=['1.10.5','1.10.7'].includes(version)&&policy?.status==='approved-v4-pending-physical'&&
     policy.physicalChecksConfirmed===false&&policy.physicalExceptionAccepted===true&&
     policy.physicalExceptionVersion===version;
   const allowed=typeof version==='string'&&/^\d+\.\d+\.\d+$/.test(version)&&
@@ -17,7 +17,7 @@ export function evaluateDistribution({policy,version,ref,dbVersion,activeSchema,
     policy.distributionAuthorized===true&&
     typeof policy.approvalReference==='string'&&policy.approvalReference.trim().length>0&&
     ref==='refs/heads/main'&&dbVersion===4&&activeSchema===4&&activationEnabled===false;
-  return {allowed,reason:allowed?(exception?'Distribuição V4 1.10.5 autorizada pelo proprietário; verificações físicas permanecem pendentes':'Política V4 explicitamente aprovada'):'Distribuição bloqueada: branch, versão, aprovação, evidências ou schema incompatíveis'};
+  return {allowed,reason:allowed?(exception?`Distribuição V4 ${version} autorizada pelo proprietário; verificações físicas permanecem pendentes`:'Política V4 explicitamente aprovada'):'Distribuição bloqueada: branch, versão, aprovação, evidências ou schema incompatíveis'};
 }
 
 export function readReleaseGate(root,ref){

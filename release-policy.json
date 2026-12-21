@@ -1,9 +1,11 @@
 {
   "version": "1.10.7",
-  "status": "prepared",
+  "status": "approved-v4-pending-physical",
   "activeSchema": 4,
   "activationEnabled": false,
-  "distributionAuthorized": false,
+  "distributionAuthorized": true,
   "physicalChecksConfirmed": false,
-  "approvalReference": null
+  "approvalReference": "Autorização do proprietário em 21/12/2026 para publicação da 1.10.7 após confirmação de CI e preflight V4 aprovados; validação física no iPhone permanece pendente, conforme condição comunicada e aceite.",
+  "physicalExceptionAccepted": true,
+  "physicalExceptionVersion": "1.10.7"
 }
