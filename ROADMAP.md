@@ -364,7 +364,7 @@ Planejamento detalhado: ver Ciclo 7 (C7.4–C7.9). Implementação pendente de a
 
 Critério de aceite: compra no crédito aumenta a obrigação e reduz o limite conforme regra definida, mas não baixa o caixa antes do pagamento; pagamento reduz banco e dívida exatamente uma vez; saldo total das parcelas corresponde ao valor confirmado; fatura é reconciliável por ciclo e cartão, indicadores distinguem caixa e dívida, histórico e sincronização permanecem íntegros. P6 CSV/OFX permanece adiada. P11 tem precedência sobre a implementação visual P10; protótipos P10 sem impacto nos dados podem ser avaliados em paralelo.
 
-### Prioridade 12 — Produtividade e usabilidade V4 (1.9.5)
+### Prioridade 12 — Produtividade e usabilidade V4 (publicada na 1.9.6)
 
 Autorizada pelo proprietário em 20/12/2026 após publicação da Aurora 1.9.4. Sem migração, importação bancária ou mudanças nas regras financeiras.
 - [x] Acesso direto a despesa, receita e transferência na lista de transações, reutilizando os formulários e confirmação existentes.
@@ -372,7 +372,24 @@ Autorizada pelo proprietário em 20/12/2026 após publicação da Aurora 1.9.4. 
 - [x] Busca global refinada por área e palavras fora de ordem.
 - [x] Exibição progressiva de transações em lotes de 60; totais abrangem todos os resultados, exportação CSV permanece integral. Validação DOM com 125 lançamentos.
 - [x] Estilos para controles estreitos, nomes acessíveis, estado dos filtros e versão/cache consistentes.
-- [ ] CI, aprovação específica e deploy V4; verificações físicas anteriores continuam pendentes. Sem ativação V5.
+- [x] CI #88 e deploy Pages #55 concluídos; PR #54 integrado, 370/370 verificações, versão 1.9.6 publicada em 21/12/2026. O proprietário confirmou a recuperação/abertura no iPhone em 21/12/2026; isso não equivale a concluir todas as verificações físicas anteriores. V4 preservado; V5 desativada.
+
+### Prioridade 13 — Inteligência financeira (V4)
+
+Planejamento autorizado pelo proprietário em 21/12/2026, após confirmação da recuperação do PWA 1.9.6 no iPhone. A marca oficial nas versões futuras passa a ser apenas **VIDA+**, sem subtítulo Aurora. Preservar a identidade visual existente, histórico e identificadores internos. O candidato 1.9.7 registra este plano; funcionalidades abaixo ainda não implementadas.
+
+| Etapa | Entrega | Critério de aceite |
+| --- | --- | --- |
+| P13.1 — Evolução patrimonial | Painel de saldos líquidos registrados por período, evolução mensal, receitas, despesas e variação; indicar data da última atualização e diferença entre caixa e dívida registrada de cartões. | Usar as regras atuais V4 de saldo, transferência, datas e valores em centavos; não duplicar compra/pagamento de cartão, não apresentar limite de cartão como patrimônio, não inventar saldo ou valor de mercado. |
+| P13.2 — Gastos recorrentes | Detectar padrões por descrição normalizada, categoria, valor e intervalo; permitir revisar e identificar a origem dos dados. | Separar recorrências cadastradas de padrões inferidos; explicitar critérios e incerteza; nenhuma criação, correção, exclusão ou classificação automática. |
+| P13.3 — Alertas financeiros | Orçamentos próximos do limite, variação anormal, pressão de caixa e vencimentos futuros registrados. | Comparar períodos compatíveis, sinalizar base insuficiente e respeitar a projeção V4; alertas informativos, sem executar pagamentos nem alterar registros. |
+| P13.4 — Comparação de despesas | Gráficos por categoria, períodos atual/anterior, totais e diferença em reais e percentual; acesso aos lançamentos correspondentes. | Transferências não são despesas; lidar com período anterior zero, estornos, meses parciais e filtros; totais devem reconciliar com o extrato. |
+| P13.5 — Relatórios interativos | Painel responsivo, filtros por conta, período e categoria, navegação aos registros e exportação consistente. | Mesmo conjunto de filtros para gráficos, totais e detalhamento; exportação integral; funcionamento offline, acessibilidade e formato adequado ao iPhone. |
+| P13.6 — Assessor financeiro | Respostas e recomendações baseadas nos indicadores, com período e explicação de origem; controlar alertas exibidos. | Somente dados registrados no dispositivo; regras transparentes; sem aconselhamento transacional, promessas ou números inventados; nenhuma transmissão externa ou gravação automática. |
+
+**Ordem:** P13.1 e P13.4 primeiro — estabelecer uma base única de indicadores de leitura que sustente as demais etapas; depois P13.2/P13.3, P13.5 e P13.6. Reutilizar cálculos e modelos V4 existentes. Não criar servidor, novas coleções persistentes, motor independente, credenciais, integração bancária ou V5. Dados e sincronização existentes não serão modificados.
+
+**Gate de implementação:** testes com dados fictícios, regressões de saldo/transferência/cartões/parcelamentos/estornos e períodos, UI móvel/offline, sem perda ou duplicação de dados; CI verde e revisão do proprietário antes da publicação. P6 CSV/OFX permanece adiada; P11 avançada permanece condicionada aos gates V5 independentes.
 
 ## Entregas adicionais já realizadas
 
@@ -588,4 +605,4 @@ Execução em branches isoladas e PRs com revisão, sem merge pelo agente. 7A–
 
 - Incidente no iPhone: HTTP 503 por cache incompleto; a antiga rotina não tentava recuperação pela rede.
 - Correção: precache integral verificado por SHA-256, reparo de recursos ausentes/contaminados da própria versão, recuperação visual, preservação do cache estável anterior, verificação de atualização sem ativação forçada, e recuperação legada via recover.html.
-- V4 e chaves de armazenamento preservados; V5 desativada; sem limpeza da base do aparelho. CI #86 aprovado (370/370 verificações); autorização específica da publicação 1.9.6 V4 concedida em 21/12/2026, com exceção estrita para verificações físicas pendentes. Publicação condicionada ao novo CI, preflight e deploy bem-sucedidos. V5 permanece desativada.
+- V4 e chaves de armazenamento preservados; V5 desativada; sem limpeza da base do aparelho. CI #86 aprovado (370/370 verificações); autorização específica da publicação 1.9.6 V4 concedida em 21/12/2026, com exceção estrita para verificações físicas pendentes. CI #88 e deploy Pages #55 concluídos; PR #54 integrado com 370/370 verificações. Em 21/12/2026, o proprietário confirmou a recuperação no iPhone; demais verificações físicas não comprovadas permanecem pendentes. V5 permanece desativada.

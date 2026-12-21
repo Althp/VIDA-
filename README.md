@@ -2,7 +2,9 @@
 
 Site (PWA): **https://althp.github.io/VIDA-/** — repo: `Althp/VIDA-` (público).
 
-**Versão 1.9.6 Aurora — produtividade e recuperação PWA:** atalhos diretos de lançamento, filtros de conta e área, busca por múltiplas palavras e exibição progressiva de transações. Publicação V4 da 1.9.6 explicitamente autorizada pelo proprietário em 21/12/2026 (PR #54), condicionada ao CI, preflight e deploy bem-sucedidos. Verificação física no iPhone permanece pendente; V4 ativo e V5 desativada. Confirme a versão servida no endereço do PWA.
+**Produção: VIDA+ 1.9.6 — produtividade e recuperação PWA.** PR #54 integrado, CI #88 e deploy Pages #55 concluídos (370/370 verificações). Recuperação no iPhone confirmada pelo proprietário em 21/12/2026; demais verificações físicas pendentes. V4 ativo e V5 desativada.
+
+**Candidato VIDA+ 1.9.7:** atualização do roadmap, encerramento da prioridade 12 e planejamento da prioridade 13 — Inteligência financeira. A marca oficial passa a ser simplesmente VIDA+, sem subtítulo de versão; o visual existente permanece. As funcionalidades da prioridade 13 ainda não foram implementadas, e a distribuição do candidato está bloqueada até autorização específica.
 
 App completo em HTML/CSS/JS (mobile-first, em português) empacotado para iOS com Capacitor. Os dados ficam no aparelho (`localStorage`) e podem ser sincronizados opcionalmente com uma pasta privada do Google Drive.
 

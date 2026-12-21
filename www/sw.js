@@ -1,4 +1,4 @@
-const CACHE = 'vidaplus-1.9.6';
+const CACHE = 'vidaplus-1.9.7';
 const ASSETS = [
   './',
   './index.html',
@@ -28,7 +28,7 @@ const INTEGRITY = {
   "./index.html": "497cb74365661d0a977bdad07810fc0c8760974337862373f31700340e52d550",
   "./styles.css": "470f32409603146a6102ca1fa6bf36a51ad746fdf0197243355a0d4f6dd78eee",
   "./manifest.webmanifest": "6d73ec3b59a9e3ffb8487d37f930e6a09e0bb1be03492733e742e92471f114ff",
-  "./js/core.js": "db97500ddde287c2d432cb3a98d8f6faf400576a120197587311c14d11d0e0bb",
+  "./js/core.js": "8878ecd7fd8c4d6fca5802251e26bf7c4c0651bd76963700b0d17eff76a2aa21",
   "./js/operational-form-plan.js": "cb37d2642a3ccd31450ab08f7cc2357c4f213d2eb9353f4c2aa1ea02ba3a82db",
   "./js/transaction-form-plan.js": "67bd8f86658b1062a008bf7f7548ad53cd441f776da0f02e544806e491a203d8",
   "./js/finance.js": "ddef1d4953178562d0a15ccaeae53fcb722ffb01a7d4d4c230a9664d19cd8124",
