@@ -131,12 +131,30 @@ function onFinanceClick(e) {
     return;
   }
 
+  const more = e.target.closest('[data-txn-more]');
+  if (more && !ISOLATED_V5_APP) {
+    const previous = state.txnVisibleLimit || 60;
+    state.txnVisibleLimit = previous + 60;
+    renderTxnResults();
+    $$('#txn-list .txn-row')[previous]?.focus({preventScroll: false});
+    return;
+  }
+  const clear = e.target.closest('[data-txn-clear]');
+  if (clear && !ISOLATED_V5_APP) {
+    state.txnFilter = 'all'; state.txnSearch = ''; state.txnAccount = ''; state.txnVisibleLimit = 60;
+    renderFinBody();
+    $('#txn-search')?.focus({preventScroll: true});
+    return;
+  }
   const filterBtn = e.target.closest('[data-txn-filter]');
   if (filterBtn) {
     state.txnFilter = filterBtn.dataset.txnFilter;
-    $$('#txn-filters .chip').forEach((c) => c.classList.toggle('active', c === filterBtn));
-    const list = document.getElementById('txn-list');
-    if (list) list.innerHTML = txnListHTML();
+    state.txnVisibleLimit = 60;
+    $$('#txn-filters .chip').forEach((c) => {
+      c.classList.toggle('active', c === filterBtn);
+      if (!ISOLATED_V5_APP) c.setAttribute('aria-pressed', String(c === filterBtn));
+    });
+    renderTxnResults();
     return;
   }
 
@@ -172,9 +190,9 @@ function onFinanceClick(e) {
   const act = actBtn.dataset.finAct;
   if (act === 'settings') { if (ISOLATED_V5_APP && globalThis.VidaV5Panels?.canNavigate?.()===false) { toast('Salve ou descarte o rascunho primeiro'); return; } openSettingsSheet(); }
   else if (act === 'categories' && ISOLATED_V5_APP) openSettingsSheet();
-  else if (act === 'month-prev') { state.finMonth = monthAdd(state.finMonth, -1); renderFinance(); }
-  else if (act === 'month-next') { state.finMonth = monthAdd(state.finMonth, 1); renderFinance(); }
-  else if (act === 'month-today') { state.finMonth = currentMonth(); renderFinance(); }
+  else if (act === 'month-prev') { state.finMonth = monthAdd(state.finMonth, -1); state.txnVisibleLimit = 60; renderFinance(); }
+  else if (act === 'month-next') { state.finMonth = monthAdd(state.finMonth, 1); state.txnVisibleLimit = 60; renderFinance(); }
+  else if (act === 'month-today') { state.finMonth = currentMonth(); state.txnVisibleLimit = 60; renderFinance(); }
   else if (act === 'accounts') openAccountsSheet();
   else if (act === 'rules') openRulesSheet();
   else if (act === 'templates') openTransactionTemplatesSheet();
@@ -198,9 +216,18 @@ function onFinanceInput(e) {
   }
   if (e.target && e.target.id === 'txn-search') {
     state.txnSearch = e.target.value;
-    const list = document.getElementById('txn-list');
-    if (list) list.innerHTML = txnListHTML();
+    state.txnVisibleLimit = 60;
+    renderTxnResults();
+  } else if (!ISOLATED_V5_APP && e.target?.id === 'txn-account' && e.type === 'change') {
+    state.txnAccount = e.target.value;
+    state.txnVisibleLimit = 60;
+    renderTxnResults();
   }
+}
+
+function renderTxnResults() {
+  const list = document.getElementById('txn-list');
+  if (list) list.innerHTML = txnListHTML();
 }
 
 function finClosingsHTML() {
@@ -672,6 +699,7 @@ function txnRowHTML(t) {
 function txnHaystack(t) {
   const cat = t.categoryId ? catDisplay(t.categoryId, t.type) : null;
   const parts = [t.note || '', cat ? cat.name : '', fmtMoney(t.amount)];
+  if (!ISOLATED_V5_APP) parts.push(t.date, humanDate(t.date));
   if (t.type === 'transfer') parts.push('transferencia', accountLabel(t.accountId), accountLabel(t.toAccountId));
   else parts.push(accountLabel(t.accountId), t.type === 'income' ? 'receita' : 'despesa');
   return normalizeText(parts.join(' '));
@@ -694,10 +722,16 @@ function txnListHTML() {
   const f = state.txnFilter || 'all';
   if (f !== 'all') list = list.filter((t) => t.type === f);
   const q = normalizeText(state.txnSearch || '');
-  if (q) list = list.filter((t) => txnHaystack(t).includes(q));
+  const account = !ISOLATED_V5_APP && db.accounts.some(a => a.id === state.txnAccount) ? state.txnAccount : '';
+  if (account) list = list.filter(t => t.accountId === account || (t.type === 'transfer' && t.toAccountId === account));
+  if (q) list = list.filter(t => {
+    const haystack = txnHaystack(t);
+    return ISOLATED_V5_APP ? haystack.includes(q) : q.split(' ').every(term => haystack.includes(term));
+  });
 
   if (!list.length) {
-    return `<div class="card"><div class="empty compact">${icon('search')}<p>${q ? 'Nenhum lançamento encontrado.' : 'Nenhum lançamento neste mês.'}</p><button class="btn primary small" type="button" data-fin-act="new-tx" data-type="expense">${icon('plus')}Novo lançamento</button></div></div>`;
+    const filtered = q || f !== 'all' || account;
+    return `<div class="card"><div class="empty compact">${icon('search')}<p>${filtered ? 'Nenhum lançamento corresponde aos filtros.' : 'Nenhum lançamento neste mês.'}</p>${filtered && !ISOLATED_V5_APP ? '<button class="btn ghost small" type="button" data-txn-clear>Limpar filtros</button>' : `<button class="btn primary small" type="button" data-fin-act="new-tx" data-type="expense">${icon('plus')}Novo lançamento</button>`}</div></div>`;
   }
   let exp = 0;
   let inc = 0;
@@ -706,7 +740,8 @@ function txnListHTML() {
     else if (t.type === 'income') inc += t.amount;
   }
   const summary = `<div class="txn-summary">${list.length} ${list.length === 1 ? 'lançamento' : 'lançamentos'} · ${esc(fmtMoney(exp))} em despesas${inc ? ' · ' + esc(fmtMoney(inc)) + ' em receitas' : ''}</div>`;
-  const groups = groupByDate(list);
+  const visible = ISOLATED_V5_APP ? list : list.slice(0, state.txnVisibleLimit || 60);
+  const groups = groupByDate(visible);
   const html = groups.map((g) => {
     let ge = 0;
     let gi = 0;
@@ -718,20 +753,27 @@ function txnListHTML() {
     if (ge) parts.push('− ' + fmtMoney(ge));
     if (gi) parts.push('+ ' + fmtMoney(gi));
     return `<div class="txn-day">
-      <div class="txn-day-head"><b>${esc(humanDate(g.date))}</b><span>${esc(parts.join(' · '))}</span></div>
+      <div class="txn-day-head"><b>${esc(humanDate(g.date))}</b><span>${esc(parts.join(' · '))}${visible.length < list.length && g === groups[groups.length - 1] && list[visible.length]?.date === g.date ? ' · exibidos' : ''}</span></div>
       <div class="txn-list-card">${g.items.map(txnRowHTML).join('')}</div>
     </div>`;
   }).join('');
-  return summary + html;
+  return summary + html + (visible.length < list.length ? `<div class="txn-more"><p class="hint" role="status">Exibindo ${visible.length} de ${list.length}</p><button class="btn ghost block" type="button" data-txn-more>Mostrar mais lançamentos</button></div>` : '');
 }
 
 function finTransacoesHTML() {
   const filters = [['all', 'Todas'], ['expense', 'Despesas'], ['income', 'Receitas'], ['transfer', 'Transferências']];
+  if (!ISOLATED_V5_APP && !db.accounts.some(a => a.id === state.txnAccount)) state.txnAccount = '';
   return `${finMonthNavHTML()}
-    <div class="search-box">${icon('search')}<input id="txn-search" type="search" placeholder="Buscar lançamento..." value="${esc(state.txnSearch || '')}" autocomplete="off" autocorrect="off" autocapitalize="off"></div>
+    ${!ISOLATED_V5_APP ? `<div class="txn-quick-actions" role="group" aria-label="Novo lançamento">
+      <button class="btn ghost" type="button" data-fin-act="new-tx" data-type="expense">${icon('arrow-up-right')}Despesa</button>
+      <button class="btn ghost" type="button" data-fin-act="new-tx" data-type="income">${icon('arrow-down-left')}Receita</button>
+      <button class="btn ghost" type="button" data-fin-act="new-tx" data-type="transfer">${icon('repeat')}Transferir</button>
+    </div>` : ''}
+    <div class="search-box">${icon('search')}<input id="txn-search" type="search" aria-label="Buscar lançamento" placeholder="Buscar lançamento..." value="${esc(state.txnSearch || '')}" autocomplete="off" autocorrect="off" autocapitalize="off"></div>
     <div class="chips no-scrollbar" id="txn-filters">
-      ${filters.map(([k, l]) => `<button class="chip ${state.txnFilter === k ? 'active' : ''}" type="button" data-txn-filter="${k}">${l}</button>`).join('')}
+      ${filters.map(([k, l]) => `<button class="chip ${state.txnFilter === k ? 'active' : ''}" type="button" data-txn-filter="${k}" aria-pressed="${state.txnFilter === k}">${l}</button>`).join('')}
     </div>
+    ${!ISOLATED_V5_APP ? `<div class="txn-account-filter"><label class="field-label" for="txn-account">Conta</label><div class="txn-filter-controls"><select class="input" id="txn-account"><option value="">Todas as contas</option>${db.accounts.map(a => `<option value="${esc(a.id)}" ${state.txnAccount === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select><button class="btn ghost small" type="button" data-txn-clear>Limpar filtros</button></div></div>` : ''}
     <div class="txn-tools"><button class="link-btn" type="button" data-fin-act="templates">${icon('layers')}Modelos</button><button class="link-btn" type="button" data-fin-act="export-csv">${icon('download')}Exportar CSV</button></div>
     <div id="txn-list">${txnListHTML()}</div>`;
 }

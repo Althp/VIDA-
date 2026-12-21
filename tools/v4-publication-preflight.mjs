@@ -92,19 +92,13 @@ test('corrupt/future schema is protected byte for byte; no forced V5 conversion'
     assert.equal(up.storage.get(key),raw);assert.equal(up.storage.get(backup),f.raw);
   }
 });
-test('candidate PWA declares complete local assets and rejects forced activation',async()=>{
-  const sw=readFileSync(new URL('../www/sw.js',import.meta.url),'utf8'),listeners=new Map(),removed=[];
-  const historicalCaches=['vidaplus-1.8.5','vidaplus-1.9.0','vidaplus-1.9.1','vidaplus-1.9.2'].filter(k=>k!==candidateCache);
-  let fail=true,requested=[];
-  const ctx=vm.createContext({URL,Request,Response,self:{location:{href:'https://example.invalid/vida/sw.js'},addEventListener:(name,cb)=>listeners.set(name,cb),skipWaiting(){throw Error('forced activation')},clients:{claim(){throw Error('forced claim')}}},
-    caches:{open:async name=>{assert.equal(name,candidateCache);return {addAll:async req=>{requested=req.map(x=>x.url);if(fail)throw Error('synthetic asset unavailable')}}},keys:async()=>[...historicalCaches,candidateCache,'other-app','vida-v5-homologacao-shell-1.9.0'],delete:async k=>{removed.push(k);return true}}});
-  vm.runInContext(sw,ctx);
-  let pending;const event={waitUntil:p=>{pending=p}};
-  listeners.get('install')(event);await assert.rejects(pending,/asset unavailable/);assert.equal(removed.length,0);
-  fail=false;listeners.get('install')(event);await pending;
-  for(const u of requested){let path=new URL(u).pathname.replace('/vida/','');if(!path)path='index.html';assert.ok(existsSync(root+'www/'+path),path);}
+test('candidate PWA declares complete local assets and passes recovery/activation rehearsal',()=>{
+  const sw=readFileSync(new URL('../www/sw.js',import.meta.url),'utf8');
+  assert.ok(sw.includes("const CACHE = '"+candidateCache+"';"));
+  const paths=[...sw.match(/const ASSETS = \[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g)].map(m=>m[1]);
+  for(const path of paths)assert.ok(existsSync(root+'www/'+(path==='./'?'index.html':path)),path);
   const html=readFileSync(new URL('../www/index.html',import.meta.url),'utf8');
-  for(const [,path] of html.matchAll(/<script src="([^"]+)"/g))assert.ok(requested.includes('https://example.invalid/vida/'+path),path);
-  listeners.get('activate')(event);await pending;
-  assert.deepEqual(removed,historicalCaches);
+  for(const [,path] of html.matchAll(/<script src="([^"]+)"/g))assert.ok(paths.includes('./'+path),path);
+  execFileSync(process.execPath,['tools/pwa-integrity.mjs'],{cwd:root,stdio:'pipe'});
+  execFileSync(process.execPath,['--test','tools/pwa-recovery-test.mjs'],{cwd:root,stdio:'pipe'});
 });

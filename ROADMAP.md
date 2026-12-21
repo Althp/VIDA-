@@ -261,7 +261,7 @@ Critério de aceite: ampliação involuntária corrigida sem regressão de acess
 
 ### Prioridade 10 — Visual premium e layouts adaptativos por dispositivo (VIDA+ Glass)
 
-Estado: **Aurora escolhida pelo proprietário em 20/12/2026; fundação P10.1 integrada (PR #45); P10.2 integrada (PR #46); V4 1.9.3 (P10.4) com publicação autorizada após CI e preflight; verificações físicas pendentes**. Incluída por solicitação do proprietário em 18/12/2026. Inspirar-se nos princípios de vidro translúcido, profundidade e materiais fluidos do ecossistema Apple, com identidade visual própria VIDA+, sem copiar interfaces proprietárias, ícones ou ativos Apple. Preservar a experiência e o motor de dados existentes.
+Estado: **Aurora escolhida pelo proprietário em 20/12/2026; fundação P10.1 integrada (PR #45); P10.2 integrada (PR #46); V4 1.9.4 (P10.5) publicada via PR #53 e deploy 50696704760; verificações físicas pendentes**. Incluída por solicitação do proprietário em 18/12/2026. Inspirar-se nos princípios de vidro translúcido, profundidade e materiais fluidos do ecossistema Apple, com identidade visual própria VIDA+, sem copiar interfaces proprietárias, ícones ou ativos Apple. Preservar a experiência e o motor de dados existentes.
 
 #### P10.1 — Sistema visual premium
 
@@ -297,7 +297,7 @@ Estado: **Aurora escolhida pelo proprietário em 20/12/2026; fundação P10.1 in
 - [x] Versionamento consistente; autorização de distribuição anterior não é herdada em novos incrementos. V4 ativo, V5 desativada e regras financeiras e armazenamento preservados.
 - [ ] Validar visualmente em 320, 375/390, 768, 1024, 1280, 1440 e 1920 px; Safari/iPhone físico, iPad quando disponível, Chrome/Edge desktop, tema claro/escuro, teclado, toque, zoom, desempenho e carregamento offline. Verificações não comprovadas permanecem pendentes.
 - [x] Aprovação específica do proprietário em 20/12/2026 para publicar a 1.9.4 após apresentação do PR #53 e das pendências físicas. Exceção restrita à 1.9.4, sem ativação V5.
-- [ ] Confirmar deploy verde após merge do PR #53; produção anterior 1.9.3 permanece até a publicação efetiva.
+- [x] PR #53 mesclado e deploy 50696704760 concluído com CI, preflight V4 e publicação verdes. Versão servida no iPhone ainda não confirmada.
 
 Critério de aceite: experiência visual responsiva, sem regressões funcionais, perda de dados ou ocultação de segurança. CI verde e autorização específica antes do deploy.
 
@@ -363,6 +363,16 @@ Planejamento detalhado: ver Ciclo 7 (C7.4–C7.9). Implementação pendente de a
 - [ ] Dividir em PRs isolados: correção P11.1 → cadastro/modelo/migração P11.2–P11.3 → compras/pagamentos/indicadores P11.4–P11.5 → validação P11.6. Cada etapa depende de autorização, CI verde e revisão do proprietário; nenhuma mudança automática em dados reais.
 
 Critério de aceite: compra no crédito aumenta a obrigação e reduz o limite conforme regra definida, mas não baixa o caixa antes do pagamento; pagamento reduz banco e dívida exatamente uma vez; saldo total das parcelas corresponde ao valor confirmado; fatura é reconciliável por ciclo e cartão, indicadores distinguem caixa e dívida, histórico e sincronização permanecem íntegros. P6 CSV/OFX permanece adiada. P11 tem precedência sobre a implementação visual P10; protótipos P10 sem impacto nos dados podem ser avaliados em paralelo.
+
+### Prioridade 12 — Produtividade e usabilidade V4 (1.9.5)
+
+Autorizada pelo proprietário em 20/12/2026 após publicação da Aurora 1.9.4. Sem migração, importação bancária ou mudanças nas regras financeiras.
+- [x] Acesso direto a despesa, receita e transferência na lista de transações, reutilizando os formulários e confirmação existentes.
+- [x] Filtro por conta, tipo e pesquisa de palavras independentes; transferências localizáveis nas duas contas e limpeza dos filtros em uma ação.
+- [x] Busca global refinada por área e palavras fora de ordem.
+- [x] Exibição progressiva de transações em lotes de 60; totais abrangem todos os resultados, exportação CSV permanece integral. Validação DOM com 125 lançamentos.
+- [x] Estilos para controles estreitos, nomes acessíveis, estado dos filtros e versão/cache consistentes.
+- [ ] CI, aprovação específica e deploy V4; verificações físicas anteriores continuam pendentes. Sem ativação V5.
 
 ## Entregas adicionais já realizadas
 
@@ -572,3 +582,10 @@ Execução em branches isoladas e PRs com revisão, sem merge pelo agente. 7A–
 **Isolamento do transporte V5 — ensaio (20/12/2026):** guarda de namespace independente e privado, checkpoint fixado por SHA-256, observação integral e somente leitura da origem legada, bloqueio de destino incorreto, ancoragem do histórico no candidato e quarentena após alteração concorrente. Motor de sincronização integrado ao adaptador simulado, preservação da edição local comprovada. Nenhuma pasta operacional ou credencial produtiva criada; V4 ativa, V5 desativada. [Protocolo e limites](docs/PLANO-PILOTO-V5-PRIVADO.md).
 
 **Inicialização e reversão V5 — integração ensaiada (20/12/2026):** coordenador com diário durável, guarda de V4 local não inventariada, confirmação por recibo/leitura após falha, bloqueio de reenvio ambíguo, arquivamento de diferenças legadas e exportação conjunta de V4/V5/histórico remoto. Integrado ao transporte isolado simulado; sem alterações ao shell produtivo, credenciais, release policy, distribuição ou schema ativo. Ver [protocolo](docs/PLANO-PILOTO-V5-PRIVADO.md).
+
+
+### P0 — Recuperação da inicialização PWA (1.9.6, PR #54)
+
+- Incidente no iPhone: HTTP 503 por cache incompleto; a antiga rotina não tentava recuperação pela rede.
+- Correção: precache integral verificado por SHA-256, reparo de recursos ausentes/contaminados da própria versão, recuperação visual, preservação do cache estável anterior, verificação de atualização sem ativação forçada, e recuperação legada via recover.html.
+- V4 e chaves de armazenamento preservados; V5 desativada; sem limpeza da base do aparelho. CI #86 aprovado (370/370 verificações); autorização específica da publicação 1.9.6 V4 concedida em 21/12/2026, com exceção estrita para verificações físicas pendentes. Publicação condicionada ao novo CI, preflight e deploy bem-sucedidos. V5 permanece desativada.

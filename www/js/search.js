@@ -72,14 +72,15 @@ function globalSearchEntries() {
   return entries;
 }
 
-function globalSearchResultsHTML(value) {
+function globalSearchResultsHTML(value, scope = "all") {
   const query = normalizeText(value);
   if (query.length < 2) {
     return '<div class="global-search-empty">' + icon('search') + '<p>Digite pelo menos 2 caracteres para buscar transações, compromissos e tarefas.</p></div>';
   }
 
   const matches = globalSearchEntries()
-    .filter((entry) => entry.searchText.includes(query))
+    .filter(entry => (ISOLATED_V5_APP || scope === 'all' || entry.kind === scope) &&
+      (ISOLATED_V5_APP ? entry.searchText.includes(query) : query.split(' ').every(term => entry.searchText.includes(term))))
     .sort((a, b) => b.sortKey.localeCompare(a.sortKey));
   if (!matches.length) {
     return '<div class="global-search-empty">' + icon('search') + '<p>Nenhum resultado encontrado.</p></div>';
@@ -106,13 +107,26 @@ function openGlobalSearch() {
       ${icon('search')}
       <input id="global-search-input" type="search" autocomplete="off" enterkeyhint="search" placeholder="Transações, compromissos ou tarefas" aria-label="Buscar no Vida+">
     </label>
+    ${!ISOLATED_V5_APP ? `<div class="chips no-scrollbar global-search-scopes" role="group" aria-label="Buscar em">
+      ${[['all','Tudo'],['transaction','Finanças'],['event','Agenda'],['task','Tarefas']].map(([key,label]) => `<button class="chip ${key==='all'?'active':''}" type="button" data-search-scope="${key}" aria-pressed="${key==='all'}">${label}</button>`).join('')}
+    </div>` : ''}
     <div id="global-search-results" aria-live="polite">${globalSearchResultsHTML('')}</div>`, {
     onMount(sh) {
       const input = sh.querySelector('#global-search-input');
       const results = sh.querySelector('#global-search-results');
       if (!input || !results) return;
-      input.addEventListener('input', () => {
-        results.innerHTML = globalSearchResultsHTML(input.value);
+      let scope = 'all';
+      const update = () => { results.innerHTML = globalSearchResultsHTML(input.value, scope); };
+      input.addEventListener('input', update);
+      sh.querySelector('.global-search-scopes')?.addEventListener('click', e => {
+        const button = e.target.closest('[data-search-scope]');
+        if (!button) return;
+        scope = button.dataset.searchScope;
+        sh.querySelectorAll('[data-search-scope]').forEach(b => {
+          b.classList.toggle('active', b === button);
+          b.setAttribute('aria-pressed', String(b === button));
+        });
+        update();
       });
       input.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') closeSheet();
@@ -141,6 +155,7 @@ function openGlobalSearchResult(kind, id) {
     state.finMonth = monthKey(entry.record.date || todayISO());
     state.txnFilter = 'all';
     state.txnSearch = '';
+    state.txnAccount = ''; state.txnVisibleLimit = 60;
     switchTab('finance');
     openTransactionSheet({ id: entry.record.id });
   } else if (kind === 'event') {

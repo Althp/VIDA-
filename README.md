@@ -2,7 +2,7 @@
 
 Site (PWA): **https://althp.github.io/VIDA-/** — repo: `Althp/VIDA-` (público).
 
-**Versão 1.9.4 — VIDA+ Glass Aurora (P10.5):** publicação V4 autorizada pelo proprietário em 20/12/2026 após apresentação do PR #53, condicionada ao CI e deploy do GitHub Pages. Verificações físicas continuam pendentes. V4 ativo, migração V5 desativada. Confirme a versão servida no endereço do PWA acima.
+**Versão 1.9.6 Aurora — produtividade e recuperação PWA:** atalhos diretos de lançamento, filtros de conta e área, busca por múltiplas palavras e exibição progressiva de transações. Publicação V4 da 1.9.6 explicitamente autorizada pelo proprietário em 21/12/2026 (PR #54), condicionada ao CI, preflight e deploy bem-sucedidos. Verificação física no iPhone permanece pendente; V4 ativo e V5 desativada. Confirme a versão servida no endereço do PWA.
 
 App completo em HTML/CSS/JS (mobile-first, em português) empacotado para iOS com Capacitor. Os dados ficam no aparelho (`localStorage`) e podem ser sincronizados opcionalmente com uma pasta privada do Google Drive.
 
@@ -102,7 +102,8 @@ Observações:
 
 - **Regra obrigatória:** cada atualização enviada ao GitHub deve incrementar o número da versão, inclusive mudanças de configuração e documentação. Use `patch` por padrão; use `minor` para funcionalidades novas e `major` para mudanças incompatíveis. Não publique duas atualizações diferentes com o mesmo número.
 - **Nova versão**: `npm run bump -- patch` (ou `minor`, `major` ou uma versão explícita como `1.5.1`) atualiza `package.json`, `package-lock.json`, `APP_VERSION` em `www/js/core.js` e `CACHE` em `www/sw.js` (`vidaplus-<versão>`). Use `--dry-run` para só simular. O `npm test` falha se ficarem diferentes.
-- Quando o celular detectar o novo service worker, aparece o toast **Nova versão disponível** com o botão **Recarregar** (os dados não são afetados). Em **Ajustes → Procurar atualização** dá para forçar a checagem; a versão atual aparece no rodapé de Ajustes.
+- Após alterações em qualquer recurso estático ou incremento de versão, execute `npm run pwa:integrity` para regenerar os hashes do bundle. `npm test` valida o manifesto e a recuperação do PWA.
+- A atualização só ativa quando todas as janelas da versão anterior fecham: salve rascunhos e sincronize antes de fechar. O service worker repara arquivos ausentes só com bytes SHA-256 da própria versão, preserva o cache estável anterior e exibe recuperação com botão se a rede não puder fornecer a versão correta. Não desinstale nem limpe o armazenamento. Para forçar a verificação em clientes legados com tela 503, abra `/VIDA-/recover.html` conectado e siga a instrução de fechamento das janelas. Em **Ajustes → Procurar atualização** dá para forçar a checagem; a versão atual aparece no rodapé de Ajustes.
 - **Backup automático**: antes de qualquer migração de schema ou importação, o app guarda o JSON anterior em `vidaplus.autobackup`, restaurável em **Ajustes → Restaurar backup automático**.
 - **Lembrete de backup**: a Home mostra um aviso se você nunca exportou ou se passou de 7 dias desde o último backup; Ajustes mostra a data do último backup.
 - **Exportar CSV no PC**: `npm run csv -- caminho\backup.json` (ou `npm run csv -- -` lendo da entrada padrão) gera `vidaplus-lancamentos-AAAA-MM-DD.csv` com o mesmo formato do app; opcionalmente passe o arquivo de saída como segundo argumento.

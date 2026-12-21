@@ -1305,3 +1305,19 @@ body {
   .tab.active, .btn.primary, .fab, .chat-send { border: 1px solid ButtonText; }
   .tab.active { outline: 2px solid Highlight; outline-offset: -2px; }
 }
+
+/* VIDA+ 1.9.5 — V4 productivity controls. */
+.txn-quick-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 12px; }
+.txn-quick-actions .btn { min-width: 0; min-height: 44px; padding-inline: 6px; font-size: 13px; gap: 5px; }
+.txn-quick-actions .ic { flex-shrink: 0; width: 16px; height: 16px; }
+.txn-account-filter { margin: 10px 0 14px; }
+.txn-filter-controls { display: flex; gap: 8px; align-items: center; }
+.txn-filter-controls .input { flex: 1; min-width: 0; }
+.txn-filter-controls .btn { min-height: 44px; flex-shrink: 0; }
+.txn-more { grid-column: 1 / -1; text-align: center; padding: 8px 0 12px; }
+.global-search-scopes { margin-bottom: 12px; }
+@media (max-width: 360px) {
+  .txn-quick-actions .btn { flex-direction: column; padding-block: 7px; gap: 4px; }
+  .txn-filter-controls { flex-wrap: wrap; }
+  .txn-filter-controls .input { flex-basis: 100%; }
+}
