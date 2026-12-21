@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.5 — Produtividade e usabilidade (candidata V4)
+
+- Atalhos diretos na lista de transações para despesa, receita e transferência, reutilizando o formulário revisável e a data do mês selecionado.
+- Filtro por conta (inclui origem e destino de transferências), combinado com tipo e pesquisa por palavras independentes, sem distinção de acentos; botão para limpar filtros.
+- Busca global por Finanças, Agenda e Tarefas, com palavras fora de ordem.
+- Histórico exibido em lotes de 60, com totais de todos os resultados filtrados e acesso aos registros restantes; exportação CSV continua integral.
+- Controles ajustáveis a telas estreitas; nenhuma mudança nas fórmulas, dados, Drive, namespace V4 ou ativação V5. Versão e cache PWA sincronizados; publicação ainda bloqueada.
+
 ## 1.9.4 — Aurora P10.5 (publicação V4 autorizada)
 
 - Diálogos nomeados para leitores de tela; foco inicial, contenção de teclado, retorno ao controle de origem e proteção contra remoção de um diálogo recém-aberto por uma animação anterior.
