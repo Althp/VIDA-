@@ -429,7 +429,7 @@ Refinar a transparência solicitada pelo proprietário: cartões 30% claros e 34
 
 ### Prioridade 20 — Densidade adaptativa no PC (candidata 1.10.4)
 
-Corrigir lacunas observadas nas capturas de início e resumo financeiro: largura integral por padrão, pareamento somente de vizinhos compactos no início ou gráficos preenchidos no resumo; preservar a ordem e visibilidade personalizadas dos cartões. Estados vazios horizontais, indicadores fluidos, gráficos com altura proporcional limitada e identificação de meses com zero movimentações, listas de recorrências e lançamentos que se expandem conforme a largura disponível. Escopo exclusivo de PC para alterações de layout, sem ocultar controles ou comprometer toque. V4 e V5 desativada; sem alteração de persistência ou sincronização. Publicação somente com CI verde e autorização específica.
+Corrigir lacunas observadas nas capturas de início e resumo financeiro: largura integral por padrão, pareamento somente de vizinhos compactos no início ou gráficos preenchidos no resumo; preservar a ordem e visibilidade personalizadas dos cartões. Estados vazios horizontais, indicadores fluidos, gráficos com altura proporcional limitada e identificação de meses com zero movimentações, listas de recorrências e lançamentos que se expandem conforme a largura disponível. Escopo exclusivo de PC para alterações de layout, sem ocultar controles ou comprometer toque. V4 ativo e V5 desativada; sem alteração de persistência ou sincronização. CI #104 verde (403/403); autorização explícita em 21/12/2026, publicar somente após novo CI verde. Verificações físicas pendentes.
 
 ## Entregas adicionais já realizadas
 
