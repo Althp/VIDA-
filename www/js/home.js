@@ -131,7 +131,7 @@ function homeHTML() {
   const tipHtml = tips.length
     ? `<div class="card insight-card" data-home-card="insights">
         ${tips.map((it) => `<div class="insight-item"><span class="insight-ic">${icon(it.icon)}</span><span>${formatRich(it.text)}</span></div>`).join('')}
-        <div class="insight-foot"><button class="link-btn" type="button" data-home-go="finance">Ver finanças ${icon('chevron-right')}</button></div>
+        <div class="insight-foot"><button class="link-btn" type="button" data-home-go="finance">Ver finanças ${icon('chevron-right')}</button>${!ISOLATED_V5_APP && typeof finIntelligenceHTML==='function'?'<button class="link-btn" type="button" data-home-go="intelligence">Inteligência financeira '+icon('chevron-right')+'</button>':''}</div>
       </div>`
     : '';
 
@@ -278,6 +278,7 @@ function onHomeClick(e) {
   if (go) {
     const dest = go.dataset.homeGo;
     if (dest === 'finance') switchTab('finance');
+    else if (dest === 'intelligence' && !ISOLATED_V5_APP && typeof finIntelligenceHTML==='function') { state.finTab='inteligencia'; switchTab('finance'); }
     else if (dest === 'goals') { state.finTab = 'metas'; switchTab('finance'); }
     else if (dest === 'agenda') switchTab('agenda');
     else if (dest === 'assistant') switchTab('assistant');

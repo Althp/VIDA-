@@ -1,11 +1,11 @@
 {
-  "version": "1.9.6",
+  "version": "1.9.7",
   "status": "approved-v4-pending-physical",
   "activeSchema": 4,
   "activationEnabled": false,
   "distributionAuthorized": true,
   "physicalChecksConfirmed": false,
-  "approvalReference": "Proprietário autorizou explicitamente a publicação da versão 1.9.6 Aurora em 21/12/2026 (PR #54), mantendo schema V4, todos os dados preservados, V5 desativada e validação física iPhone pendente.",
+  "approvalReference": "Proprietário autorizou explicitamente a publicação da versão VIDA+ 1.9.7 em 21/12/2026, PR #55, ciente do teste físico pendente; V4 preservado, V5 desativada.",
   "physicalExceptionAccepted": true,
-  "physicalExceptionVersion": "1.9.6"
+  "physicalExceptionVersion": "1.9.7"
 }

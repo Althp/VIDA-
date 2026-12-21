@@ -12,6 +12,7 @@ const ASSISTANT_CHIPS = [
   'Quanto gastei este mês?',
   'Qual meu saldo?',
   'Resumo do mês',
+  ...(ISOLATED_V5_APP || typeof insightAssistantAnswer !== 'function' ? [] : ['Inteligência financeira','Qual meu patrimônio?']),
   'Ajuda',
 ];
 
@@ -538,6 +539,7 @@ function helpText() {
     '- Definir orçamento: "orçamento de 500 para alimentação".',
     '- Conta fixa: "conta fixa de 1200 todo dia 5".',
     '- Perguntar: "quanto gastei este mês?", "quanto gastei com lazer?", "qual meu saldo?", "o que tenho amanhã?".',
+    ...(!ISOLATED_V5_APP && typeof insightAssistantAnswer==='function' ? ['- Inteligência: “qual meu patrimônio?”, “gastos recorrentes”, “alertas financeiros” e “comparar despesas”.'] : []),
   ].join('\n');
 }
 
@@ -1091,6 +1093,10 @@ function assistantReply(text, planOnly = false) {
   }
   if (/\b(apaga|apagar|apague|exclui|excluir|exclua|remove|remover|remova)\b/.test(q) && /\b(ultimo|ultima)\b/.test(q)) {
     return deleteLastTransactionFromText(q, planOnly);
+  }
+  if (!ISOLATED_V5_APP && typeof insightAssistantAnswer === 'function') {
+    const insight = insightAssistantAnswer(q,raw);
+    if (insight) return { text: insight };
   }
   if (isQuestion(q)) {
     const ans = answerQuestion(q, raw);
