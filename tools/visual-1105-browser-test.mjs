@@ -33,12 +33,24 @@ try{
       await page.locator('.tab[data-tab=assistant]').click();
       const stored=await page.evaluate(()=>localStorage.getItem('vidaplus.v2'));
       assert.equal(JSON.parse(stored).version,4);
-      const snap=async name=>{if(width===1363||width===390)await page.screenshot({path:join(out,width+'-'+name+'.png')});};
+      const snap=async name=>{
+        if(width===1363||width===390){
+          await page.locator('#toast-root .toast').last().waitFor({state:'hidden'});
+          await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+          await page.screenshot({path:join(out,width+'-'+name+'.png'),animations:'disabled'});
+        }
+      };
       for(const theme of ['dark','light']){
         await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
+        // Verify actual inherited text and theme after the browser has repainted.
+        await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
         for(const tab of ['home','finance','agenda','tasks','assistant']){
           await page.locator('.tab[data-tab='+tab+']').click();
           assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),width+' '+theme+' '+tab+' overflow');
+          if(tab==='home'){
+            const colors=await page.evaluate(()=>[document.body,document.querySelector('.home-title')].map(e=>getComputedStyle(e).color));
+            assert.deepEqual(colors,Array(2).fill(theme==='dark'?'rgb(245, 243, 255)':'rgb(24, 35, 60)'));
+          }
           if(tab==='finance'){
             for(const sub of ['resumo','transacoes','fechamentos','metas','projecao','inteligencia','orcamentos','revisao']){
               await page.locator('#fin-tab-'+sub).click();
