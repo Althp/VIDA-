@@ -2,9 +2,9 @@
 
 Site (PWA): **https://althp.github.io/VIDA-/** — repo: `Althp/VIDA-` (público).
 
-**Produção: VIDA+ 1.9.7 — Inteligência financeira.** PR #55 integrado, CI #91 e deploy Pages #56 concluídos (390/390 verificações). V4 ativo e V5 desativada; verificações físicas 1.9.7 pendentes. A marca oficial é VIDA+.
+**Produção: VIDA+ 1.9.8 — Revisão financeira.** PR #56 integrado, publicação autorizada em 21/12/2026. Diagnóstico acionável, filtros e edição manual segura. Schema V4 ativo, V5 desativada, validações físicas pendentes.
 
-**1.9.8 — Revisão financeira, publicação autorizada:** próxima melhoria V4: diagnóstico acionável, filtros, identificação de todos os registros com IDs ambíguos, navegação segura para edição manual. Sem nova persistência; CI #92 verde (392/392); publicação V4 autorizada em 21/12/2026, condicionada à revalidação e deploy. Validação física pendente.
+**1.9.9 — vidro mais transparente, publicação autorizada:** cartões, listas e navegação com maior translucidez, contraste preservado, compatibilidade com modo claro/escuro e preferência por reduzir transparência. Sem novas configurações ou alterações no armazenamento; CI #94 verde (394/394), publicação autorizada em 21/12/2026, condicionada à revalidação e deploy. Verificações físicas pendentes.
 
 App completo em HTML/CSS/JS (mobile-first, em português) empacotado para iOS com Capacitor. Os dados ficam no aparelho (`localStorage`) e podem ser sincronizados opcionalmente com uma pasta privada do Google Drive.
 
