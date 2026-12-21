@@ -401,6 +401,12 @@ Evolução direta da P13: converter diagnósticos e alertas de qualidade em uma 
 
 Solicitação do proprietário em 21/12/2026: efeito de vidro mais transparente no sistema. Reduzir opacidade de cartões, listas e barras, acentuar fundo e bordas luminosas, manter texto e controles opacos e preservar alertas, formulários, hierarquia e navegação. Desfoque limitado às barras para evitar amplificação de custo de renderização no iPhone. Fallback opaco, modo claro/escuro, contraste e preferência de reduzir transparência; nenhuma alteração de dados, schema V4 e V5 desativada. CI #94 verde (394/394); publicação autorizada em 21/12/2026, condicionada à revalidação e deploy. Verificações físicas pendentes.
 
+**Publicação 1.9.9 confirmada:** PR #57 integrado, CI #95 e deploy Pages #58 concluídos; 394/394 verificações. V4 ativo, V5 desativada; validações físicas pendentes.
+
+### Prioridade 16 — Workspace PC (candidata 1.10.0)
+
+Solicitação do proprietário em 21/12/2026: aprimorar a apresentação em computadores. Cabeçalho disponível em notebooks com mouse/trackpad a partir de 1024 px, menu lateral dimensionado pela largura, leitura em duas colunas equilibradas, extrato cronológico amplo com metadados lado a lado a partir de 1280 px, filtros visíveis, agenda adaptada a telas baixas, tarefas com áreas de acionamento maiores, inteligência e revisão financeira adaptadas e Assessor com vidro. Manter ordem DOM, atalhos existentes e acesso à sincronização; alterações exclusivamente visuais em PC (viewport e ponteiro fino), sem nova persistência nem alteração de dados ou V5. CI #96 verde (396/396); publicação V4 autorizada em 21/12/2026, condicionada à revalidação e deploy. Verificações físicas pendentes.
+
 ## Entregas adicionais já realizadas
 
 - [x] **Busca global (1.5.6):** pesquisar transações, compromissos e tarefas em uma única interface e abrir o item selecionado.
