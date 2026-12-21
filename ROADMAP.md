@@ -395,7 +395,7 @@ Planejamento autorizado pelo proprietário em 21/12/2026, após confirmação da
 
 ### Prioridade 14 — Revisão financeira (proposta implementada na candidata 1.9.8)
 
-Evolução direta da P13: converter diagnósticos e alertas de qualidade em uma central de revisão. Identificar registros afetados por valores, datas, contas, categorias, tipos e identificadores inválidos/repetidos; apresentar separadamente candidatos a pagamentos de fatura legados, sem tratá-los como duplicidade comprovada. Filtros, paginação e acesso à edição manual apenas quando o identificador é inequívoco. Nenhuma correção automática, persistência adicional ou mudança de schema; P6 e P11 permanecem condicionadas. Publicação ainda não autorizada.
+Evolução direta da P13: converter diagnósticos e alertas de qualidade em uma central de revisão. Identificar registros afetados por valores, datas, contas, categorias, tipos e identificadores inválidos/repetidos; apresentar separadamente candidatos a pagamentos de fatura legados, sem tratá-los como duplicidade comprovada. Filtros, paginação e acesso à edição manual apenas quando o identificador é inequívoco. Nenhuma correção automática, persistência adicional ou mudança de schema; P6 e P11 permanecem condicionadas. CI #92 verde (392/392). Publicação 1.9.8 V4 autorizada pelo proprietário em 21/12/2026, condicionada à revalidação e deploy. Verificações físicas pendentes.
 
 ## Entregas adicionais já realizadas
 
