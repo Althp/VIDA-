@@ -700,6 +700,53 @@ await check('Aurora: fechar e reabrir rapidamente não remove o novo modal', asy
   assert($('#new-draft')?.value==='preservado' && $('#sheet-root').classList.contains('open'),'novo modal removido');
   run('closeSheet(true)');
 });
+await check('1.9.5: atalhos de lançamento preservam data do mês e não gravam antes de salvar', async () => {
+  run("closeSheet(true);db=defaultDB();saveDB();state.finTab='transacoes';state.finMonth='2025-03';switchTab('finance')");
+  const before=run('JSON.stringify(db)');
+  for(const type of ['expense','income','transfer']){
+    $(['.txn-quick-actions [data-type="',type,'"]'].join('')).click();
+    assert($('.sheet [data-type="'+type+'"]').classList.contains('active'),'tipo incorreto');
+    assert($('#tx-date').value==='2025-03-01','data do mês incorreta');
+    assert(run('JSON.stringify(db)')===before,'gravou sem confirmar');
+    run('closeSheet(true)');
+  }
+});
+await check('1.9.5: filtros combinados e transferências de entrada/saída; limpar sem alterar histórico', async () => {
+  run(`closeSheet(true);db=defaultDB();db.transactions=[
+    {id:'a',type:'expense',accountId:'acc-bank',categoryId:'cat-food',amount:100,date:'2025-03-01',note:'Mercado São João'},
+    {id:'b',type:'expense',accountId:'acc-cash',categoryId:'cat-food',amount:200,date:'2025-03-01',note:'Mercado São João'},
+    {id:'c',type:'transfer',accountId:'acc-cash',toAccountId:'acc-bank',amount:500,date:'2025-03-02',note:'Transferência'},
+    {id:'d',type:'income',accountId:'acc-bank',categoryId:'cat-salary',amount:700,date:'2025-03-03',note:'Salário'}
+  ];saveDB();state.finMonth='2025-03';state.finTab='transacoes';state.txnFilter='all';state.txnSearch='';state.txnAccount='';switchTab('finance')`);
+  const before=run('JSON.stringify(db)'), account=$('#txn-account');
+  account.value='acc-bank';account.dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert($$('#txn-list .txn-row').length===3 && $('[data-tx-id="c"]'),'transferência de entrada excluída');
+  $('[data-txn-filter="expense"]').click();
+  const input=$('#txn-search');input.value='joao mercado';input.dispatchEvent(new window.Event('input',{bubbles:true}));
+  assert($$('#txn-list .txn-row').length===1 && $('[data-tx-id="a"]'),'filtros combinados');
+  input.value='inexistente';input.dispatchEvent(new window.Event('input',{bubbles:true}));
+  assert(/corresponde aos filtros/.test($('#txn-list').textContent),'estado vazio incorreto');
+  $('#txn-list [data-txn-clear]').click();assert($$('#txn-list .txn-row').length===4 && !$('#txn-account').value && !$('#txn-search').value,'limpar filtros');
+  assert(run('JSON.stringify(db)')===before,'dados alterados');
+});
+await check('1.9.5: lista progressiva preserva totais e acesso a registros antigos', async () => {
+  run(`db.transactions=Array.from({length:125},(_,i)=>({id:'batch-'+i,type:'expense',accountId:'acc-bank',categoryId:'cat-food',amount:100,date:'2025-03-01',createdAt:i,note:'Teste '+i}));saveDB();state.txnVisibleLimit=60;renderFinBody()`);
+  const before=run('JSON.stringify(db)');assert($$('#txn-list .txn-row').length===60,'limite inicial');
+  const summary=$('.txn-summary').textContent;assert(/125 lançamentos/.test(summary),'total truncado');
+  assert(run('transactionsCSV()').split('\r\n').length===126,'CSV truncado');
+  $('[data-txn-more]').click();assert($$('#txn-list .txn-row').length===120 && $('.txn-summary').textContent===summary,'mostrar mais');
+  $('[data-txn-more]').click();assert($$('#txn-list .txn-row').length===125 && $('[data-tx-id="batch-0"]') && !$('[data-txn-more]'),'histórico incompleto');
+  assert(run('JSON.stringify(db)')===before,'histórico alterado');
+});
+await check('1.9.5: busca global por área e palavras fora de ordem', async () => {
+  run(`closeSheet(true);db=defaultDB();db.transactions=[{id:'search-tx',type:'expense',note:'Revisão São João',categoryId:'cat-food',accountId:'acc-bank',amount:100,date:'2025-03-01'}];db.tasks=[{id:'search-task',title:'Revisão São João',due:'2025-03-01',done:false}];saveDB();openGlobalSearch()`);
+  const before=run('JSON.stringify(db)'), input=$('#global-search-input');
+  input.value='joao revisao';input.dispatchEvent(new window.Event('input',{bubbles:true}));
+  assert($$('[data-search-id]').length===2,'busca multiterma');
+  $('[data-search-scope="task"]').click();assert($$('[data-search-id]').length===1 && $('[data-search-id="search-task"]'),'escopo tarefas');
+  $('[data-search-scope="transaction"]').click();assert($$('[data-search-id]').length===1 && $('[data-search-id="search-tx"]'),'escopo finanças');
+  run('closeSheet(true)');assert(run('JSON.stringify(db)')===before,'busca alterou dados');
+});
 let fail = 0;
 for (const r of results) {
   if (!r.ok) fail++;
