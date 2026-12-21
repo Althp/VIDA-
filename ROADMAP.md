@@ -407,6 +407,12 @@ Solicitação do proprietário em 21/12/2026: efeito de vidro mais transparente 
 
 Solicitação do proprietário em 21/12/2026: aprimorar a apresentação em computadores. Cabeçalho disponível em notebooks com mouse/trackpad a partir de 1024 px, menu lateral dimensionado pela largura, leitura em duas colunas equilibradas, extrato cronológico amplo com metadados lado a lado a partir de 1280 px, filtros visíveis, agenda adaptada a telas baixas, tarefas com áreas de acionamento maiores, inteligência e revisão financeira adaptadas e Assessor com vidro. Manter ordem DOM, atalhos existentes e acesso à sincronização; alterações exclusivamente visuais em PC (viewport e ponteiro fino), sem nova persistência nem alteração de dados ou V5. CI #96 verde (396/396); publicação V4 autorizada em 21/12/2026, condicionada à revalidação e deploy. Verificações físicas pendentes.
 
+**Publicação 1.10.0 confirmada:** PR #58 integrado, CI #97 e deploy Pages #59 concluídos (396/396 verificações). V4 ativo e V5 desativada; validação física pendente.
+
+### Prioridade 17 — Busca global e produtividade (candidata 1.10.1)
+
+Evolução do workspace PC: atalhos Ctrl/Cmd+K preservam campos de texto, rascunhos e diálogos; setas, Enter e Esc permitem navegação; resultados em lotes de 50, filtros preservados e sem limite fixo de 50 resultados. Identificadores repetidos em qualquer coleção bloqueiam abertura ambígua. Busca somente local e leitura dos dados; nenhuma nova persistência, alteração de schema ou V5. CI #98 verde (398/398); publicação V4 autorizada em 21/12/2026, condicionada à revalidação e deploy. Verificações físicas pendentes.
+
 ## Entregas adicionais já realizadas
 
 - [x] **Busca global (1.5.6):** pesquisar transações, compromissos e tarefas em uma única interface e abrir o item selecionado.

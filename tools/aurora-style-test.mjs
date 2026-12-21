@@ -28,7 +28,7 @@ test('opaque fallback, focus, reduced-motion and zoom remain available',()=>{
   assert.doesNotMatch(html,/user-scalable\s*=\s*no|maximum-scale\s*=\s*1/);
 });
 test('foundation does not activate V5 or compromise V4 release policy',()=>{
-  assert.equal(policy.activeSchema,4);assert.equal(policy.activationEnabled,false);assert.equal(policy.physicalChecksConfirmed,false);assert.equal(policy.version,'1.10.0');assert.equal(policy.status,'approved-v4-pending-physical');assert.equal(policy.distributionAuthorized,true);assert.equal(policy.physicalExceptionVersion,policy.version);assert.equal(policy.physicalExceptionAccepted,true);
+  assert.equal(policy.activeSchema,4);assert.equal(policy.activationEnabled,false);assert.equal(policy.physicalChecksConfirmed,false);assert.equal(policy.version,'1.10.1');assert.equal(policy.status,'approved-v4-pending-physical');assert.equal(policy.distributionAuthorized,true);assert.equal(policy.physicalExceptionVersion,policy.version);assert.equal(policy.physicalExceptionAccepted,true);
   assert.match(html,/href="styles.css"/);
   assert.doesNotMatch(css,/@import\s+url\s*\(/i);
 });
@@ -100,7 +100,7 @@ test('VIDA+ glass is progressive, excludes sensitive surfaces and respects opaqu
 
 
 test('desktop refinement is V4, fine-pointer scoped, width-adaptive and preserves document order',()=>{
-  const pc=css.split('/* VIDA+ 1.10.0 — workspace para PC.')[1];
+  const pc=css.split('/* VIDA+ 1.10.0 — workspace para PC.')[1].split('/* VIDA+ 1.10.1')[0];
   assert.ok(pc);
   assert.match(css,/@media \(min-width: 1200px\), \(min-width: 1024px\) and \(hover: hover\) and \(pointer: fine\)/);
   for(const media of pc.matchAll(/@media ([^{]+)\{/g))assert.match(media[1],/min-width: (1024|1280)px.*hover: hover.*pointer: fine/);
@@ -111,7 +111,7 @@ test('desktop refinement is V4, fine-pointer scoped, width-adaptive and preserve
   assert.doesNotMatch(pc,/grid-auto-flow:\s*dense|\border\s*:|\bzoom\s*:|display\s*:\s*none|visibility\s*:\s*hidden/);
 });
 test('desktop refinement exposes all controls and keeps accessible financial, calendar and task targets',()=>{
-  const pc=css.split('/* VIDA+ 1.10.0 — workspace para PC.')[1];
+  const pc=css.split('/* VIDA+ 1.10.0 — workspace para PC.')[1].split('/* VIDA+ 1.10.1')[0];
   assert.match(pc,/#desktop-sync-last[^}]*overflow-wrap: anywhere/);
   assert.match(pc,/#fin-seg \.seg-btn[^}]*min-height: 44px/);
   assert.match(pc,/\.financial-review \.chips[^}]*flex-wrap: wrap/);

@@ -1,4 +1,4 @@
-const CACHE = 'vidaplus-1.10.0';
+const CACHE = 'vidaplus-1.10.1';
 const ASSETS = [
   './',
   './index.html',
@@ -27,21 +27,21 @@ const ASSETS = [
 const INTEGRITY = {
   "./": "a62fc060ee0954df81f43d885d4f97aedadbc98100264562d32bb4f259a4c6d7",
   "./index.html": "a62fc060ee0954df81f43d885d4f97aedadbc98100264562d32bb4f259a4c6d7",
-  "./styles.css": "379083926ce99be56d90b38ed3d140eaf8fe68cc7f8ffa3165ed0c387561166c",
+  "./styles.css": "902c8c3438f914d2ef0289e4d5356d4055c3b9cdb069360ea5318aff7e53c5b7",
   "./manifest.webmanifest": "6d73ec3b59a9e3ffb8487d37f930e6a09e0bb1be03492733e742e92471f114ff",
-  "./js/core.js": "72648f1e3c129d209e465e701a4abdd00fd6c8eba854ded7e6056bae72f3c189",
+  "./js/core.js": "fac661f2629aa5d428d59f40016c8dab3794ed3b0249bb2bbfdfc2a594168d65",
   "./js/operational-form-plan.js": "cb37d2642a3ccd31450ab08f7cc2357c4f213d2eb9353f4c2aa1ea02ba3a82db",
   "./js/transaction-form-plan.js": "67bd8f86658b1062a008bf7f7548ad53cd441f776da0f02e544806e491a203d8",
   "./js/finance.js": "fc6849041bc983beefc5cb419948ad02284a9a88141ccb8fb94dbecb74ba30ba",
   "./js/financial-insights.js": "44dfec2c06622450ce1855175c03656b7098d716dd6fb676f66891cb60a011fa",
   "./js/agenda.js": "9c456d8397423ac8d36fffcf0dac23f8ffe4857ca02b24c49faccb2268eb834c",
   "./js/tasks.js": "b852192cbf610031507b97b9e7a099948c104a0e33a6cf20a1e072829811c7c7",
-  "./js/search.js": "b5f1eb2923672f5fe3b9dff27eed4efba2fc8cc09aca29890085089df97b1ded",
+  "./js/search.js": "1fe82d63e7a3b5e55c519838d1b73afea407bdbc299874fd0b0eb3e3126bd132",
   "./js/home.js": "5f6c7628681830def51eccd61a7730599a39211c41233ee0c926197e6911d8c9",
   "./js/assistant.js": "a8fa33860b3712379c0870802a6a38eafb72779638b3298e13ea20f2efdbb7c1",
   "./js/drive-config.js": "a2102270f7ee2deb10bf2f9f1ede585a4f4836f9c98456e42ccb7162487631fc",
   "./js/sync.js": "a12d6246995021032b0982d55957caaa0c2b5e25780f69f79b4f891f229e68fe",
-  "./js/main.js": "bc2f6adfb5dea25f62ce548d5abaf84cde4318a7e9b4d5a164d0ed75ee95e467",
+  "./js/main.js": "38d79d6157f3c2d4caa894293302984441d82fd471bc52fd5df6d41b444183b2",
   "./icons/icon-192.png": "5dd095000bf46a963a92499a5bc4071cc1273f7e90402a0e613423cbbb8d09c6",
   "./icons/icon-512.png": "c89bdf8c65cf07b8f976840f41af356f595224f3db92be53cdc13e5d80858526",
   "./icons/icon-maskable-512.png": "cd38bb4808a6f998f1b0983a01bf4951f66941b6b80ab4f87de580bba6089422",
