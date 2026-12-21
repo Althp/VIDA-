@@ -15,6 +15,9 @@ const state = {
   txnFilter: 'all',
   txnSearch: '',
   txnAccount: '',
+  txnCategory: '',
+  txnFrom: '',
+  txnTo: '',
   txnVisibleLimit: 60,
 };
 

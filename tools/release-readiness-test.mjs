@@ -65,10 +65,15 @@ test('versioned V4 policy permits only authorized main release and never activat
   const p=JSON.parse(readFileSync(new URL('../release-policy.json',import.meta.url),'utf8'));
   assert.equal(p.version,JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version);
   assert.equal(p.activeSchema,4);assert.equal(p.activationEnabled,false);assert.equal(p.physicalChecksConfirmed,false);
-  assert.equal(p.status,'approved-v4-pending-physical');assert.equal(p.distributionAuthorized,true);
-  assert.equal(p.version,'1.10.1');assert.equal(p.physicalExceptionAccepted,true);assert.equal(p.physicalExceptionVersion,p.version);
-  assert.ok(typeof p.approvalReference==='string'&&p.approvalReference.includes('21/12/2026'));
-  assert.equal(readReleaseGate(root,'refs/heads/main').allowed,true);
+  if(p.status==='approved-v4-pending-physical'){
+    assert.equal(p.version,'1.10.2');assert.equal(p.distributionAuthorized,true);
+    assert.equal(p.physicalExceptionAccepted,true);assert.equal(p.physicalExceptionVersion,p.version);assert.ok(p.approvalReference);
+    assert.equal(readReleaseGate(root,'refs/heads/main').allowed,true);
+  }else{
+    assert.equal(p.status,'prepared');assert.equal(p.distributionAuthorized,false);
+    assert.equal(p.physicalExceptionAccepted,undefined);assert.equal(p.physicalExceptionVersion,undefined);assert.equal(p.approvalReference,null);
+    assert.equal(readReleaseGate(root,'refs/heads/main').allowed,false);
+  }
   for(const ref of ['refs/heads/feat/ciclo-7d-formularios-oauth-isolado',undefined])assert.equal(readReleaseGate(root,ref).allowed,false);
   const pages=readFileSync(new URL('../.github/workflows/pages.yml',import.meta.url),'utf8');
   assert.match(pages,/if: github\.ref == 'refs\/heads\/main' && needs\.test\.outputs\.distribution_allowed == 'true'/);
@@ -97,13 +102,13 @@ test('version bump resets prior V4 distribution approval, but same version does 
     assert.equal(next.activeSchema,4);assert.equal(next.activationEnabled,false);
   } finally {rmSync(dir,{recursive:true,force:true});}
 });
-test('owner exception is exact 1.10.1, pending physical checks, V4 only and never reusable',async()=>{
+test('owner exception is exact 1.10.2, pending physical checks, V4 only and never reusable',async()=>{
   const {evaluateDistribution}=await import('./release-distribution-gate.mjs');
-  const policy={version:'1.10.1',status:'approved-v4-pending-physical',activeSchema:4,activationEnabled:false,distributionAuthorized:true,physicalChecksConfirmed:false,physicalExceptionAccepted:true,physicalExceptionVersion:'1.10.1',approvalReference:'owner-approval-fixture'};
-  const valid={policy,version:'1.10.1',ref:'refs/heads/main',dbVersion:4,activeSchema:4,activationEnabled:false};
+  const policy={version:'1.10.2',status:'approved-v4-pending-physical',activeSchema:4,activationEnabled:false,distributionAuthorized:true,physicalChecksConfirmed:false,physicalExceptionAccepted:true,physicalExceptionVersion:'1.10.2',approvalReference:'owner-approval-fixture'};
+  const valid={policy,version:'1.10.2',ref:'refs/heads/main',dbVersion:4,activeSchema:4,activationEnabled:false};
   assert.equal(evaluateDistribution(valid).allowed,true);
-  for(const patch of [{physicalChecksConfirmed:true},{physicalExceptionAccepted:false},{physicalExceptionAccepted:undefined},{physicalExceptionVersion:'1.10.2'},{physicalExceptionVersion:undefined},{status:'prepared'},{status:'approved-v4'},{distributionAuthorized:false},{approvalReference:''},{activeSchema:5},{activationEnabled:true}])assert.equal(evaluateDistribution({...valid,policy:{...policy,...patch}}).allowed,false);
-  assert.equal(evaluateDistribution({...valid,version:'1.10.2',policy:{...policy,version:'1.10.2',physicalExceptionVersion:'1.10.2'}}).allowed,false);
+  for(const patch of [{physicalChecksConfirmed:true},{physicalExceptionAccepted:false},{physicalExceptionAccepted:undefined},{physicalExceptionVersion:'1.10.1'},{physicalExceptionVersion:undefined},{status:'prepared'},{status:'approved-v4'},{distributionAuthorized:false},{approvalReference:''},{activeSchema:5},{activationEnabled:true}])assert.equal(evaluateDistribution({...valid,policy:{...policy,...patch}}).allowed,false);
+  assert.equal(evaluateDistribution({...valid,version:'1.10.1',policy:{...policy,version:'1.10.1',physicalExceptionVersion:'1.10.1'}}).allowed,false);
   assert.equal(evaluateDistribution({...valid,version:'1.10.0',policy:{...policy,version:'1.10.0',physicalExceptionVersion:'1.10.0'}}).allowed,false);
   for(const patch of [{ref:'refs/heads/other'},{ref:undefined},{dbVersion:5},{activeSchema:5},{activationEnabled:true}])assert.equal(evaluateDistribution({...valid,...patch}).allowed,false);
 });

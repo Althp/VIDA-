@@ -1,11 +1,11 @@
 {
-  "version": "1.10.1",
+  "version": "1.10.2",
   "status": "approved-v4-pending-physical",
   "activeSchema": 4,
   "activationEnabled": false,
   "distributionAuthorized": true,
   "physicalChecksConfirmed": false,
-  "approvalReference": "Proprietário autorizou publicação de VIDA+ 1.10.1 em 21/12/2026, PR #59; V4 preservado, V5 desativada e verificações físicas pendentes.",
+  "approvalReference": "Autorização explícita do proprietário em 21/12/2026 — publicação V4 1.10.2; validação física permanece pendente conforme histórico e PR #60.",
   "physicalExceptionAccepted": true,
-  "physicalExceptionVersion": "1.10.1"
+  "physicalExceptionVersion": "1.10.2"
 }

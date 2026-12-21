@@ -851,6 +851,25 @@ await check('P17: busca pagina integralmente e bloqueia identificadores repetido
   input.value='Lote revisão 1';input.dispatchEvent(new window.Event('input',{bubbles:true}));assert(!$('.global-search-result[data-search-id="p99"]'),'busca não reiniciou filtro');
   run('closeSheet(true)');assert(run('JSON.stringify(db)')===before,'busca alterou histórico');
 });
+await check('P18: datas aplicadas explicitamente e CSV filtrado sem alterar base',async()=>{
+  run(`closeSheet(true);db=defaultDB();db.transactions=[
+    {id:'old',type:'expense',accountId:'acc-bank',categoryId:'cat-food',amount:100,date:'2025-02-28',note:'Mercado'},
+    {id:'next',type:'income',accountId:'acc-bank',categoryId:'cat-salary',amount:400,date:'2025-03-02',note:'Receita'},
+    {id:'outside',type:'expense',accountId:'acc-bank',categoryId:'cat-food',amount:300,date:'2025-03-04',note:'Fora'}];saveDB();
+    Object.assign(state,{finTab:'transacoes',finMonth:'2025-03',txnAccount:'',txnSearch:'',txnFilter:'all',txnCategory:'',txnFrom:'',txnTo:'',txnVisibleLimit:60});switchTab('finance')`);
+  const before=run('JSON.stringify(db)');
+  $('#txn-from').value='2025-03-05';$('#txn-to').value='2025-03-01';$('[data-txn-period-apply]').click();
+  assert($('#txn-period-error').textContent.includes('período válido')&&$$('#txn-list .txn-row').length===2,'intervalo inválido aplicado');
+  $('#txn-from').value='2025-02-28';$('#txn-to').value='2025-03-02';$('[data-txn-period-apply]').click();
+  assert($('[data-tx-id="old"]')&&$('[data-tx-id="next"]')&&!$('[data-tx-id="outside"]'),'intervalo não aplicado');
+  $('#txn-category').value='cat-food';$('#txn-category').dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert($$('#txn-list .txn-row').length===1&&$('[data-tx-id="old"]'),'categoria não filtrou');
+  const n=downloads.length;$('[data-txn-export-filtered]').click();
+  assert(downloads.length===n+1&&downloads.at(-1).name.startsWith('vidaplus-extrato-filtrado-'),'CSV filtrado não baixado');
+  assert(run('transactionsFilteredCSV().split("\\r\\n").length')===2,'CSV divergente da lista');
+  $('[data-txn-clear]').click();assert(!run('txnCustomPeriod()')&&$$('#txn-list .txn-row').length===2,'limpeza não voltou ao mês');
+  assert(run('JSON.stringify(db)')===before,'consulta alterou base');
+});
 let fail = 0;
 for (const r of results) {
   if (!r.ok) fail++;

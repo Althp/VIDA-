@@ -195,6 +195,21 @@ function onFinanceClick(e) {
     return;
   }
 
+  if (!ISOLATED_V5_APP && state.finTab === 'transacoes') {
+    if (e.target.closest('[data-txn-period-apply]')) {
+      const from = $('#txn-from')?.value, to = $('#txn-to')?.value;
+      if (!isValidDateISO(from) || !isValidDateISO(to) || from > to) {
+        $('#txn-period-error').textContent = 'Informe um período válido: a data inicial não pode ser posterior à final.';
+        return;
+      }
+      state.txnFrom = from; state.txnTo = to; state.txnVisibleLimit = 60;
+      renderFinBody(); $('[data-txn-period-apply]')?.focus(); return;
+    }
+    if (e.target.closest('[data-txn-period-reset]')) {
+      resetTxnPeriod(); state.txnVisibleLimit = 60; renderFinBody(); $('#txn-from')?.focus(); return;
+    }
+    if (e.target.closest('[data-txn-export-filtered]')) { exportFilteredTransactionsCSV(); return; }
+  }
   const more = e.target.closest('[data-txn-more]');
   if (more && !ISOLATED_V5_APP) {
     const previous = state.txnVisibleLimit || 60;
@@ -205,7 +220,7 @@ function onFinanceClick(e) {
   }
   const clear = e.target.closest('[data-txn-clear]');
   if (clear && !ISOLATED_V5_APP) {
-    state.txnFilter = 'all'; state.txnSearch = ''; state.txnAccount = ''; state.txnVisibleLimit = 60;
+    state.txnFilter = 'all'; state.txnSearch = ''; state.txnAccount = ''; state.txnCategory = ''; resetTxnPeriod(); state.txnVisibleLimit = 60;
     renderFinBody();
     $('#txn-search')?.focus({preventScroll: true});
     return;
@@ -254,13 +269,13 @@ function onFinanceClick(e) {
   const act = actBtn.dataset.finAct;
   if (act === 'settings') { if (ISOLATED_V5_APP && globalThis.VidaV5Panels?.canNavigate?.()===false) { toast('Salve ou descarte o rascunho primeiro'); return; } openSettingsSheet(); }
   else if (act === 'categories' && ISOLATED_V5_APP) openSettingsSheet();
-  else if (act === 'month-prev') { state.finMonth = monthAdd(state.finMonth, -1); state.txnVisibleLimit = 60; renderFinance(); }
-  else if (act === 'month-next') { state.finMonth = monthAdd(state.finMonth, 1); state.txnVisibleLimit = 60; renderFinance(); }
-  else if (act === 'month-today') { state.finMonth = currentMonth(); state.txnVisibleLimit = 60; renderFinance(); }
+  else if (act === 'month-prev') { state.finMonth = monthAdd(state.finMonth, -1); resetTxnPeriod(); state.txnVisibleLimit = 60; renderFinance(); }
+  else if (act === 'month-next') { state.finMonth = monthAdd(state.finMonth, 1); resetTxnPeriod(); state.txnVisibleLimit = 60; renderFinance(); }
+  else if (act === 'month-today') { state.finMonth = currentMonth(); resetTxnPeriod(); state.txnVisibleLimit = 60; renderFinance(); }
   else if (act === 'accounts') openAccountsSheet();
   else if (act === 'rules') openRulesSheet();
   else if (act === 'templates') openTransactionTemplatesSheet();
-  else if (act === 'new-tx') openTransactionSheet({ type: actBtn.dataset.type || 'expense', date: state.finMonth === currentMonth() ? todayISO() : `${state.finMonth}-01` });
+  else if (act === 'new-tx') openTransactionSheet({ type: actBtn.dataset.type || 'expense', date: !ISOLATED_V5_APP && state.finTab === 'transacoes' && txnCustomPeriod() ? (todayISO() >= state.txnFrom && todayISO() <= state.txnTo ? todayISO() : state.txnFrom) : state.finMonth === currentMonth() ? todayISO() : `${state.finMonth}-01` });
   else if (act === 'new-goal') openGoalSheet();
   else if (act === 'see-tx') { state.finTab = 'transacoes'; renderFinance(); }
   else if (act === 'add-account') openAccountSheet();
@@ -287,6 +302,8 @@ function onFinanceInput(e) {
     state.txnAccount = e.target.value;
     state.txnVisibleLimit = 60;
     renderTxnResults();
+  } else if (!ISOLATED_V5_APP && e.target?.id === 'txn-category' && e.type === 'change') {
+    state.txnCategory = e.target.value; state.txnVisibleLimit = 60; renderTxnResults();
   }
 }
 
@@ -781,42 +798,64 @@ function groupByDate(list) {
   return groups;
 }
 
-function txnListHTML() {
-  const mk = state.finMonth;
-  let list = txByMonth(mk);
+// Estado de consulta efêmero: os filtros não alteram DB, backup ou sync.
+function resetTxnPeriod() { state.txnFrom = ''; state.txnTo = ''; }
+function txnCustomPeriod() {
+  return !ISOLATED_V5_APP && isValidDateISO(state.txnFrom) && isValidDateISO(state.txnTo) && state.txnFrom <= state.txnTo;
+}
+function txnFilteredRows() {
+  const custom = txnCustomPeriod();
+  let list = custom ? db.transactions.filter(t => isValidDateISO(t.date) && t.date >= state.txnFrom && t.date <= state.txnTo)
+    .sort((a,b)=>String(b.date).localeCompare(String(a.date)) || (Number(b.createdAt)||0)-(Number(a.createdAt)||0)) : txByMonth(state.finMonth);
   const f = state.txnFilter || 'all';
-  if (f !== 'all') list = list.filter((t) => t.type === f);
+  if (f !== 'all') list = list.filter(t => t.type === f);
   const q = normalizeText(state.txnSearch || '');
   const account = !ISOLATED_V5_APP && db.accounts.some(a => a.id === state.txnAccount) ? state.txnAccount : '';
+  const category = !ISOLATED_V5_APP && db.categories.some(c=>c.id===state.txnCategory) ? state.txnCategory : '';
   if (account) list = list.filter(t => t.accountId === account || (t.type === 'transfer' && t.toAccountId === account));
+  if (category) list = list.filter(t => t.type !== 'transfer' && t.categoryId === category);
   if (q) list = list.filter(t => {
     const haystack = txnHaystack(t);
     return ISOLATED_V5_APP ? haystack.includes(q) : q.split(' ').every(term => haystack.includes(term));
   });
-
+  return list;
+}
+function txnReportTotals(rows) {
+  let inc=0, exp=0, transfers=0, valid=true;
+  for (const t of rows) {
+    const n=Number(t.amount);
+    if (ISOLATED_V5_APP) {
+      if (t.type==='income') inc+=t.amount;
+      else if (t.type==='expense') exp+=t.amount;
+      continue;
+    }
+    if (!Number.isSafeInteger(n) || n<=0 || !['income','expense','transfer'].includes(t.type)) { valid=false; continue; }
+    if (t.type==='income') inc+=n;
+    else if (t.type==='expense') exp+=n;
+    else transfers++;
+    if (!Number.isSafeInteger(inc) || !Number.isSafeInteger(exp)) valid=false;
+  }
+  return {inc,exp,transfers,valid};
+}
+function txnListHTML() {
+  const list = txnFilteredRows();
+  const custom = txnCustomPeriod();
+  const filtered = state.txnSearch || (state.txnFilter || 'all') !== 'all' || (!ISOLATED_V5_APP && (state.txnAccount || state.txnCategory || custom));
   if (!list.length) {
-    const filtered = q || f !== 'all' || account;
     return `<div class="card"><div class="empty compact">${icon('search')}<p>${filtered ? 'Nenhum lançamento corresponde aos filtros.' : 'Nenhum lançamento neste mês.'}</p>${filtered && !ISOLATED_V5_APP ? '<button class="btn ghost small" type="button" data-txn-clear>Limpar filtros</button>' : `<button class="btn primary small" type="button" data-fin-act="new-tx" data-type="expense">${icon('plus')}Novo lançamento</button>`}</div></div>`;
   }
-  let exp = 0;
-  let inc = 0;
-  for (const t of list) {
-    if (t.type === 'expense') exp += t.amount;
-    else if (t.type === 'income') inc += t.amount;
-  }
-  const summary = `<div class="txn-summary">${list.length} ${list.length === 1 ? 'lançamento' : 'lançamentos'} · ${esc(fmtMoney(exp))} em despesas${inc ? ' · ' + esc(fmtMoney(inc)) + ' em receitas' : ''}</div>`;
+  const {exp,inc,transfers,valid} = txnReportTotals(list);
+  const summary = `<div class="txn-summary" role="status">${list.length} ${list.length === 1 ? 'lançamento' : 'lançamentos'} · ${valid ? esc(fmtMoney(exp)) + ' em despesas' + (inc ? ' · ' + esc(fmtMoney(inc)) + ' em receitas' : '') + (transfers ? ' · ' + transfers + ' transferência(s), neutras nos totais' : '') : 'Totais indisponíveis: revise valores ou tipos inválidos.'}</div>`;
   const visible = ISOLATED_V5_APP ? list : list.slice(0, state.txnVisibleLimit || 60);
   const groups = groupByDate(visible);
   const html = groups.map((g) => {
-    let ge = 0;
-    let gi = 0;
-    for (const t of g.items) {
-      if (t.type === 'expense') ge += t.amount;
-      else if (t.type === 'income') gi += t.amount;
-    }
+    const {exp:ge,inc:gi,valid:groupValid} = txnReportTotals(g.items);
     const parts = [];
-    if (ge) parts.push('− ' + fmtMoney(ge));
-    if (gi) parts.push('+ ' + fmtMoney(gi));
+    if (!groupValid) parts.push('Subtotal indisponível');
+    else {
+      if (ge) parts.push('− ' + fmtMoney(ge));
+      if (gi) parts.push('+ ' + fmtMoney(gi));
+    }
     return `<div class="txn-day">
       <div class="txn-day-head"><b>${esc(humanDate(g.date))}</b><span>${esc(parts.join(' · '))}${visible.length < list.length && g === groups[groups.length - 1] && list[visible.length]?.date === g.date ? ' · exibidos' : ''}</span></div>
       <div class="txn-list-card">${g.items.map(txnRowHTML).join('')}</div>
@@ -825,10 +864,24 @@ function txnListHTML() {
   return summary + html + (visible.length < list.length ? `<div class="txn-more"><p class="hint" role="status">Exibindo ${visible.length} de ${list.length}</p><button class="btn ghost block" type="button" data-txn-more>Mostrar mais lançamentos</button></div>` : '');
 }
 
+function txnPeriodHTML() {
+  const custom=txnCustomPeriod(), mk=state.finMonth;
+  const from=custom?state.txnFrom:mk+'-01', to=custom?state.txnTo:mk+'-'+pad2(daysInMonth(mk));
+  return `${custom ? `<div class="month-nav txn-custom-period"><strong>${esc(humanDate(from))} a ${esc(humanDate(to))}</strong><button type="button" class="btn ghost small" data-txn-period-reset>Voltar ao mês</button></div>` : finMonthNavHTML()}
+    <section class="card txn-period-controls">
+      <div class="txn-period-fields">
+        <label class="field-label" for="txn-from">Data inicial<input class="input" id="txn-from" type="date" value="${esc(from)}"></label>
+        <label class="field-label" for="txn-to">Data final<input class="input" id="txn-to" type="date" value="${esc(to)}"></label>
+        <button class="btn ghost" type="button" data-txn-period-apply>Aplicar período</button>
+      </div>
+      <p class="hint" role="status" id="txn-period-error"></p>
+    </section>`;
+}
 function finTransacoesHTML() {
   const filters = [['all', 'Todas'], ['expense', 'Despesas'], ['income', 'Receitas'], ['transfer', 'Transferências']];
   if (!ISOLATED_V5_APP && !db.accounts.some(a => a.id === state.txnAccount)) state.txnAccount = '';
-  return `${finMonthNavHTML()}
+  if (!ISOLATED_V5_APP && !db.categories.some(c=>c.id===state.txnCategory)) state.txnCategory='';
+  return `${ISOLATED_V5_APP ? finMonthNavHTML() : txnPeriodHTML()}
     ${!ISOLATED_V5_APP ? `<div class="txn-quick-actions" role="group" aria-label="Novo lançamento">
       <button class="btn ghost" type="button" data-fin-act="new-tx" data-type="expense">${icon('arrow-up-right')}Despesa</button>
       <button class="btn ghost" type="button" data-fin-act="new-tx" data-type="income">${icon('arrow-down-left')}Receita</button>
@@ -838,8 +891,8 @@ function finTransacoesHTML() {
     <div class="chips no-scrollbar" id="txn-filters">
       ${filters.map(([k, l]) => `<button class="chip ${state.txnFilter === k ? 'active' : ''}" type="button" data-txn-filter="${k}" aria-pressed="${state.txnFilter === k}">${l}</button>`).join('')}
     </div>
-    ${!ISOLATED_V5_APP ? `<div class="txn-account-filter"><label class="field-label" for="txn-account">Conta</label><div class="txn-filter-controls"><select class="input" id="txn-account"><option value="">Todas as contas</option>${db.accounts.map(a => `<option value="${esc(a.id)}" ${state.txnAccount === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select><button class="btn ghost small" type="button" data-txn-clear>Limpar filtros</button></div></div>` : ''}
-    <div class="txn-tools"><button class="link-btn" type="button" data-fin-act="templates">${icon('layers')}Modelos</button><button class="link-btn" type="button" data-fin-act="export-csv">${icon('download')}Exportar CSV</button></div>
+    ${!ISOLATED_V5_APP ? `<div class="txn-account-filter"><label class="field-label" for="txn-account">Conta</label><div class="txn-filter-controls"><select class="input" id="txn-account"><option value="">Todas as contas</option>${db.accounts.map(a => `<option value="${esc(a.id)}" ${state.txnAccount === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select><button class="btn ghost small" type="button" data-txn-clear>Limpar filtros</button></div><label class="field-label" for="txn-category">Categoria</label><select class="input" id="txn-category"><option value="">Todas as categorias</option>${db.categories.map(c=>`<option value="${esc(c.id)}" ${state.txnCategory===c.id?'selected':''}>${esc(c.name)} · ${c.type==='income'?'Receita':'Despesa'}</option>`).join('')}</select></div>` : ''}
+    <div class="txn-tools"><button class="link-btn" type="button" data-fin-act="templates">${icon('layers')}Modelos</button><button class="link-btn" type="button" data-fin-act="export-csv">${icon('download')}${ISOLATED_V5_APP?'Exportar CSV':'Exportar tudo'}</button>${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-txn-export-filtered>Exportar filtrados</button>':''}</div>
     <div id="txn-list">${txnListHTML()}</div>`;
 }
 
@@ -1265,6 +1318,34 @@ function transactionsCSV() {
     rows.push([t.date, typeLabel[t.type] || t.type, cat, t.type === 'transfer' ? (t.note || '') : stripInstallmentSuffix(t.note, t), contas, valor, parcela]);
   }
   return '\ufeff' + rows.map((r) => r.map(csvCell).join(';')).join('\r\n');
+}
+
+// Exportação específica: mesma seleção da lista, sem limite de paginação.
+function transactionsFilteredCSV() {
+  const safe=value=>{
+    const text=String(value??'');
+    return /^[\s\u0000-\u001f]*[=+\-@]/.test(text)||/^[\t\r\n]/.test(text)?"'"+text:text;
+  };
+  const labels={expense:'Despesa',income:'Receita',transfer:'Transferência'};
+  const rows=[['Data','Tipo','Categoria','Descrição','Conta de origem','Conta de destino','Valor registrado (R$)','Parcela','ID']];
+  for(const t of txnFilteredRows()){
+    const n=Number(t.amount), valid=Number.isSafeInteger(n)&&n>0;
+    const value=valid ? String(Math.trunc(n/100))+','+String(n%100).padStart(2,'0') : 'Inválido: '+String(t.amount??'');
+    rows.push([safe(t.date),safe(labels[t.type]||t.type),safe(t.type==='transfer'?'':(getCategory(t.categoryId)?.name||t.categoryId||'')),
+      safe(t.note),safe(accountLabel(t.accountId)),safe(t.type==='transfer'?accountLabel(t.toAccountId):''),
+      value,safe(t.installment?t.installment.index+'/'+t.installment.total:''),safe(t.id)]);
+  }
+  return '\ufeff'+rows.map(r=>r.map(csvCell).join(';')).join('\r\n');
+}
+function exportFilteredTransactionsCSV() {
+  if (ISOLATED_V5_APP) return;
+  try {
+    const csv=transactionsFilteredCSV();
+    const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+    const a=document.createElement('a');a.href=url;a.download='vidaplus-extrato-filtrado-'+todayISO()+'.csv';
+    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    toast('CSV dos lançamentos filtrados exportado');
+  } catch(e) { toast('Não foi possível exportar os lançamentos filtrados.'); }
 }
 
 function exportTransactionsCSV() {

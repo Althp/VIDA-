@@ -413,6 +413,12 @@ Solicitação do proprietário em 21/12/2026: aprimorar a apresentação em comp
 
 Evolução do workspace PC: atalhos Ctrl/Cmd+K preservam campos de texto, rascunhos e diálogos; setas, Enter e Esc permitem navegação; resultados em lotes de 50, filtros preservados e sem limite fixo de 50 resultados. Identificadores repetidos em qualquer coleção bloqueiam abertura ambígua. Busca somente local e leitura dos dados; nenhuma nova persistência, alteração de schema ou V5. CI #98 verde (398/398); publicação V4 autorizada em 21/12/2026, condicionada à revalidação e deploy. Verificações físicas pendentes.
 
+**Publicação 1.10.1 confirmada:** PR #59 integrado, CI #99 e deploy Pages #60 concluídos (398/398 verificações). V4 ativo e V5 desativada; validação física pendente.
+
+### Prioridade 18 — Extrato personalizado (candidata 1.10.2)
+
+Intervalo de datas explicitamente aplicado e validado, categoria combinável com os filtros atuais, retorno ao mês, totais da seleção completa (transferências neutras e valores inválidos sinalizados), CSV filtrado com proteção de fórmulas e exportação integral anterior preservada. Não criar novas estruturas de persistência nem alterar schema, pagamentos ou sincronização. V4 ativo, V5 desativada; CI #100 verde (400/400); publicação V4 1.10.2 autorizada em 21/12/2026, condicionada à revalidação e deploy; verificações físicas pendentes.
+
 ## Entregas adicionais já realizadas
 
 - [x] **Busca global (1.5.6):** pesquisar transações, compromissos e tarefas em uma única interface e abrir o item selecionado.
