@@ -397,6 +397,10 @@ Planejamento autorizado pelo proprietário em 21/12/2026, após confirmação da
 
 Evolução direta da P13: converter diagnósticos e alertas de qualidade em uma central de revisão. Identificar registros afetados por valores, datas, contas, categorias, tipos e identificadores inválidos/repetidos; apresentar separadamente candidatos a pagamentos de fatura legados, sem tratá-los como duplicidade comprovada. Filtros, paginação e acesso à edição manual apenas quando o identificador é inequívoco. Nenhuma correção automática, persistência adicional ou mudança de schema; P6 e P11 permanecem condicionadas. CI #92 verde (392/392). Publicação 1.9.8 V4 autorizada pelo proprietário em 21/12/2026, condicionada à revalidação e deploy. Verificações físicas pendentes.
 
+### Prioridade 15 — Refinamento do vidro (candidata 1.9.9)
+
+Solicitação do proprietário em 21/12/2026: efeito de vidro mais transparente no sistema. Reduzir opacidade de cartões, listas e barras, acentuar fundo e bordas luminosas, manter texto e controles opacos e preservar alertas, formulários, hierarquia e navegação. Desfoque limitado às barras para evitar amplificação de custo de renderização no iPhone. Fallback opaco, modo claro/escuro, contraste e preferência de reduzir transparência; nenhuma alteração de dados, schema V4 e V5 desativada. Publicação condicionada ao CI e autorização específica.
+
 ## Entregas adicionais já realizadas
 
 - [x] **Busca global (1.5.6):** pesquisar transações, compromissos e tarefas em uma única interface e abrir o item selecionado.

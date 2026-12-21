@@ -28,7 +28,7 @@ test('opaque fallback, focus, reduced-motion and zoom remain available',()=>{
   assert.doesNotMatch(html,/user-scalable\s*=\s*no|maximum-scale\s*=\s*1/);
 });
 test('foundation does not activate V5 or compromise V4 release policy',()=>{
-  assert.equal(policy.activeSchema,4);assert.equal(policy.activationEnabled,false);assert.equal(policy.physicalChecksConfirmed,false);assert.equal(policy.version,'1.9.8');assert.equal(policy.status,'approved-v4-pending-physical');assert.equal(policy.distributionAuthorized,true);assert.equal(policy.physicalExceptionVersion,policy.version);assert.equal(policy.physicalExceptionAccepted,true);
+  assert.equal(policy.activeSchema,4);assert.equal(policy.activationEnabled,false);assert.equal(policy.physicalChecksConfirmed,false);assert.equal(policy.status,'prepared');assert.equal(policy.distributionAuthorized,false);assert.equal(policy.physicalExceptionVersion,undefined);assert.equal(policy.physicalExceptionAccepted,undefined);
   assert.match(html,/href="styles.css"/);
   assert.doesNotMatch(css,/@import\s+url\s*\(/i);
 });
@@ -61,4 +61,39 @@ test('Aurora respects reduced transparency and system high contrast',()=>{
   assert.match(css,/forced-colors: active/);
   assert.match(css,/outline: 3px solid Highlight/);
   assert.match(css,/\.sheet-head h2, \.sheet-lead/);
+});
+
+
+// Compare composited colors, not only opaque tokens. The gradients lie
+// between these endpoints; the bars also test the extremes of scrolled content.
+const rgba=(block,key)=>{const m=block.match(new RegExp('--'+key+':\\s*rgba\\(([^)]+)\\)'));assert.ok(m,key);return m[1].split(',').map(Number)};
+const composite=(layer,background)=>'#'+layer.slice(0,3).map((v,i)=>Math.round(v*layer[3]+parseInt(background.slice(1+i*2,3+i*2),16)*(1-layer[3])).toString(16).padStart(2,'0')).join('');
+test('VIDA+ transparent cards and bars retain readable contrast across both themes',()=>{
+  const glass=css.split('/* VIDA+ Glass')[1];
+  const l=glass.match(/:root\s*\{([^}]+)\}/)[1],d=glass.match(/:root\[data-theme="dark"\]\s*\{([^}]+)\}/)[1];
+  const auto=glass.match(/:root:not\(\[data-theme="light"\]\)\s*\{([^}]+)\}/)[1];
+  assert.deepEqual(rgba(d,'glass-surface'),rgba(auto,'glass-surface'));
+  assert.deepEqual(rgba(d,'aurora-glass'),rgba(auto,'aurora-glass'));
+  for(const [tokens,theme] of [[light,l],[dark,d]]){
+    const surface=rgba(theme,'glass-surface'),bar=rgba(theme,'aurora-glass'),glows=block(theme);
+    assert.ok(surface[3]>=.45&&surface[3]<=.60,'card translucency');
+    assert.ok(bar[3]>=.80&&bar[3]<=.88,'bar translucency');
+    for(const under of [tokens.bg,glows['aurora-glow-a'],glows['aurora-glow-b']]){
+      const bg=composite(surface,under);
+      for(const fg of ['text','text-2','muted','accent','green','red','orange','blue'])assert.ok(contrast(tokens[fg],bg)>=4.5,fg+' / '+bg);
+    }
+    for(const under of ['#000000','#ffffff']){
+      const bg=composite(bar,under);
+      for(const fg of ['text','text-2','accent'])assert.ok(contrast(tokens[fg],bg)>=4.5,fg+' / '+bg);
+    }
+  }
+});
+test('VIDA+ glass is progressive, excludes sensitive surfaces and respects opaque system preferences',()=>{
+  const style=css.split('/* VIDA+ 1.9.9 — vidro')[1];
+  assert.match(style,/@supports[^{}]+\{[\s\S]+background: var\(--glass-surface\)/);
+  assert.match(style,/\.card:where\(:not\(\.hero, \.projection-hero, \.finance-integrity, \.backup-nudge\)\)/);
+  assert.match(style,/prefers-reduced-transparency: reduce[\s\S]+background: var\(--card\)/);
+  assert.match(style,/forced-colors: active[\s\S]+background: Canvas/);
+  assert.doesNotMatch(style,/\bopacity\s*:/);
+  assert.doesNotMatch(style,/\.sheet\s*\{|\.input\s*\{/);
 });
