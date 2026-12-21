@@ -399,7 +399,7 @@ Evolução direta da P13: converter diagnósticos e alertas de qualidade em uma 
 
 ### Prioridade 15 — Refinamento do vidro (candidata 1.9.9)
 
-Solicitação do proprietário em 21/12/2026: efeito de vidro mais transparente no sistema. Reduzir opacidade de cartões, listas e barras, acentuar fundo e bordas luminosas, manter texto e controles opacos e preservar alertas, formulários, hierarquia e navegação. Desfoque limitado às barras para evitar amplificação de custo de renderização no iPhone. Fallback opaco, modo claro/escuro, contraste e preferência de reduzir transparência; nenhuma alteração de dados, schema V4 e V5 desativada. Publicação condicionada ao CI e autorização específica.
+Solicitação do proprietário em 21/12/2026: efeito de vidro mais transparente no sistema. Reduzir opacidade de cartões, listas e barras, acentuar fundo e bordas luminosas, manter texto e controles opacos e preservar alertas, formulários, hierarquia e navegação. Desfoque limitado às barras para evitar amplificação de custo de renderização no iPhone. Fallback opaco, modo claro/escuro, contraste e preferência de reduzir transparência; nenhuma alteração de dados, schema V4 e V5 desativada. CI #94 verde (394/394); publicação autorizada em 21/12/2026, condicionada à revalidação e deploy. Verificações físicas pendentes.
 
 ## Entregas adicionais já realizadas
 

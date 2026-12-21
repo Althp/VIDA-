@@ -4,7 +4,7 @@ Site (PWA): **https://althp.github.io/VIDA-/** — repo: `Althp/VIDA-` (público
 
 **Produção: VIDA+ 1.9.8 — Revisão financeira.** PR #56 integrado, publicação autorizada em 21/12/2026. Diagnóstico acionável, filtros e edição manual segura. Schema V4 ativo, V5 desativada, validações físicas pendentes.
 
-**Candidata 1.9.9 — vidro mais transparente:** cartões, listas e navegação com maior translucidez, contraste preservado, compatibilidade com modo claro/escuro e preferência por reduzir transparência. Sem novas configurações, alteração do armazenamento ou autorização de publicação.
+**1.9.9 — vidro mais transparente, publicação autorizada:** cartões, listas e navegação com maior translucidez, contraste preservado, compatibilidade com modo claro/escuro e preferência por reduzir transparência. Sem novas configurações ou alterações no armazenamento; CI #94 verde (394/394), publicação autorizada em 21/12/2026, condicionada à revalidação e deploy. Verificações físicas pendentes.
 
 App completo em HTML/CSS/JS (mobile-first, em português) empacotado para iOS com Capacitor. Os dados ficam no aparelho (`localStorage`) e podem ser sincronizados opcionalmente com uma pasta privada do Google Drive.
 
