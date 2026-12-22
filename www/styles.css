@@ -1978,3 +1978,10 @@ body {
   #app.aurora-desktop-ready .fin-compact-nav #fin-seg { margin-bottom:0; }
   #app.aurora-desktop-ready .fin-more-btn { min-height:36px; }
 }
+
+/* Fechamento: controles compactos e filtros que preservam campos editados. */
+.close-toolbar { display:flex; flex-wrap:wrap; align-items:flex-end; gap:8px; margin-top:10px; }
+.close-toolbar > label { flex:1 1 140px; margin:0; }
+.close-toolbar > label .input { width:100%; }
+.close-toolbar > button { flex:0 1 auto; }
+.close-account[hidden], [data-close-pref] [hidden], #close-history-more[hidden] { display:none !important; }

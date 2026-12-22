@@ -1004,6 +1004,37 @@ await check('P21: fechamento mensal sinaliza despesas corretamente, data localiz
   assert($('.projection-chart').getAttribute('aria-label').includes('escala'),'escala inacessível');
   assert(run('JSON.stringify(db)')===before,'renderização modificou dados');
 });
+await check('P27: frequência local, filtros conservam rascunho e histórico por mês/conta',async()=>{
+  run("closeSheet(true);localStorage.removeItem(closingPreferenceKey);db=defaultDB();db.accountClosings=[];saveDB();state.finTab='fechamentos';state.finCloseDate='2025-02-28';switchTab('finance');renderFinance()");
+  const initial=run('JSON.stringify(db)');
+  assert(run("closingDue('2025-02-28',closingPreference({frequency:'monthly',monthday:31}))"),'fim de fevereiro');
+  assert(run("!closingDue('2025-02-27',closingPreference({frequency:'monthly',monthday:31}))"),'dia mensal incorreto');
+  assert(run("closingDue('2024-02-29',closingPreference({frequency:'monthly',monthday:31}))"),'ano bissexto');
+  assert(run("closingDue('2025-02-24',closingPreference({frequency:'weekly',weekday:1}))"),'segunda-feira');
+  assert(run("!closingDue('2025-02-25',closingPreference({frequency:'weekly',weekday:1}))"),'terça-feira');
+  assert(run("!closingDue('2025-02-28',closingPreference({frequency:'manual'}))"),'manual gerou obrigação');
+  const bank=$('[data-close-account="acc-bank"]');bank.value='12,34';
+  $('[data-close-preferences]').click();
+  const pref=$('[data-close-pref="acc-bank"] [data-pref-frequency]');pref.value='manual';pref.dispatchEvent(new window.Event('change',{bubbles:true}));
+  $('#close-pref-save').click();
+  assert(run('JSON.stringify(db)')===initial,'preferências modificaram dados');
+  assert(bank.value==='12,34','preferência descartou formulário');
+  assert(run("readClosingPreferences().get('acc-bank').frequency")==='manual','preferência não persistida');
+  const select=$('#close-filter');
+  const filter=v=>{select.value=v;select.dispatchEvent(new window.Event('change',{bubbles:true}));};
+  filter('pending');assert(bank.closest('[data-close-status]').hidden,'manual aparece como pendente');
+  filter('unscheduled');assert(!bank.closest('[data-close-status]').hidden,'manual não aparece fora da programação');
+  filter('all');assert(bank.value==='12,34','filtro perdeu rascunho');
+  $('[data-close-save]').click();
+  assert(run("db.accountClosings.length===1 && db.accountClosings[0].balance===1234"),'registro seletivo incorreto');
+  const stored=run('JSON.stringify(db)');
+  $('[data-close-history]').click();
+  assert($('#close-history-rows').textContent.includes('28/02/2025'),'histórico não mostra data');
+  const account=$('#close-history-account');account.value='acc-cash';account.dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert($('#close-history-rows').textContent.includes('Nenhuma conferência'),'filtro por conta incorreto');
+  assert(run('JSON.stringify(db)')===stored,'histórico modificou dados');
+  run("closeSheet(true);localStorage.removeItem(closingPreferenceKey)");
+});
 let fail = 0;
 for (const r of results) {
   if (!r.ok) fail++;

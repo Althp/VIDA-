@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.10.13 — Conferências por frequência (candidata V4)
+
+- Frequência diária, semanal, mensal ou manual por conta, com dia configurável e preferências locais; sem fechamento automático.
+- Filtros todas, pendentes previstas, registradas, divergentes e fora da programação; preservam campos preenchidos ao alternar.
+- Histórico por mês e conta, com saldo registrado, calculado atual e diferença; registros de contas removidas continuam visíveis quando existentes.
+- Schema V4 inalterado, V5 inativo, publicação condicionada a CI e autorização.
+
 ## 1.10.12 — Navegação financeira compacta (candidata V4)
 
 - Resumo, Transações, Recorrências e Fechamentos permanecem em acesso direto; Mais reúne Planejamento (Orçamentos, Metas, Projeção), Análise (Inteligência, Revisão) e Ajustes.
