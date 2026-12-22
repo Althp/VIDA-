@@ -215,6 +215,7 @@ function onFinanceClick(e) {
     if (e.target.closest('[data-txn-period-reset]')) {
       resetTxnPeriod(); state.txnVisibleLimit = 60; renderFinBody(); $('#txn-from')?.focus(); return;
     }
+    if (e.target.closest('[data-txn-favorites]')) {openFavoriteFiltersSheet();return;}
     if (e.target.closest('[data-txn-export-filtered]')) { exportFilteredTransactionsCSV(); return; }
   }
   const more = e.target.closest('[data-txn-more]');
@@ -325,9 +326,11 @@ function finClosingsHTML() {
   const mk = state.finMonth || currentMonth();
   const balances = accountBalancesAt(date);
   const closings = new Map(db.accountClosings.map((record) => [record.id, record]));
+  const recordedCount = db.accounts.filter(a => closings.has('close:'+date+':'+a.id)).length;
   return `<section class="card close-card daily-close">
     <div class="section-head"><div><p class="eyebrow">Conferência por banco</p><h2>Fechamento diário</h2></div></div>
-    <p class="hint">Informe o saldo real de cada conta no fim do dia. Compare com o saldo calculado pelos lançamentos até essa data.</p>
+    <p class="hint">${ISOLATED_V5_APP?'Informe o saldo real de cada conta no fim do dia. Compare com o saldo calculado pelos lançamentos até essa data.':'Preencha somente as contas que deseja conferir hoje. Deixe as demais em branco. Informe 0,00 apenas se o saldo realmente for zero.'}</p>
+    ${!ISOLATED_V5_APP?`<p class="hint" role="status">${recordedCount} de ${db.accounts.length} contas com saldo registrado nesta data · ${recordedCount===db.accounts.length&&db.accounts.length?'Completo':recordedCount?'Parcial':'Pendente'}</p>`:''}
     <label class="field-label" for="fin-close-date">Data da conferência · ${esc(displayDateBR(date))}</label>
     <input class="input" id="fin-close-date" lang="pt-BR" type="date" value="${esc(date)}" max="${todayISO()}">
     <div class="close-account-list">${db.accounts.map((a) => {
@@ -340,10 +343,11 @@ function finClosingsHTML() {
         <div class="close-account-head"><strong>${esc(a.name)}</strong><span class="row-sub">${esc(accountTypeLabel(a.type))}</span></div>
         <label class="field-label" for="close-balance-${esc(a.id)}">Saldo real no dia</label>
         <input class="input" id="close-balance-${esc(a.id)}" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${record ? esc(amountToInput(actual)) : ''}" data-close-account="${esc(a.id)}" aria-describedby="close-diff-${esc(a.id)}">
-        <div class="close-compare"><span>Saldo calculado: <b>${esc(fmtMoney(expected))}</b></span><span id="close-diff-${esc(a.id)}" aria-live="polite" class="close-diff ${diff == null ? '' : diff === 0 ? 'match' : 'mismatch'}">${diff == null ? 'Informe o saldo para comparar' : diff === 0 ? 'Conferido' : `Diferença: ${esc(fmtMoney(diff))}`}</span></div>
+        <div class="close-compare"><span>Saldo calculado: <b>${esc(fmtMoney(expected))}</b></span><span id="close-diff-${esc(a.id)}" aria-live="polite" class="close-diff ${diff == null ? '' : diff === 0 ? 'match' : 'mismatch'}">${diff == null ? (ISOLATED_V5_APP?'Informe o saldo para comparar':'Não conferida') : diff === 0 ? 'Conferido' : `Diferença: ${esc(fmtMoney(diff))}`}</span></div>
       </div>`;
     }).join('')}</div>
-    <button class="btn primary block" type="button" data-close-save>Salvar fechamento do dia</button>
+    <button class="btn primary block" type="button" data-close-save>${ISOLATED_V5_APP?'Salvar fechamento do dia':'Salvar saldos informados'}</button>
+    ${!ISOLATED_V5_APP?'<p class="hint">Campos vazios não apagam saldos já registrados. Você pode completar o fechamento mais tarde.</p>':''}
     <p class="hint close-note">Uma diferença aponta a conta e o valor a revisar. O app não identifica qual lançamento está faltando sem importar o extrato; nenhum lançamento será criado automaticamente.</p>
   </section>
   <section class="card close-card monthly-close">
@@ -524,7 +528,7 @@ function updateClosingDifference(input) {
   const out = document.getElementById(`close-diff-${input.dataset.closeAccount}`);
   if (!account || !out) return;
   const expected = accountBalanceAt(account, date);
-  if (!input.value.trim()) { input.removeAttribute('aria-invalid'); out.textContent = 'Informe o saldo para comparar'; out.className = 'close-diff'; return; }
+  if (!input.value.trim()) { input.removeAttribute('aria-invalid'); out.textContent = ISOLATED_V5_APP?'Informe o saldo para comparar':db.accountClosings.some(c=>c.date===date&&c.accountId===account.id)?'Saldo anterior preservado':'Não conferida'; out.className = 'close-diff'; return; }
   const parsed = parseMoneyField(input.value);
   input.setAttribute('aria-invalid', String(parsed === null));
   if (parsed === null) { out.textContent = 'Saldo inválido'; out.className = 'close-diff mismatch'; return; }
@@ -537,18 +541,21 @@ function saveDailyClosing() {
   const date = $('#fin-close-date')?.value || '';
   if (!isValidDateISO(date) || date > todayISO()) { toast('Escolha uma data válida até hoje.'); return; }
   const inputs = $$('[data-close-account]');
-  if (inputs.length !== db.accounts.length || inputs.some((input) => !input.value.trim())) { toast('Preencha o saldo de todas as contas.'); return; }
-  const entries = inputs.map((input) => ({ input, accountId: input.dataset.closeAccount, balance: parseMoneyField(input.value) }));
-  const ids = new Set(entries.map((entry) => entry.accountId));
-  if (ids.size !== db.accounts.length || db.accounts.some((account) => !ids.has(account.id))) {
+  const ids = new Set(inputs.map(input=>input.dataset.closeAccount));
+  if (inputs.length !== db.accounts.length || ids.size !== db.accounts.length || db.accounts.some((account) => !ids.has(account.id))) {
     toast('A lista de contas mudou. Abra o fechamento novamente.'); return;
   }
+  if (ISOLATED_V5_APP && inputs.some(input=>!input.value.trim())) {toast('Preencha o saldo de todas as contas.');return;}
+  const entries=inputs.filter(input=>input.value.trim()).map(input=>({input,accountId:input.dataset.closeAccount,balance:parseMoneyField(input.value)}));
+  if(!entries.length){toast('Informe o saldo de pelo menos uma conta.');return;}
   const invalid = entries.find((entry) => entry.balance === null);
-  if (invalid) { updateClosingDifference(invalid.input); invalid.input.focus(); toast('Informe um saldo válido para todas as contas.'); return; }
+  if (invalid) { updateClosingDifference(invalid.input); invalid.input.focus(); toast('Informe um saldo válido nos campos preenchidos.'); return; }
   try {
-    const commands=VidaOperationalPlan.closing(db,date,entries,{today:todayISO(),now:Date.now()});
+    const commands=ISOLATED_V5_APP?VidaOperationalPlan.closing(db,date,entries,{today:todayISO(),now:Date.now()}):
+      VidaLedgerV4.closingCommands(db,date,todayISO(),entries).filter(c=>c.action==='create'||db.accountClosings.find(old=>old.id===c.id)?.balance!==c.record.balance);
+    if(!commands.length){toast('Nenhuma alteração nos saldos informados.');return;}
     performOperationalPlan(commands, () => {
-      toast('Fechamento diário salvo.');
+      toast(ISOLATED_V5_APP?'Fechamento diário salvo.':commands.length+' saldo(s) registrado(s). As demais contas foram preservadas.');
       renderFinance();
     });
   } catch(e){toast(e.message);return;}
@@ -916,6 +923,57 @@ function txnPeriodHTML() {
       <p class="hint" role="status" id="txn-period-error"></p>
     </section>`;
 }
+const favoriteFilterKey='vidaplus.favorite-txn-filters.v1';
+function normalizeFavoriteFilter(f) {
+  if (!f || typeof f !== 'object' || typeof f.name !== 'string' || !f.name.trim() || f.name.trim().length>40 ||
+      !['all','expense','income','transfer'].includes(f.type) || typeof f.search !== 'string' || f.search.length>200 ||
+      typeof f.accountId!=='string' || typeof f.categoryId!=='string' || typeof f.from!=='string'||typeof f.to!=='string') return null;
+  if ((f.from||f.to)&&(!isValidDateISO(f.from)||!isValidDateISO(f.to)||f.from>f.to)) return null;
+  return {name:f.name.trim(),type:f.type,search:f.search,accountId:f.accountId,categoryId:f.categoryId,from:f.from,to:f.to,emptyDays:f.emptyDays===true};
+}
+function readFavoriteFilters(){
+  if(ISOLATED_V5_APP)return [];
+  try{const rows=JSON.parse(localStorage.getItem(favoriteFilterKey)||'[]');return Array.isArray(rows)?rows.map(normalizeFavoriteFilter).filter(Boolean).slice(0,20):[];}catch(_){return [];}
+}
+function persistFavoriteFilters(rows){
+  if(ISOLATED_V5_APP)return false;
+  try{localStorage.setItem(favoriteFilterKey,JSON.stringify(rows));return true;}
+  catch(_){toast('Não foi possível salvar os filtros neste dispositivo');return false;}
+}
+function currentFavoriteFilter(name){
+  return normalizeFavoriteFilter({name,type:state.txnFilter||'all',search:state.txnSearch||'',accountId:state.txnAccount||'',categoryId:state.txnCategory||'',
+    from:txnCustomPeriod()?state.txnFrom:'',to:txnCustomPeriod()?state.txnTo:'',emptyDays:!!state.txnShowEmptyDays});
+}
+function applyFavoriteFilter(raw){
+  const f=normalizeFavoriteFilter(raw);
+  if(ISOLATED_V5_APP||!f)return false;
+  if(f.accountId&&!getAccount(f.accountId)||f.categoryId&&!getCategory(f.categoryId)){toast('Conta ou categoria do filtro não existe mais. Crie outro filtro.');return false;}
+  Object.assign(state,{txnFilter:f.type,txnSearch:f.search,txnAccount:f.accountId,txnCategory:f.categoryId,txnFrom:f.from,txnTo:f.to,txnShowEmptyDays:f.emptyDays,txnVisibleLimit:60,txnDayLimit:31});
+  return true;
+}
+function openFavoriteFiltersSheet(){
+  if(ISOLATED_V5_APP)return;
+  const rows=readFavoriteFilters(),labels={all:'Todos os tipos',expense:'Despesas',income:'Receitas',transfer:'Transferências'};
+  openSheet(`${sheetHead('Filtros salvos')}
+    <p class="hint">Salve os filtros atuais para reutilizar neste dispositivo. Períodos personalizados mantêm as datas; filtros mensais acompanham o mês em exibição.</p>
+    <div class="form-row"><label class="field-label" for="favorite-filter-name">Nome do filtro</label><input class="input" id="favorite-filter-name" maxlength="40" placeholder="Ex.: Despesas do banco"></div>
+    <button class="btn primary block" type="button" id="favorite-filter-save">Salvar filtro atual</button>
+    <div class="list-card">${rows.map((f,i)=>`<div class="row-btn"><button class="row-main" type="button" data-favorite-filter-use="${i}"><span class="row-title">${esc(f.name)}</span><span class="row-sub">${esc([labels[f.type],f.accountId?(getAccount(f.accountId)?.name||'Conta indisponível'):'Todas as contas',f.categoryId?(getCategory(f.categoryId)?.name||'Categoria indisponível'):'Todas as categorias',f.from?humanDate(f.from)+' a '+humanDate(f.to):'Mês em exibição',f.search?'Busca: '+f.search:''].filter(Boolean).join(' · '))}</span></button><button class="icon-btn template-action" type="button" data-favorite-filter-remove="${i}" aria-label="Excluir filtro ${esc(f.name)}">${icon('trash')}</button></div>`).join('')||'<p class="hint">Nenhum filtro salvo.</p>'}</div>`,{onMount(sh){
+      sh.querySelector('#favorite-filter-save').onclick=()=>{
+        const f=currentFavoriteFilter(sh.querySelector('#favorite-filter-name').value);
+        if(!f){toast('Informe um nome de até 40 caracteres e uma busca de até 200 caracteres');return;}
+        const live=readFavoriteFilters();
+        if(live.length>=20){toast('Limite de 20 filtros salvos');return;}
+        if(live.some(x=>x.name.toLocaleLowerCase('pt-BR')===f.name.toLocaleLowerCase('pt-BR'))){toast('Já existe um filtro com esse nome');return;}
+        if(persistFavoriteFilters([...live,f]))openFavoriteFiltersSheet();
+      };
+      sh.addEventListener('click',e=>{
+        const use=e.target.closest('[data-favorite-filter-use]'),remove=e.target.closest('[data-favorite-filter-remove]');
+        if(use){const f=rows[Number(use.dataset.favoriteFilterUse)];if(applyFavoriteFilter(f)){closeSheet(true);renderFinance();}return;}
+        if(remove){const f=rows[Number(remove.dataset.favoriteFilterRemove)],live=readFavoriteFilters();if(f&&persistFavoriteFilters(live.filter(x=>JSON.stringify(x)!==JSON.stringify(f))))openFavoriteFiltersSheet();}
+      });
+    }});
+}
 function finTransacoesHTML() {
   const filters = [['all', 'Todas'], ['expense', 'Despesas'], ['income', 'Receitas'], ['transfer', 'Transferências']];
   if (!ISOLATED_V5_APP && !db.accounts.some(a => a.id === state.txnAccount)) state.txnAccount = '';
@@ -931,7 +989,7 @@ function finTransacoesHTML() {
       ${filters.map(([k, l]) => `<button class="chip ${state.txnFilter === k ? 'active' : ''}" type="button" data-txn-filter="${k}" aria-pressed="${state.txnFilter === k}">${l}</button>`).join('')}
     </div>
     ${!ISOLATED_V5_APP ? `<div class="txn-account-filter"><div class="txn-filter-field"><label class="field-label" for="txn-account">Conta</label><div class="txn-filter-controls"><select class="input" id="txn-account"><option value="">Todas as contas</option>${db.accounts.map(a => `<option value="${esc(a.id)}" ${state.txnAccount === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select><button class="btn ghost small" type="button" data-txn-clear>Limpar filtros</button></div></div><div class="txn-filter-field"><label class="field-label" for="txn-category">Categoria</label><select class="input" id="txn-category"><option value="">Todas as categorias</option>${db.categories.map(c=>`<option value="${esc(c.id)}" ${state.txnCategory===c.id?'selected':''}>${esc(c.name)} · ${c.type==='income'?'Receita':'Despesa'}</option>`).join('')}</select></div></div>` : ''}
-    <div class="txn-tools">${!ISOLATED_V5_APP?`<button class="link-btn" type="button" data-txn-empty-days aria-pressed="${!!state.txnShowEmptyDays}">${state.txnShowEmptyDays?'Ocultar dias sem movimento':'Mostrar dias sem movimento'}</button>`:''}${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-fin-act="batch">Lançar em lote</button>':''}<button class="link-btn" type="button" data-fin-act="templates">${icon('layers')}Modelos</button><button class="link-btn" type="button" data-fin-act="export-csv">${icon('download')}${ISOLATED_V5_APP?'Exportar CSV':'Exportar tudo'}</button>${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-txn-export-filtered>Exportar filtrados</button>':''}</div>
+    <div class="txn-tools">${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-txn-favorites>Filtros salvos</button>':''}${!ISOLATED_V5_APP?`<button class="link-btn" type="button" data-txn-empty-days aria-pressed="${!!state.txnShowEmptyDays}">${state.txnShowEmptyDays?'Ocultar dias sem movimento':'Mostrar dias sem movimento'}</button>`:''}${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-fin-act="batch">Lançar em lote</button>':''}<button class="link-btn" type="button" data-fin-act="templates">${icon('layers')}Modelos</button><button class="link-btn" type="button" data-fin-act="export-csv">${icon('download')}${ISOLATED_V5_APP?'Exportar CSV':'Exportar tudo'}</button>${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-txn-export-filtered>Exportar filtrados</button>':''}</div>
     <div id="txn-list">${txnListHTML()}</div>`;
 }
 

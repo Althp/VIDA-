@@ -365,6 +365,39 @@ await check('fechamento diário e comparação mensal por conta', async () => {
 });
 
 
+await check('fechamento seletivo: vazio não é zero, preenchimento posterior e preservação de conferências',async()=>{
+  run("closeSheet(true);db=defaultDB();db.accountClosings=[];saveDB();switchTab('finance');state.finTab='fechamentos';state.finCloseDate=todayISO();renderFinance()");
+  const transactions=run('JSON.stringify(db.transactions)');
+  const initial=run('JSON.stringify(db)');
+  $('[data-close-save]').click();assert(run('JSON.stringify(db)')===initial,'vazio gravou saldo');
+  $('[data-close-account="acc-bank"]').value='0,00';$('[data-close-save]').click();
+  assert(run("db.accountClosings.length===1 && db.accountClosings[0].accountId==='acc-bank' && db.accountClosings[0].balance===0"),'zero explícito ou seleção inválida');
+  assert(/Parcial/.test($('.daily-close [role="status"]').textContent),'status parcial ausente');
+  const bank=run("JSON.stringify(db.accountClosings.find(c=>c.accountId==='acc-bank'))");
+  $('[data-close-account="acc-bank"]').value='';
+  $('[data-close-account="acc-cash"]').value='abc';$('[data-close-save]').click();
+  assert(run('db.accountClosings.length')===1,'saldo inválido criou fechamento');
+  $('[data-close-account="acc-cash"]').value='-10,50';$('[data-close-save]').click();
+  assert(run("db.accountClosings.length===2 && db.accountClosings.find(c=>c.accountId==='acc-cash').balance===-1050"),'complementação falhou');
+  assert(run("JSON.stringify(db.accountClosings.find(c=>c.accountId==='acc-bank'))")===bank,'campo vazio apagou ou alterou saldo anterior');
+  assert(run('JSON.stringify(db.transactions)')===transactions,'conferência criou movimento');
+  const before=run('JSON.stringify(db)');$('[data-close-save]').click();assert(run('JSON.stringify(db)')===before,'salvar sem alterações regravou registros');
+});
+
+await check('filtros salvos: restaurar período, conta, categoria e busca sem modificar dados',async()=>{
+  run("closeSheet(true);localStorage.removeItem(favoriteFilterKey);db=defaultDB();saveDB();switchTab('finance');state.finTab='transacoes';state.txnFilter='expense';state.txnSearch='padaria';state.txnAccount='acc-bank';state.txnCategory='cat-food';state.txnFrom='2026-11-01';state.txnTo='2026-11-10';state.txnShowEmptyDays=true;renderFinance()");
+  const before=run('JSON.stringify(db)');
+  $('[data-txn-favorites]').click();$('#favorite-filter-name').value='Padaria';$('#favorite-filter-save').click();
+  assert($('[data-favorite-filter-use]'),'filtro não salvo');
+  run("closeSheet(true);state.txnSearch='';state.txnFilter='all';state.txnAccount='';state.txnCategory='';resetTxnPeriod();state.txnShowEmptyDays=false;renderFinance()");
+  $('[data-txn-favorites]').click();$('[data-favorite-filter-use]').click();
+  assert(run("state.txnFilter==='expense'&&state.txnSearch==='padaria'&&state.txnAccount==='acc-bank'&&state.txnCategory==='cat-food'&&state.txnFrom==='2026-11-01'&&state.txnTo==='2026-11-10'&&state.txnShowEmptyDays"),'filtro incompleto');
+  $('[data-txn-favorites]').click();$('[data-favorite-filter-remove]').click();
+  assert(!$('[data-favorite-filter-use]')&&run('readFavoriteFilters().length===0'),'exclusão do filtro falhou');
+  assert(run('JSON.stringify(db)')===before,'preferência alterou base financeira');
+  run("closeSheet(true);state.txnFilter='all';state.txnSearch='';state.txnAccount='';state.txnCategory='';resetTxnPeriod();state.txnShowEmptyDays=false");
+});
+
 await check('modelos: criar, editar, usar, cancelar, confirmar, persistir e excluir sem apagar transação', async () => {
   run("closeSheet(true); db.transactionTemplates=[]; saveDB(); switchTab('finance'); state.finTab='transacoes'; renderFinance();");
   const count=run('db.transactions.length');
