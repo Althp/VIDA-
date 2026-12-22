@@ -1985,3 +1985,13 @@ body {
 .close-toolbar > label .input { width:100%; }
 .close-toolbar > button { flex:0 1 auto; }
 .close-account[hidden], [data-close-pref] [hidden], #close-history-more[hidden] { display:none !important; }
+
+/* Edição em lote: seleção explícita e revisão compacta, sem alterar o extrato. */
+.bulk-selection { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
+.bulk-rows { max-height: min(260px,35vh); overflow:auto; border:1px solid var(--line); border-radius:12px; }
+.bulk-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:8px; align-items:center; padding:9px; border-bottom:1px solid var(--line); }
+.bulk-row input { width:18px; height:18px; accent-color:var(--accent); }
+.bulk-row strong, .bulk-row small, .bulk-preview-row small { display:block; overflow-wrap:anywhere; }
+.bulk-row small, .bulk-preview-row small { color:var(--text-2); font-size:12px; }
+.bulk-row b { font-size:13px; text-align:right; }
+.bulk-preview-row { padding:8px; border-bottom:1px solid var(--line); }

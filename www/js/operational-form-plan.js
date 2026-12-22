@@ -234,3 +234,35 @@ globalThis.VidaLedgerV4=Object.freeze((()=>{
   }
   return {calculate,closingCommands,addDay,chronological};
 })());
+
+// V4: revisão explícita de lançamentos simples, sem alterar seus vínculos ou valores.
+globalThis.VidaBulkEditV4=Object.freeze((()=>{
+  const need=(ok,msg)=>{if(!ok)throw Error(msg)};
+  const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+  const unique=(rows,id)=>{const found=rows.filter(r=>r.id===id);return found.length===1?found[0]:null};
+  function eligible(db,t){
+    if(!t||typeof t.id!=='string'||!t.id||!['expense','income'].includes(t.type)||t.installment||t.ruleId||t.occurrenceDate||t.toAccountId||!Number.isSafeInteger(t.amount)||t.amount<=0||!validDate(t.date))return false;
+    if(Object.keys(t).some(k=>/^(occurrence|invoice|cardPayment|paymentId|recurrence|transferId)/i.test(k)&&t[k]!=null))return false;
+    const a=unique(db.accounts,t.accountId),c=unique(db.categories,t.categoryId);
+    return !!a&&a.type!=='credit'&&c?.type===t.type&&!!unique(db.transactions,t.id);
+  }
+  function plan(db,snapshots,patch){
+    need(Array.isArray(snapshots)&&snapshots.length>=1&&snapshots.length<=100,'Selecione de 1 a 100 lançamentos');
+    need(new Set(snapshots.map(t=>t.id)).size===snapshots.length,'Seleção duplicada');
+    const keys=Object.keys(patch||{});
+    need(keys.length&&keys.every(k=>['accountId','categoryId','date'].includes(k)),'Escolha conta, categoria ou data');
+    if(keys.includes('date'))need(validDate(patch.date),'Data inválida');
+    if(keys.includes('accountId')){const a=unique(db.accounts,patch.accountId);need(a&&a.type!=='credit','Escolha uma conta sem cartão de crédito');}
+    const commands=[];
+    for(const snapshot of snapshots){
+      const old=unique(db.transactions,snapshot.id);
+      need(eligible(db,old)&&JSON.stringify(old)===JSON.stringify(snapshot),'Lançamento alterado ou protegido. Reabra a edição em lote.');
+      if(keys.includes('categoryId'))need(unique(db.categories,patch.categoryId)?.type===old.type,'Categoria incompatível com o tipo de lançamento');
+      const record={...old,...patch};
+      if(keys.some(k=>old[k]!==record[k]))commands.push({collection:'transactions',action:'edit',id:old.id,record});
+    }
+    need(commands.length,'Nenhuma alteração nos lançamentos selecionados');
+    return commands;
+  }
+  return {eligible,plan};
+})());

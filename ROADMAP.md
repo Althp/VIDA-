@@ -437,13 +437,14 @@ Aprovada pelo proprietário em 22/12/2026. Primeiro ciclo das 24 melhorias propo
 - [x] P23.4 Conferência bancária pelo extrato: informar saldo real por conta e data e mostrar diferença, sem lançar ajuste; reutiliza accountClosings V4 e preserva demais conferências.
 - [x] P23.5 Indicador dos dias não conferidos, parcialmente conferidos, conferidos ou divergentes; datas futuras não são conferências.
 - [x] P23.6 Dias sem movimentação: opção de exibição paginada, incluindo saldo carregado dos dias anteriores.
+- [x] P23.7 Candidata 1.10.14: opção local para mostrar ou ocultar o painel de saldo diário nas transações; preserva demais saldos, filtros, registros e cálculos. Padrão visível.
 - Critérios de aceite: transferências internas, datas futuras, conta/cartão, busca/categoria, filtros, paginação, dias vazios, saldo negativo, ordem intradiária determinística, conferência parcial e falha de gravação. Nenhum saldo real é inferido.
 - Status: publicada pelo PR #68 em 22/12/2026, CI e deploy aprovados; validação física pendente.
 
 ### Prioridade 24 — Produtividade no lançamento (1.10.10 e candidata parcial 1.10.11)
 
 - [x] P24.1 Duplicar despesas e receitas simples de contas não crédito, sempre como novo registro revisável com data de hoje; transferências, parcelas, cartões e recorrências ficam fora deste primeiro escopo.
-- [ ] P24.2 Edição em massa de categoria, conta e data, prévia de mudanças e confirmação atômica.
+- [x] P24.2 Candidata 1.10.14: edição em massa de categoria, conta e data, prévia de mudanças e confirmação atômica. Até 100 lançamentos simples filtrados por operação; transferências, cartões, parcelas, recorrências e registros inválidos protegidos; valores e descrições preservados.
 - [x] P24.3 Modelos favoritos fixados no dispositivo, com até seis atalhos no menu Adicionar; sem gravação automática.
 - [ ] P24.4 Rascunhos automáticos locais, descartáveis e recuperáveis sem gravar movimentações.
 - [x] P24.5 Filtros favoritos do extrato: persistência local, tipo, busca, conta, categoria, período e dias vazios; uso revisável sem alterar os registros. Candidata 1.10.11.
@@ -467,7 +468,7 @@ Aprovada pelo proprietário em 22/12/2026. Primeiro ciclo das 24 melhorias propo
 - [ ] P26.5 Painel inicial com indicadores financeiros personalizáveis dentro dos cartões existentes.
 - [ ] P26.6 Atalhos de teclado no PC, preservando edição e acessibilidade.
 
-As 24 propostas acima estão aprovadas para inclusão no roadmap. Implementação em ciclos de prioridade; P24.2, P24.4, P24.6, P25 e P26 continuam planejadas. Qualquer alteração incompatível com V4 será planejada separadamente, sem ativação de V5.
+As 24 propostas acima estão aprovadas para inclusão no roadmap. Implementação em ciclos de prioridade; P24.4, P24.6, P25 e P26 continuam planejadas. Qualquer alteração incompatível com V4 será planejada separadamente, sem ativação de V5.
 
 ### Prioridade 27 — Organização financeira e fechamento seletivo (solicitação 22/12/2026)
 

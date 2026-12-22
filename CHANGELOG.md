@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.10.14 — Edição em lote de transações (candidata V4)
+
+- Saldo diário opcional no extrato: mostrar/ocultar com preferência persistida localmente, sem alterar outros saldos ou conferências.
+- Seleção explícita de até 100 lançamentos simples nos filtros atuais; alterar conta, categoria e data em uma única operação atômica.
+- Prévia individual das alterações, confirmação explícita, proteção contra alterações concorrentes e falha de gravação.
+- Parcelas, recorrências, transferências, cartões e registros inválidos não são modificados; valores, descrições e IDs permanecem intactos.
+- Schema V4 preservado, V5 desativado e publicação condicionada a CI e autorização específica.
+
 ## 1.10.13 — Conferências por frequência (candidata V4)
 
 - Frequência diária, semanal, mensal ou manual por conta, com dia configurável e preferências locais; sem fechamento automático.

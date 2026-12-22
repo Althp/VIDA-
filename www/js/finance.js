@@ -236,6 +236,7 @@ function onFinanceClick(e) {
   if (!ISOLATED_V5_APP && state.finTab === 'transacoes') {
     const reconcile=e.target.closest('[data-txn-reconcile]');
     if(reconcile){openTxnReconciliation(reconcile.dataset.txnReconcile);return;}
+    if(e.target.closest('[data-txn-daily-balance-toggle]')){toggleTxnDailyBalance();renderFinBody();$('[data-txn-daily-balance-toggle]')?.focus();return;}
     if(e.target.closest('[data-txn-empty-days]')){state.txnShowEmptyDays=!state.txnShowEmptyDays;state.txnDayLimit=31;renderFinBody();$('[data-txn-empty-days]')?.focus();return;}
     if(e.target.closest('[data-txn-more-days]')){state.txnDayLimit=(state.txnDayLimit||31)+31;renderTxnResults();$('[data-txn-more-days]')?.focus();return;}
 
@@ -251,6 +252,7 @@ function onFinanceClick(e) {
     if (e.target.closest('[data-txn-period-reset]')) {
       resetTxnPeriod(); state.txnVisibleLimit = 60; renderFinBody(); $('#txn-from')?.focus(); return;
     }
+    if (e.target.closest('[data-txn-bulk]')) {openBulkEditSheet();return;}
     if (e.target.closest('[data-txn-favorites]')) {openFavoriteFiltersSheet();return;}
     if (e.target.closest('[data-txn-export-filtered]')) { exportFilteredTransactionsCSV(); return; }
   }
@@ -983,8 +985,24 @@ function txnReportTotals(rows) {
   }
   return {inc,exp,transfers,valid};
 }
+// Preferência visual local, independente dos filtros e das coleções financeiras.
+const txnDailyBalanceKey='vidaplus.show-daily-balance.v1';
+let txnDailyBalanceMemory=null;
+function showTxnDailyBalance(){
+  if(ISOLATED_V5_APP)return false;
+  if(txnDailyBalanceMemory!==null)return txnDailyBalanceMemory;
+  try{return localStorage.getItem(txnDailyBalanceKey)!=='false';}catch(_){return true;}
+}
+function toggleTxnDailyBalance(){
+  if(ISOLATED_V5_APP)return;
+  const next=!showTxnDailyBalance();
+  txnDailyBalanceMemory=next;
+  try{localStorage.setItem(txnDailyBalanceKey,String(next));txnDailyBalanceMemory=null;}
+  catch(_){toast('Preferência aplicada nesta sessão; não foi possível salvá-la no dispositivo.');}
+}
 function txnListHTML() {
   const list = txnFilteredRows();
+  const showDailyBalance=showTxnDailyBalance();
   if(!ISOLATED_V5_APP)list.sort((a,b)=>VidaLedgerV4.chronological(b,a));
   const custom = txnCustomPeriod();
   const filtered = state.txnSearch || (state.txnFilter || 'all') !== 'all' || (!ISOLATED_V5_APP && (state.txnAccount || state.txnCategory || custom));
@@ -1020,7 +1038,7 @@ function txnListHTML() {
     }
     return `<div class="txn-day">
       <div class="txn-day-head"><b>${esc(humanDate(g.date))}</b><span>${esc(parts.join(' · '))}${visible.length < list.length && visible.at(-1)?.date === g.date && list[visible.length]?.date === g.date ? ' · exibidos' : ''}</span></div>
-      ${ledger?txnLedgerDayHTML(g.date,ledger.daily.get(g.date),state.txnAccount):''}
+      ${ledger&&showDailyBalance?txnLedgerDayHTML(g.date,ledger.daily.get(g.date),state.txnAccount):''}
       ${g.items.length?`<div class="txn-list-card">${g.items.map(t=>txnRowHTML(t,ledger?.after.get(t.id))).join('')}</div>`:'<p class="hint txn-no-movement">Sem movimentação registrada.</p>'}
     </div>`;
   }).join('');
@@ -1091,6 +1109,52 @@ function openFavoriteFiltersSheet(){
       });
     }});
 }
+
+function openBulkEditSheet(){
+  if(ISOLATED_V5_APP)return;
+  const filtered=txnFilteredRows().sort((a,b)=>VidaLedgerV4.chronological(b,a));
+  const eligible=filtered.filter(t=>VidaBulkEditV4.eligible(db,t));
+  const rows=JSON.parse(JSON.stringify(eligible.slice(0,100)));
+  const accounts=db.accounts.filter(a=>a.type!=='credit');
+  const label=(key,id)=>key==='accountId'?getAccount(id)?.name||id:key==='categoryId'?getCategory(id)?.name||id:displayDateBR(id);
+  const fields={accountId:'Conta',categoryId:'Categoria',date:'Data'};
+  openSheet(`${sheetHead('Editar em lote')}
+    <p class="hint">${eligible.length} lançamento(s) simples elegível(is) nos filtros atuais; ${filtered.length-eligible.length} protegido(s) ou inválido(s). Até 100 por operação. Parcelas, recorrências, transferências e cartões não são editados aqui.</p>
+    <div class="bulk-selection"><button type="button" class="btn ghost small" id="bulk-select-all">Selecionar exibidos</button><button type="button" class="btn ghost small" id="bulk-clear">Limpar seleção</button></div>
+    <div class="bulk-rows">${rows.map((t,i)=>`<label class="bulk-row"><input type="checkbox" data-bulk-index="${i}"><span><strong>${esc(t.note||getCategory(t.categoryId)?.name||'Sem descrição')}</strong><small>${esc(displayDateBR(t.date))} · ${esc(getAccount(t.accountId)?.name||'')} · ${esc(getCategory(t.categoryId)?.name||'')}</small></span><b>${esc(fmtMoney(t.amount))}</b></label>`).join('')||'<p class="hint">Nenhum lançamento elegível. Ajuste os filtros.</p>'}</div>
+    <p class="hint" id="bulk-count" role="status">0 selecionados</p>
+    <label class="field-label">Nova conta<select class="input" id="bulk-account"><option value="">Manter atual</option>${accounts.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></label>
+    <label class="field-label">Nova categoria<select class="input" id="bulk-category"><option value="">Manter atual</option>${db.categories.map(c=>`<option value="${esc(c.id)}">${esc(c.name)} · ${c.type==='income'?'Receita':'Despesa'}</option>`).join('')}</select></label>
+    <label class="field-label">Nova data (vazia mantém a atual)<input class="input" type="date" id="bulk-date"></label>
+    <button class="btn ghost block" type="button" id="bulk-review" ${rows.length?'':'disabled'}>Revisar alterações</button>
+    <div id="bulk-preview" aria-live="polite"></div>
+    <button class="btn primary block" type="button" id="bulk-confirm" disabled>Confirmar alterações</button>`,{onMount(sh){
+      const q=id=>sh.querySelector(id),checks=$$('[data-bulk-index]',sh);
+      let reviewed=null;
+      const selected=()=>checks.filter(c=>c.checked).map(c=>rows[Number(c.dataset.bulkIndex)]);
+      const patch=()=>Object.fromEntries([['accountId',q('#bulk-account').value],['categoryId',q('#bulk-category').value],['date',q('#bulk-date').value]].filter(([,v])=>v));
+      const reset=()=>{reviewed=null;q('#bulk-confirm').disabled=true;q('#bulk-preview').innerHTML='';q('#bulk-count').textContent=selected().length+' selecionado(s)';};
+      sh.addEventListener('input',e=>{if(e.target.matches('[data-bulk-index],#bulk-account,#bulk-category,#bulk-date'))reset();});
+      sh.addEventListener('change',e=>{if(e.target.matches('[data-bulk-index],#bulk-account,#bulk-category,#bulk-date'))reset();});
+      q('#bulk-select-all').onclick=()=>{checks.forEach(c=>c.checked=true);reset();};
+      q('#bulk-clear').onclick=()=>{checks.forEach(c=>c.checked=false);reset();};
+      const prepare=()=>VidaBulkEditV4.plan(db,selected(),patch());
+      const preview=commands=>commands.map(c=>{const old=rows.find(t=>t.id===c.id);return {id:c.id,description:old.note||getCategory(old.categoryId)?.name||'Sem descrição',changes:Object.keys(fields).filter(k=>old[k]!==c.record[k]).map(k=>fields[k]+': '+label(k,old[k])+' → '+label(k,c.record[k]))};});
+      q('#bulk-review').onclick=()=>{
+        reset();
+        try{const commands=prepare(), viewed=preview(commands);reviewed=JSON.stringify({commands,viewed});
+          q('#bulk-preview').innerHTML=`<p class="hint"><strong>${commands.length} lançamento(s) serão alterados.</strong> Valores e descrições preservados; saldos e conferências podem mudar conforme a conta ou data.</p><div class="bulk-rows">${viewed.map(v=>`<div class="bulk-preview-row"><strong>${esc(v.description)}</strong><small>${esc(v.changes.join(' · '))}</small></div>`).join('')}</div>`;q('#bulk-confirm').disabled=false;
+        }catch(e){q('#bulk-preview').textContent=e.message;}
+      };
+      q('#bulk-confirm').onclick=()=>{
+        if(!reviewed)return;
+        try{const commands=prepare();if(JSON.stringify({commands,viewed:preview(commands)})!==reviewed)throw Error('A prévia mudou. Revise novamente.');
+          if(commitOperationalPlan(commands)){closeSheet(true);refresh();toast(commands.length+' lançamento(s) alterado(s)');}
+        }catch(e){reset();q('#bulk-preview').textContent=e.message;}
+      };
+    }});
+}
+
 function finTransacoesHTML() {
   const filters = [['all', 'Todas'], ['expense', 'Despesas'], ['income', 'Receitas'], ['transfer', 'Transferências']];
   if (!ISOLATED_V5_APP && !db.accounts.some(a => a.id === state.txnAccount)) state.txnAccount = '';
@@ -1106,7 +1170,7 @@ function finTransacoesHTML() {
       ${filters.map(([k, l]) => `<button class="chip ${state.txnFilter === k ? 'active' : ''}" type="button" data-txn-filter="${k}" aria-pressed="${state.txnFilter === k}">${l}</button>`).join('')}
     </div>
     ${!ISOLATED_V5_APP ? `<div class="txn-account-filter"><div class="txn-filter-field"><label class="field-label" for="txn-account">Conta</label><div class="txn-filter-controls"><select class="input" id="txn-account"><option value="">Todas as contas</option>${db.accounts.map(a => `<option value="${esc(a.id)}" ${state.txnAccount === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select><button class="btn ghost small" type="button" data-txn-clear>Limpar filtros</button></div></div><div class="txn-filter-field"><label class="field-label" for="txn-category">Categoria</label><select class="input" id="txn-category"><option value="">Todas as categorias</option>${db.categories.map(c=>`<option value="${esc(c.id)}" ${state.txnCategory===c.id?'selected':''}>${esc(c.name)} · ${c.type==='income'?'Receita':'Despesa'}</option>`).join('')}</select></div></div>` : ''}
-    <div class="txn-tools">${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-txn-favorites>Filtros salvos</button>':''}${!ISOLATED_V5_APP?`<button class="link-btn" type="button" data-txn-empty-days aria-pressed="${!!state.txnShowEmptyDays}">${state.txnShowEmptyDays?'Ocultar dias sem movimento':'Mostrar dias sem movimento'}</button>`:''}${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-fin-act="batch">Lançar em lote</button>':''}<button class="link-btn" type="button" data-fin-act="templates">${icon('layers')}Modelos</button><button class="link-btn" type="button" data-fin-act="export-csv">${icon('download')}${ISOLATED_V5_APP?'Exportar CSV':'Exportar tudo'}</button>${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-txn-export-filtered>Exportar filtrados</button>':''}</div>
+    <div class="txn-tools">${!ISOLATED_V5_APP?`<button class="link-btn" type="button" data-txn-daily-balance-toggle aria-label="Exibir saldo diário" aria-pressed="${showTxnDailyBalance()}">Saldo diário: ${showTxnDailyBalance()?'visível':'oculto'}</button>`:''}${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-txn-favorites>Filtros salvos</button>':''}${!ISOLATED_V5_APP?`<button class="link-btn" type="button" data-txn-empty-days aria-pressed="${!!state.txnShowEmptyDays}">${state.txnShowEmptyDays?'Ocultar dias sem movimento':'Mostrar dias sem movimento'}</button>`:''}${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-fin-act="batch">Lançar em lote</button><button class="link-btn" type="button" data-txn-bulk>Editar em lote</button>':''}<button class="link-btn" type="button" data-fin-act="templates">${icon('layers')}Modelos</button><button class="link-btn" type="button" data-fin-act="export-csv">${icon('download')}${ISOLATED_V5_APP?'Exportar CSV':'Exportar tudo'}</button>${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-txn-export-filtered>Exportar filtrados</button>':''}</div>
     <div id="txn-list">${txnListHTML()}</div>`;
 }
 

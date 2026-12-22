@@ -94,3 +94,21 @@ test('saved transaction filters validate ranges and stale references without alt
  assert.deepEqual(plain(ctx.readFavoriteFilters()),[]);
  ctx.ISOLATED_V5_APP=true;assert.equal(ctx.applyFavoriteFilter(filter),false);
 });
+
+test('bulk V4 edit is atomic, limits scope to simple transactions and retains all other fields',()=>{
+ const B=context.VidaBulkEditV4,d=db();
+ d.accounts=[{id:'bank',type:'checking'},{id:'cash',type:'cash'},{id:'card',type:'credit'}];
+ d.categories=[{id:'power',type:'expense'},{id:'other',type:'expense'},{id:'salary',type:'income'}];
+ const t={id:'one',type:'expense',accountId:'bank',categoryId:'power',date:'2026-12-01',amount:12345,note:'Energy',createdAt:123,_sync:{rev:1}};
+ d.transactions=[t,{...t,id:'two'},{...t,id:'linked',ruleId:'bill'},{...t,id:'card-purchase',accountId:'card'},{...t,id:'part',installment:{group:'g'}}];
+ const before=JSON.stringify(d),snap=plain(d.transactions.slice(0,2));
+ const cmds=B.plan(d,snap,{accountId:'cash',categoryId:'other',date:'2026-12-02'}),next=P.apply(d,cmds);
+ assert.equal(cmds.length,2);assert.equal(JSON.stringify(d),before);
+ for(let i=0;i<2;i++)assert.deepEqual(plain(next.transactions[i]),{...snap[i],accountId:'cash',categoryId:'other',date:'2026-12-02'});
+ assert.deepEqual(plain(next.transactions.slice(2)),plain(d.transactions.slice(2)));
+ for(const patch of [{accountId:'card'},{categoryId:'salary'},{date:'2026-02-30'},{amount:42},{accountId:'bank'}])assert.throws(()=>B.plan(d,snap,patch));
+ for(const t of d.transactions.slice(2))assert.throws(()=>B.plan(d,[plain(t)],{date:'2026-12-02'}));
+ assert.throws(()=>B.plan(d,[snap[0],snap[0]],{date:'2026-12-02'}));
+ d.transactions[1].amount=999;assert.throws(()=>B.plan(d,snap,{date:'2026-12-02'}));
+ d.transactions.push({...t});assert.equal(B.eligible(d,t),false);
+});
