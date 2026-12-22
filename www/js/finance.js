@@ -30,7 +30,7 @@ function reviewPendingRecurring() {
 
 function materializeRules() {
   try {
-    const commands=VidaOperationalPlan.recurring(db,todayISO(),{uid});
+    const commands=[...VidaOperationalPlan.recurring(db,todayISO(),{uid}),...(!ISOLATED_V5_APP?VidaRecurringV4.automatic(db,todayISO()):[])];
     if(commands.length) return commitOperationalPlan(commands);
     return true;
   } catch(e) { toast(e.message); return false; }
@@ -101,7 +101,7 @@ function renderFinance() {
     ${ISOLATED_V5_APP && legacy.length>5 ? '<p>Há outros candidatos no histórico de transações.</p>' : ''}</div>` : '';
   const tabs = [['resumo', 'Resumo'], ['transacoes', 'Transações'], ['orcamentos', 'Orçamentos'], ['metas', 'Metas'], ['fechamentos', 'Fechamentos'], ['projecao', 'Projeção']];
   if (!ISOLATED_V5_APP && typeof finIntelligenceHTML === 'function') tabs.splice(1,0,['inteligencia','Inteligência']);
-  if (!ISOLATED_V5_APP) tabs.splice(tabs.length-1,0,['revisao','Revisão']);
+  if (!ISOLATED_V5_APP) tabs.splice(tabs.length-1,0,['recorrencias','Recorrências'],['revisao','Revisão']);
   if (ISOLATED_V5_APP) tabs.push(['cartoes','Cartões'],['faturas','Faturas']);
   el.innerHTML = `
     <div class="page-head">
@@ -153,6 +153,7 @@ function renderFinBody() {
   if (state.finTab === 'resumo') body.innerHTML = finResumoHTML();
   else if (state.finTab === 'inteligencia' && !ISOLATED_V5_APP && typeof finIntelligenceHTML === 'function') body.innerHTML = finIntelligenceHTML();
   else if (state.finTab === 'revisao' && !ISOLATED_V5_APP) body.innerHTML = finReviewHTML();
+  else if (state.finTab === 'recorrencias' && !ISOLATED_V5_APP) body.innerHTML = recurringCenterHTML();
   else if (state.finTab === 'transacoes') body.innerHTML = finTransacoesHTML();
   else if (state.finTab === 'orcamentos') body.innerHTML = finOrcamentosHTML();
   else if (state.finTab === 'metas') body.innerHTML = finMetasHTML();
@@ -161,6 +162,7 @@ function renderFinBody() {
 }
 
 function onFinanceClick(e) {
+  if (!ISOLATED_V5_APP && handleRecurringClick(e)) return;
   if (!ISOLATED_V5_APP && state.finTab === 'revisao') {
     const filter = e.target.closest('[data-fin-review-filter]');
     if (filter) {
@@ -273,9 +275,10 @@ function onFinanceClick(e) {
   else if (act === 'month-next') { state.finMonth = monthAdd(state.finMonth, 1); resetTxnPeriod(); state.txnVisibleLimit = 60; renderFinance(); }
   else if (act === 'month-today') { state.finMonth = currentMonth(); resetTxnPeriod(); state.txnVisibleLimit = 60; renderFinance(); }
   else if (act === 'accounts') openAccountsSheet();
-  else if (act === 'rules') openRulesSheet();
+  else if (act === 'rules') { if(ISOLATED_V5_APP)openRulesSheet();else {state.finTab='recorrencias';renderFinance();} }
+  else if (act === 'batch') openBatchSheet();
   else if (act === 'templates') openTransactionTemplatesSheet();
-  else if (act === 'new-tx') openTransactionSheet({ type: actBtn.dataset.type || 'expense', date: !ISOLATED_V5_APP && state.finTab === 'transacoes' && txnCustomPeriod() ? (todayISO() >= state.txnFrom && todayISO() <= state.txnTo ? todayISO() : state.txnFrom) : state.finMonth === currentMonth() ? todayISO() : `${state.finMonth}-01` });
+  else if (act === 'new-tx') openTransactionSheet({ type: actBtn.dataset.type || 'expense', date: !ISOLATED_V5_APP && state.finTab === 'transacoes' && txnCustomPeriod() ? (todayISO() >= state.txnFrom && todayISO() <= state.txnTo ? todayISO() : state.txnFrom) : state.finMonth === currentMonth() ? undefined : `${state.finMonth}-01` });
   else if (act === 'new-goal') openGoalSheet();
   else if (act === 'see-tx') { state.finTab = 'transacoes'; renderFinance(); }
   else if (act === 'add-account') openAccountSheet();
@@ -382,6 +385,10 @@ function projectionEvents(startDate, endDate) {
   }
 
   for (const rule of db.rules) {
+    if (!ISOLATED_V5_APP && VidaRecurringV4.config(rule)) {
+      if(accounts.has(rule.accountId))for(const date of VidaRecurringV4.dates(rule,addDays(startDate,1),endDate)){const st=VidaRecurringV4.status(db,rule,date,startDate);if(st.remaining>0)events.push({id:VidaRecurringV4.occurrenceId(rule,date),date,type:rule.type,amount:st.remaining,accountId:rule.accountId,description:rule.description||'Recorrência',source:'Recorrência prevista'});}
+      continue;
+    }
     if (!rule.active || !accounts.has(rule.accountId) || !Number.isSafeInteger(Number(rule.amount)) || Number(rule.amount) <= 0) continue;
     const firstMonth = monthKey(addDays(startDate, 1));
     const lastMonth = monthKey(endDate);
@@ -656,7 +663,7 @@ function finResumoHTML() {
   const t = monthTotals(mk);
   const byCat = expensesByCategory(mk);
   const recent = txByMonth(mk).slice(0, 5);
-  const rules = db.rules.filter((r) => r.active).sort((a, b) => (Number(a.day) || 1) - (Number(b.day) || 1));
+  const rules = db.rules.filter((r) => ISOLATED_V5_APP?r.active:VidaRecurringV4.enabled(r)).sort((a, b) => (Number(a.day) || 1) - (Number(b.day) || 1));
   const months = lastMonths(6, mk);
   const hasBars = months.some((m) => m.income > 0 || m.expense > 0);
 
@@ -680,12 +687,13 @@ function finResumoHTML() {
 
   const rulesHTML = rules.length ? rules.slice(0, 3).map((r) => {
     const cat = catDisplay(r.categoryId, r.type);
-    const next = ruleOccurrence(r, currentMonth()) >= todayISO() ? ruleOccurrence(r, currentMonth()) : ruleOccurrence(r, monthAdd(currentMonth(), 1));
+    const enhanced=!ISOLATED_V5_APP&&VidaRecurringV4.config(r);
+    const next=enhanced?VidaRecurringV4.dates(r,todayISO(),addDays(todayISO(),366))[0]:ruleOccurrence(r,currentMonth())>=todayISO()?ruleOccurrence(r,currentMonth()):ruleOccurrence(r,monthAdd(currentMonth(),1));
     return `<button class="list-row-btn" type="button" data-fin-act="rules">
       <span class="list-row-ic" style="background:${hexToRgba(cat.color, 0.16)};color:${cat.color}">${icon('repeat')}</span>
       <span class="list-row-main">
         <span class="list-row-title">${esc(r.description || cat.name)}</span>
-        <span class="list-row-sub">Todo dia ${Math.min(Number(r.day) || 1, 31)} · próxima em ${esc(humanDate(next))}</span>
+        <span class="list-row-sub">${enhanced?recurringFrequency[r.schedule.frequency]:'Todo dia '+Math.min(Number(r.day)||1,31)} · ${next?'próxima em '+esc(humanDate(next)):'sem próxima data'}</span>
       </span>
       <span class="list-row-side">${r.type === 'income' ? '+' : '−'} ${esc(fmtMoney(r.amount))}</span>
     </button>`;
@@ -899,7 +907,7 @@ function finTransacoesHTML() {
       ${filters.map(([k, l]) => `<button class="chip ${state.txnFilter === k ? 'active' : ''}" type="button" data-txn-filter="${k}" aria-pressed="${state.txnFilter === k}">${l}</button>`).join('')}
     </div>
     ${!ISOLATED_V5_APP ? `<div class="txn-account-filter"><div class="txn-filter-field"><label class="field-label" for="txn-account">Conta</label><div class="txn-filter-controls"><select class="input" id="txn-account"><option value="">Todas as contas</option>${db.accounts.map(a => `<option value="${esc(a.id)}" ${state.txnAccount === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select><button class="btn ghost small" type="button" data-txn-clear>Limpar filtros</button></div></div><div class="txn-filter-field"><label class="field-label" for="txn-category">Categoria</label><select class="input" id="txn-category"><option value="">Todas as categorias</option>${db.categories.map(c=>`<option value="${esc(c.id)}" ${state.txnCategory===c.id?'selected':''}>${esc(c.name)} · ${c.type==='income'?'Receita':'Despesa'}</option>`).join('')}</select></div></div>` : ''}
-    <div class="txn-tools"><button class="link-btn" type="button" data-fin-act="templates">${icon('layers')}Modelos</button><button class="link-btn" type="button" data-fin-act="export-csv">${icon('download')}${ISOLATED_V5_APP?'Exportar CSV':'Exportar tudo'}</button>${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-txn-export-filtered>Exportar filtrados</button>':''}</div>
+    <div class="txn-tools">${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-fin-act="batch">Lançar em lote</button>':''}<button class="link-btn" type="button" data-fin-act="templates">${icon('layers')}Modelos</button><button class="link-btn" type="button" data-fin-act="export-csv">${icon('download')}${ISOLATED_V5_APP?'Exportar CSV':'Exportar tudo'}</button>${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-txn-export-filtered>Exportar filtrados</button>':''}</div>
     <div id="txn-list">${txnListHTML()}</div>`;
 }
 
@@ -1058,16 +1066,26 @@ function saveFinanceChange(before) {
   return false;
 }
 
+let quickEntryMemory={};
+function quickEntryDefaults(){
+  if(ISOLATED_V5_APP)return {};
+  try { const value=JSON.parse(localStorage.getItem('vidaplus.quick-entry.v1')||'{}');return {...value,...quickEntryMemory}; }catch(_){return quickEntryMemory;}
+}
+function rememberQuickEntry(date,accountId){
+  if(ISOLATED_V5_APP)return;
+  quickEntryMemory={date,accountId};try{localStorage.setItem('vidaplus.quick-entry.v1',JSON.stringify(quickEntryMemory));}catch(_){}
+}
 function openTransactionSheet(opts = {}) {
+  const memory=quickEntryDefaults();
   const existing = opts.id ? db.transactions.find((t) => t.id === opts.id) : null;
 
   const template = !existing && opts.templateId ? db.transactionTemplates.find((t) => t.id === opts.templateId) : null;
   const form = {
     type: existing ? existing.type : (template ? template.type : (opts.type || 'expense')),
     categoryId: null,
-    accountId: existing ? existing.accountId : (template ? template.accountId : (db.accounts[0] ? db.accounts[0].id : '')),
+    accountId: existing ? existing.accountId : (template ? template.accountId : (getAccount(memory.accountId)?.id || db.accounts[0]?.id || '')),
     toAccountId: existing ? (existing.toAccountId || (db.accounts[1] ? db.accounts[1].id : '')) : (db.accounts[1] ? db.accounts[1].id : (db.accounts[0] ? db.accounts[0].id : '')),
-    date: existing ? existing.date : (opts.date && isValidDateISO(opts.date) ? opts.date : todayISO()),
+    date: existing ? existing.date : (opts.date && isValidDateISO(opts.date) ? opts.date : isValidDateISO(memory.date)?memory.date:todayISO()),
   };
   if (form.type !== 'transfer') {
     const categoryId = existing ? existing.categoryId : (template ? template.categoryId : null);
@@ -1105,7 +1123,7 @@ function openTransactionSheet(opts = {}) {
       <div class="select-wrap"><select class="input" id="tx-toacc">${accountOptionsHTML(form.toAccountId)}</select></div>
     </div>
     <div class="form-row">
-      <label class="field-label" for="tx-date">Data</label>
+      <div class="entry-date-label"><label class="field-label" for="tx-date">Data</label>${!ISOLATED_V5_APP?'<button class="link-btn" id="tx-today" type="button">Hoje</button>':''}</div>
       <input class="input" id="tx-date" lang="pt-BR" type="date" value="${esc(form.date)}">
     </div>
     <div class="form-row" id="tx-inst-row" style="${existing || form.type === 'transfer' ? 'display:none' : ''}">
@@ -1121,13 +1139,15 @@ function openTransactionSheet(opts = {}) {
     </div>
     <div class="form-row">
       <label class="field-label" for="tx-note">Descrição</label>
-      <input class="input" id="tx-note" placeholder="Opcional" maxlength="60" value="${existing ? esc(stripInstallmentSuffix(existing.note, existing) || '') : template ? esc(template.description || '') : ''}" autocomplete="off">
+      <input class="input" id="tx-note" placeholder="Opcional" maxlength="60" list="tx-history" value="${existing ? esc(stripInstallmentSuffix(existing.note, existing) || '') : template ? esc(template.description || '') : ''}" autocomplete="off">
     </div>
+    ${!ISOLATED_V5_APP&&!existing?`<datalist id="tx-history">${[...new Set(db.transactions.map(t=>stripInstallmentSuffix(t.note,t)).filter(Boolean))].slice(-100).reverse().map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist>`:''}
     ${!existing && !template ? '<div id="tx-suggestion" class="tx-suggestion" hidden><p id="tx-suggestion-label" aria-live="polite"></p><button type="button" class="btn small ghost" id="tx-suggestion-use">Usar sugestão</button></div>' : ''}
     <div class="form-actions">
       ${existing ? `<button class="btn danger" type="button" id="tx-del" aria-label="Excluir">${icon('trash')}</button>` : ''}
       <button class="btn ghost" type="button" data-close="1">Cancelar</button>
       <button class="btn primary" type="button" id="tx-save">Salvar</button>
+      ${!existing&&!ISOLATED_V5_APP?'<button class="btn ghost" type="button" id="tx-save-next">Salvar e lançar outro</button>':''}
     </div>`, {
     onMount(sh) {
       const suggestionBox = sh.querySelector('#tx-suggestion');
@@ -1201,6 +1221,9 @@ function openTransactionSheet(opts = {}) {
         const grid = b.closest('.cat-grid');
         $$('.cat-opt', grid).forEach((o) => o.classList.toggle('active', o === b));
       });
+      let saveNext=false,duplicateAcknowledged='';
+      sh.querySelector('#tx-today')?.addEventListener('click',()=>{sh.querySelector('#tx-date').value=todayISO();});
+      sh.querySelector('#tx-save-next')?.addEventListener('click',()=>{saveNext=true;sh.querySelector('#tx-save').click();saveNext=false;});
       sh.querySelector('#tx-save').addEventListener('click', () => {
         if (sh.querySelector('#tx-save').disabled) return;
         const amount = parseMoneyField(sh.querySelector('#tx-amount').value);
@@ -1246,10 +1269,18 @@ function openTransactionSheet(opts = {}) {
           try { plan=VidaTransactionPlan.plan(db.transactions,{action:'create',data,parts,totalMode:parts>1&&sh.querySelector('#tx-inst-mode').value==='total',uid}); }
           catch(e){toast(e.message);return;}
           const amounts=plan.amounts,created=plan.commands.map(c=>c.id);
+          if(!ISOLATED_V5_APP&&form.type!=='transfer'){
+            const keys=new Set(db.transactions.map(VidaRecurringV4.fingerprint));
+            const duplicates=plan.commands.filter(c=>keys.has(VidaRecurringV4.fingerprint(c.record)));
+            const signature=JSON.stringify(plan.commands.map(c=>VidaRecurringV4.fingerprint(c.record)));
+            if(duplicates.length&&duplicateAcknowledged!==signature){duplicateAcknowledged=signature;toast('Possível lançamento duplicado. Confira o extrato; toque em salvar novamente para confirmar.');return;}
+          }
           performOperationalPlan(plan.commands, receipt => {
             sh.querySelector('#tx-save').disabled = true;
-            closeSheet();
+            rememberQuickEntry(date,accountId);
+            if(!saveNext)closeSheet();
             refresh();
+            if(saveNext)openTransactionSheet({type:form.type,date});
             toast(parts > 1 ? `Compra salva em ${parts}x${amounts.every(a=>a===amounts[0]) ? ' de ' + fmtMoney(amounts[0]) : ''}, total ${fmtMoney(amounts.reduce((sum,a)=>sum+a,0))}` : 'Lançamento salvo', {
               action: {
                 label: 'Desfazer',
@@ -1688,6 +1719,7 @@ function deleteTransactionTemplate(id) {
 }
 
 function openRulesSheet() {
+  if(!ISOLATED_V5_APP){closeSheet(true);state.finTab='recorrencias';switchTab('finance');return;}
   const rules = db.rules.slice().sort((a, b) => (Number(a.day) || 1) - (Number(b.day) || 1));
   openSheet(`
     ${sheetHead('Contas fixas e recorrentes')}
@@ -1730,6 +1762,7 @@ function openRulesSheet() {
 }
 
 function openRuleSheet(id) {
+  if(!ISOLATED_V5_APP&&id&&VidaRecurringV4.config(db.rules.find(r=>r.id===id)||{})){openEnhancedRuleSheet({id});return;}
   const existing = id ? db.rules.find((r) => r.id === id) : null;
   const form = {
     type: existing ? (existing.type === 'income' ? 'income' : 'expense') : 'expense',
@@ -1976,4 +2009,106 @@ function openDepositSheet(goalId) {
       sh.querySelector('#dep-remove').addEventListener('click', () => apply(-1));
     },
   });
+}
+
+/* ---------- Central V4 de recorrências / lançamento rápido ---------- */
+const recurringView={type:'all'};
+const recurringLabels={paid:'Liquidado',partial:'Parcial',overdue:'Vencido',pending:'Pendente',excess:'Excesso — revisar'};
+const recurringFrequency={monthly:'Mensal',weekly:'Semanal',fortnightly:'Quinzenal (14 dias)',annual:'Anual'};
+function recurringCenterHTML(){
+  const mk=state.finMonth||currentMonth(),from=mk+'-01',to=clampDay(mk,31),today=todayISO();
+  const rows=db.rules.flatMap(r=>[...new Set([...VidaRecurringV4.dates(r,from,to),...db.transactions.filter(t=>t.ruleId===r.id&&t.occurrenceDate>=from&&t.occurrenceDate<=to).map(t=>t.occurrenceDate)])].map(date=>({r,date,...VidaRecurringV4.status(db,r,date,today)}))).sort((a,b)=>a.date.localeCompare(b.date)||String(a.r.description||'').localeCompare(String(b.r.description||'')));
+  const totals=type=>rows.filter(x=>x.r.type===type).reduce((a,x)=>({planned:a.planned+x.planned,actual:a.actual+x.paid}),{planned:0,actual:0});
+  const inc=totals('income'),exp=totals('expense');
+  const filtered=rows.filter(x=>recurringView.type==='all'||x.r.type===recurringView.type);
+  const days=Array.from({length:daysInMonth(mk)},(_,i)=>mk+'-'+pad2(i+1));
+  const duplicates=VidaRecurringV4.duplicates(db.transactions.filter(t=>monthKey(t.date||'')===mk));
+  const suggestions=VidaRecurringV4.suggestions(db);
+  return `${finMonthNavHTML()}
+    <div class="recurring-metrics tiles">
+      <div class="tile"><span class="tile-label">Receitas previstas / realizadas</span><b class="tile-value">${fmtMoney(inc.planned)}</b><p class="hint">${fmtMoney(inc.actual)} recebido</p></div>
+      <div class="tile"><span class="tile-label">Despesas previstas / realizadas</span><b class="tile-value">${fmtMoney(exp.planned)}</b><p class="hint">${fmtMoney(exp.actual)} pago</p></div>
+      <div class="tile"><span class="tile-label">Saldo previsto das recorrências</span><b class="tile-value">${fmtMoney(inc.planned-exp.planned)}</b></div>
+      <div class="tile"><span class="tile-label">Saldo realizado das recorrências</span><b class="tile-value">${fmtMoney(inc.actual-exp.actual)}</b></div>
+    </div>
+    <div class="recurring-toolbar"><button class="btn primary" type="button" data-rec-new="expense">+ Despesa fixa</button><button class="btn ghost" type="button" data-rec-new="income">+ Receita fixa</button></div>
+    <section class="card"><h3>Calendário financeiro</h3><div class="recurring-calendar">${days.map(d=>{const due=rows.filter(x=>x.date===d);return `<button class="btn ghost small ${d===today?'rec-today':''}" type="button" data-rec-day="${d}" aria-label="${esc(humanDate(d))} · ${due.length} compromisso(s)">${+d.slice(8)}${due.length?`<small>${due.length}</small>`:''}</button>`}).join('')}</div></section>
+    <section class="card"><h3>Compromissos do mês</h3><div class="chips">${[['all','Todos'],['expense','Despesas'],['income','Receitas']].map(([k,l])=>`<button class="chip ${recurringView.type===k?'active':''}" type="button" data-rec-filter="${k}">${l}</button>`).join('')}</div>
+    ${filtered.map(x=>`<div class="recurring-row" data-rec-row-date="${x.date}"><div><strong>${esc(x.r.description||'Recorrência')}</strong><small>${esc(humanDate(x.date))} · ${esc(accountLabel(x.r.accountId))} · ${x.r.type==='income'?'Receita':'Despesa'}</small></div><div><b>${fmtMoney(x.expected)}</b><small>${recurringLabels[x.state]} · ${fmtMoney(x.paid)} realizado</small></div>${VidaRecurringV4.config(x.r)&&VidaRecurringV4.enabled(x.r)&&x.remaining>0?`<button class="btn small ghost" type="button" data-rec-pay="${esc(x.r.id)}" data-rec-date="${x.date}">${x.r.type==='income'?'Receber':'Pagar'}</button>`:''}</div>`).join('')||'<p class="hint">Nenhum compromisso neste mês.</p>'}</section>
+    <section class="card"><h3>Cadastros</h3>${db.rules.map(r=>`<button class="list-row-btn" type="button" data-rec-edit="${esc(r.id)}"><span class="list-row-main"><b>${esc(r.description||'Recorrência')}</b><small>${r.type==='income'?'Receita':'Despesa'} · ${VidaRecurringV4.config(r)?recurringFrequency[r.schedule.frequency]:'Mensal (legado)'} · ${VidaRecurringV4.enabled(r)?'Ativa':'Pausada'}</small></span><b>${fmtMoney(r.amount)}</b>${icon('chevron-right')}</button>`).join('')||'<p class="hint">Cadastre seus compromissos fixos.</p>'}</section>
+    <section class="card"><h3>Possíveis duplicidades</h3><p class="hint">Coincidências de conta, categoria, tipo, data, valor e descrição; confira antes de excluir.</p>${duplicates.map(g=>`<div class="recurring-row"><div><b>${esc(g[0].note||'Sem descrição')}</b><small>${esc(humanDate(g[0].date))} · ${fmtMoney(g[0].amount)} · ${g.length} registros</small></div><div>${g.map(t=>`<button class="btn small ghost" type="button" data-tx-id="${esc(t.id)}">Ver</button>`).join(' ')}</div></div>`).join('')||'<p class="hint">Nenhuma coincidência no mês.</p>'}</section>
+    <section class="card"><h3>Sugestões pelo histórico</h3><p class="hint">Movimentos semelhantes em pelo menos dois meses; nada é cadastrado automaticamente.</p>${suggestions.map(t=>`<button class="list-row-btn" type="button" data-rec-suggest="${esc(t.id)}"><span class="list-row-main"><b>${esc(t.note)}</b><small>${esc(accountLabel(t.accountId))} · ${fmtMoney(t.amount)}</small></span>Revisar</button>`).join('')||'<p class="hint">Sem sugestões no momento.</p>'}</section>`;
+}
+function handleRecurringClick(e){
+  const b=e.target.closest('[data-rec-new],[data-rec-edit],[data-rec-pay],[data-rec-filter],[data-rec-suggest],[data-rec-day]');
+  if(!b)return false;
+  if(b.dataset.recNew)openEnhancedRuleSheet({type:b.dataset.recNew});
+  else if(b.dataset.recEdit){const r=db.rules.find(r=>r.id===b.dataset.recEdit);if(r)VidaRecurringV4.config(r)?openEnhancedRuleSheet({id:r.id}):openRuleSheet(r.id);}
+  else if(b.dataset.recPay)openRecurringPayment(b.dataset.recPay,b.dataset.recDate);
+  else if(b.dataset.recFilter){recurringView.type=b.dataset.recFilter;renderFinBody();}
+  else if(b.dataset.recSuggest){const t=db.transactions.find(t=>t.id===b.dataset.recSuggest);if(t)openEnhancedRuleSheet({type:t.type,template:t});}
+  else if(b.dataset.recDay){recurringView.type='all';renderFinBody();document.querySelector('[data-rec-row-date="'+b.dataset.recDay+'"]')?.scrollIntoView?.({block:'center'});}
+  return true;
+}
+function openEnhancedRuleSheet(opts={}){
+  const r=opts.id?db.rules.find(r=>r.id===opts.id):null,t=opts.template||{},s=r?.schedule||{};
+  let type=r?.type||opts.type||'expense';
+  const linked=!!r&&db.transactions.some(t=>t.ruleId===r.id);
+  const cats=()=>db.categories.filter(c=>c.type===type).map(c=>`<option value="${esc(c.id)}" ${c.id===(r?.categoryId||t.categoryId)?'selected':''}>${esc(c.name)}</option>`).join('');
+  openSheet(`${sheetHead(r?'Editar compromisso':'Nova recorrência')}
+    <div class="form-row"><label class="field-label" for="rec-type">Tipo</label><select class="input" id="rec-type" ${linked?'disabled':''}><option value="expense" ${type==='expense'?'selected':''}>Despesa fixa</option><option value="income" ${type==='income'?'selected':''}>Receita fixa</option></select></div>
+    <div class="form-row"><label class="field-label" for="rec-name">Descrição</label><input class="input" id="rec-name" maxlength="60" value="${esc(r?.description||t.note||'')}"></div>
+    <div class="form-row"><label class="field-label" for="rec-value">Valor previsto (R$)</label><input class="input" id="rec-value" inputmode="decimal" value="${r||t.amount?esc(amountToInput(r?.amount||t.amount)):''}"></div>
+    <div class="form-row two"><div><label class="field-label" for="rec-cat">Categoria</label><select class="input" id="rec-cat">${cats()}</select></div><div><label class="field-label" for="rec-acc">Conta</label><select class="input" id="rec-acc">${accountOptionsHTML(r?.accountId||t.accountId||quickEntryDefaults().accountId||db.accounts[0]?.id)}</select></div></div>
+    <div class="form-row"><label class="field-label" for="rec-frequency">Frequência</label><select class="input" id="rec-frequency" ${linked?'disabled':''}>${Object.entries(recurringFrequency).map(([k,l])=>`<option value="${k}" ${(s.frequency||'monthly')===k?'selected':''}>${l}</option>`).join('')}</select></div>
+    <div class="form-row two"><div><label class="field-label" for="rec-start">Primeiro vencimento</label><input class="input" id="rec-start" type="date" value="${esc(s.start||todayISO())}" ${linked?'disabled':''}></div><div><label class="field-label" for="rec-end">Terminar em (opcional)</label><input class="input" id="rec-end" type="date" value="${esc(s.end||'')}"></div></div>
+    <label class="setting-row"><span>Valor variável (confirmar valor efetivo)</span><input id="rec-variable" type="checkbox" ${s.variable?'checked':''}></label>
+    <div class="form-row"><label class="field-label" for="rec-mode">Registro</label><select class="input" id="rec-mode"><option value="manual" ${s.mode!=='auto'?'selected':''}>Confirmar pagamento ou recebimento</option><option value="auto" ${s.mode==='auto'?'selected':''}>Automático no vencimento (ao abrir o app)</option></select></div>
+    <label class="setting-row"><span>Recorrência ativa</span><input id="rec-enabled" type="checkbox" ${s.enabled===false?'':'checked'}></label>
+    <p class="hint">Valores variáveis exigem confirmação. Dias inexistentes no mês usam o último dia. Lançamentos já realizados são preservados; o automático não retroage a meses anteriores.</p>
+    <div class="form-actions">${r?'<button class="btn danger" id="rec-delete" type="button">Excluir</button>':''}<button class="btn ghost" data-close="1" type="button">Cancelar</button><button class="btn primary" id="rec-save" type="button">Salvar</button></div>`,{onMount(sh){
+      const q=id=>sh.querySelector('#'+id);
+      const variable=()=>{if(q('rec-variable').checked)q('rec-mode').value='manual';q('rec-mode').disabled=q('rec-variable').checked;};variable();
+      q('rec-variable').onchange=variable;q('rec-type').onchange=()=>{type=q('rec-type').value;q('rec-cat').innerHTML=cats();};
+      q('rec-save').onclick=()=>{
+        const amount=parseMoneyField(q('rec-value').value),start=q('rec-start').value,end=q('rec-end').value,accountId=q('rec-acc').value,categoryId=q('rec-cat').value,description=q('rec-name').value.trim();
+        if(!Number.isSafeInteger(amount)||amount<=0||!description||!isValidDateISO(start)||end&&(!isValidDateISO(end)||end<start)||!getAccount(accountId)||getCategory(categoryId)?.type!==type){toast('Confira todos os campos e datas');return;}
+        if(linked&&end&&db.transactions.some(t=>t.ruleId===r.id&&t.occurrenceDate>end)){toast('O término deve preservar os compromissos já realizados');return;}
+        const data={description,amount,type,accountId,categoryId,day:+start.slice(8),active:false,schedule:{version:1,enabled:q('rec-enabled').checked,frequency:q('rec-frequency').value,start,end:end||null,variable:q('rec-variable').checked,mode:q('rec-mode').value}};
+        try{const cmds=VidaOperationalPlan.upsert(db,'rules',r?.id||uid(),data,{edit:!!r});const next=VidaOperationalPlan.apply(db,cmds);if(commitOperationalPlan([...cmds,...VidaRecurringV4.automatic(next,todayISO())])){closeSheet(true);refresh();toast('Recorrência salva');}}catch(e){toast(e.message);}
+      };
+      if(r)q('rec-delete').onclick=()=>confirmSheet({title:'Excluir recorrência',message:'Os lançamentos já realizados serão mantidos.',confirmLabel:'Excluir',danger:true,onConfirm(){if(removeOperationalRecord('rules',r.id)){closeSheet(true);refresh();}}});
+    }});
+}
+function openRecurringPayment(id,due){
+  const r=db.rules.find(r=>r.id===id);if(!r)return;
+  const st=VidaRecurringV4.status(db,r,due,todayISO());if(st.remaining<=0){toast('Compromisso já realizado');return;}
+  openSheet(`${sheetHead(r.type==='income'?'Confirmar recebimento':'Confirmar pagamento')}<p>${esc(r.description)} · ${esc(humanDate(due))}</p>
+    <div class="form-row"><label class="field-label" for="rec-pay-total">Valor total da ocorrência (R$)</label><input class="input" id="rec-pay-total" inputmode="decimal" value="${esc(amountToInput(st.expected))}" ${!r.schedule.variable||st.rows.length?'readonly':''}></div>
+    <div class="form-row"><label class="field-label" for="rec-pay-amount">Valor realizado agora (R$)</label><input class="input" id="rec-pay-amount" inputmode="decimal" value="${esc(amountToInput(st.remaining))}"></div>
+    <div class="form-row"><label class="field-label" for="rec-pay-date">Data real</label><input class="input" id="rec-pay-date" type="date" value="${todayISO()}"></div>
+    <p class="hint">Valor parcial mantém o restante pendente. Confira se já lançou o movimento no extrato.</p><button class="btn primary block" id="rec-pay-save" type="button">Confirmar</button>`,{onMount(sh){
+      let duplicateAck='';
+      sh.querySelector('#rec-pay-save').onclick=()=>{try{
+        const live=db.rules.find(x=>x.id===id);if(!live)throw Error('Recorrência não encontrada');
+        const amount=parseMoneyField(sh.querySelector('#rec-pay-amount').value),expected=parseMoneyField(sh.querySelector('#rec-pay-total').value),date=sh.querySelector('#rec-pay-date').value,signature=JSON.stringify([amount,expected,date]);
+        let cmds;try{cmds=VidaRecurringV4.pay(db,live,due,{amount,expected,date,today:todayISO(),id:uid(),allowDuplicate:duplicateAck===signature});}catch(e){if(e.message.startsWith('Possível duplicidade'))duplicateAck=signature;throw e;}
+        if(commitOperationalPlan(cmds)){closeSheet(true);refresh();toast('Movimento registrado');}
+      }catch(e){toast(e.message);}};
+    }});
+}
+function openBatchSheet(){
+  const mem=quickEntryDefaults(),date=isValidDateISO(mem.date)?mem.date:todayISO();
+  const row=()=>`<div class="batch-row card"><div class="form-row two"><div><label class="field-label">Tipo</label><select class="input batch-type"><option value="expense">Despesa</option><option value="income">Receita</option></select></div><div><label class="field-label">Valor (R$)</label><input class="input batch-value" inputmode="decimal"></div></div><div class="form-row"><label class="field-label">Descrição</label><input class="input batch-note" maxlength="60"></div><div class="form-row two"><div><label class="field-label">Categoria</label><select class="input batch-cat">${db.categories.filter(c=>c.type==='expense').map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></div><div><label class="field-label">Conta</label><select class="input batch-account">${accountOptionsHTML(mem.accountId||db.accounts[0]?.id)}</select></div></div><div class="form-row"><label class="field-label">Data</label><input class="input batch-date" type="date" value="${date}"></div><button class="btn small ghost batch-remove" type="button">Remover linha</button></div>`;
+  openSheet(`${sheetHead('Lançamento em lote')}<p class="hint">Preencha as linhas e confirme o lote inteiro. Nenhum registro será salvo parcialmente.</p><div id="batch-rows">${row()}</div><div class="form-actions"><button class="btn ghost" id="batch-add" type="button">+ Linha</button><button class="btn primary" id="batch-save" type="button">Salvar lote</button></div>`,{onMount(sh){
+    let ack='';const rows=sh.querySelector('#batch-rows');sh.querySelector('#batch-add').onclick=()=>{if(rows.children.length<50)rows.insertAdjacentHTML('beforeend',row());};
+    rows.addEventListener('change',e=>{if(e.target.matches('.batch-type'))e.target.closest('.batch-row').querySelector('.batch-cat').innerHTML=db.categories.filter(c=>c.type===e.target.value).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');});
+    rows.addEventListener('click',e=>{if(e.target.closest('.batch-remove')&&rows.children.length>1)e.target.closest('.batch-row').remove();});
+    sh.querySelector('#batch-save').onclick=()=>{try{const entries=[...rows.children].map((el,i)=>{const v=c=>el.querySelector('.batch-'+c).value,type=v('type'),amount=parseMoneyField(v('value')),accountId=v('account'),categoryId=v('cat'),date=v('date');if(!Number.isSafeInteger(amount)||amount<=0||!getAccount(accountId)||getCategory(categoryId)?.type!==type||!isValidDateISO(date))throw Error('Confira a linha '+(i+1));return {type,amount,accountId,categoryId,date,note:v('note').trim(),toAccountId:null};});
+      const keys=new Set(db.transactions.map(VidaRecurringV4.fingerprint));let duplicate=false;for(const x of entries){const k=VidaRecurringV4.fingerprint(x);if(keys.has(k))duplicate=true;keys.add(k);}
+      const signature=JSON.stringify(entries);if(duplicate&&ack!==signature){ack=signature;toast('Possível duplicidade. Revise as linhas e toque novamente para confirmar.');return;}
+      const cmds=entries.flatMap(data=>VidaTransactionPlan.plan(db.transactions,{action:'create',data,parts:1,uid}).commands);
+      if(commitOperationalPlan(cmds)){const last=entries.at(-1);rememberQuickEntry(last.date,last.accountId);closeSheet(true);refresh();toast(entries.length+' lançamentos salvos');}
+    }catch(e){toast(e.message);}};
+  }});
 }

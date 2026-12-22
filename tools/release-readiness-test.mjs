@@ -66,7 +66,7 @@ test('versioned V4 policy permits only authorized main release and never activat
   assert.equal(p.version,JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version);
   assert.equal(p.activeSchema,4);assert.equal(p.activationEnabled,false);assert.equal(p.physicalChecksConfirmed,false);
   if(p.status==='approved-v4-pending-physical'){
-    assert.ok(['1.10.5','1.10.7'].includes(p.version));assert.equal(p.distributionAuthorized,true);
+    assert.ok(['1.10.5','1.10.7','1.10.8'].includes(p.version));assert.equal(p.distributionAuthorized,true);
     assert.equal(p.physicalExceptionAccepted,true);assert.equal(p.physicalExceptionVersion,p.version);assert.ok(p.approvalReference);
     assert.equal(readReleaseGate(root,'refs/heads/main').allowed,true);
   }else{
@@ -102,7 +102,7 @@ test('version bump resets prior V4 distribution approval, but same version does 
     assert.equal(next.activeSchema,4);assert.equal(next.activationEnabled,false);
   } finally {rmSync(dir,{recursive:true,force:true});}
 });
-test('owner exceptions are exact 1.10.5 and 1.10.7, pending physical checks, V4 only and never reusable',async()=>{
+test('owner exceptions are exact 1.10.5, 1.10.7 and 1.10.8, pending physical checks, V4 only and never reusable',async()=>{
   const {evaluateDistribution}=await import('./release-distribution-gate.mjs');
   const policy={version:'1.10.5',status:'approved-v4-pending-physical',activeSchema:4,activationEnabled:false,distributionAuthorized:true,physicalChecksConfirmed:false,physicalExceptionAccepted:true,physicalExceptionVersion:'1.10.5',approvalReference:'owner-approval-fixture'};
   const valid={policy,version:'1.10.5',ref:'refs/heads/main',dbVersion:4,activeSchema:4,activationEnabled:false};
@@ -110,9 +110,14 @@ test('owner exceptions are exact 1.10.5 and 1.10.7, pending physical checks, V4 
   for(const patch of [{physicalChecksConfirmed:true},{physicalExceptionAccepted:false},{physicalExceptionAccepted:undefined},{physicalExceptionVersion:'1.10.1'},{physicalExceptionVersion:undefined},{status:'prepared'},{status:'approved-v4'},{distributionAuthorized:false},{approvalReference:''},{activeSchema:5},{activationEnabled:true}])assert.equal(evaluateDistribution({...valid,policy:{...policy,...patch}}).allowed,false);
   assert.equal(evaluateDistribution({...valid,version:'1.10.1',policy:{...policy,version:'1.10.1',physicalExceptionVersion:'1.10.1'}}).allowed,false);
   assert.equal(evaluateDistribution({...valid,version:'1.10.0',policy:{...policy,version:'1.10.0',physicalExceptionVersion:'1.10.0'}}).allowed,false);
-  for(const version of ['1.10.4','1.10.6','1.10.8','1.11.0'])assert.equal(evaluateDistribution({...valid,version,policy:{...policy,version,physicalExceptionVersion:version}}).allowed,false);
+  for(const version of ['1.10.4','1.10.6','1.10.9','1.11.0'])assert.equal(evaluateDistribution({...valid,version,policy:{...policy,version,physicalExceptionVersion:version}}).allowed,false);
   const next={...valid,version:'1.10.7',policy:{...policy,version:'1.10.7',physicalExceptionVersion:'1.10.7',approvalReference:'owner-approval-1107-fixture'}};
   assert.equal(evaluateDistribution(next).allowed,true);
+  const current={...next,version:'1.10.8',policy:{...next.policy,version:'1.10.8',physicalExceptionVersion:'1.10.8',approvalReference:'owner-approval-1108-fixture'}};
+  assert.equal(evaluateDistribution(current).allowed,true);
+  assert.equal(evaluateDistribution({...current,policy:{...current.policy,physicalExceptionVersion:'1.10.7'}}).allowed,false);
+  assert.equal(evaluateDistribution({...current,policy:{...current.policy,approvalReference:null}}).allowed,false);
+  for(const patch of [{ref:'refs/heads/other'},{dbVersion:5},{activeSchema:5},{activationEnabled:true}])assert.equal(evaluateDistribution({...current,...patch}).allowed,false);
   assert.equal(evaluateDistribution({...next,policy:{...next.policy,physicalExceptionVersion:'1.10.5'}}).allowed,false);
   assert.equal(evaluateDistribution({...next,policy:{...next.policy,approvalReference:null}}).allowed,false);
   for(const patch of [{ref:'refs/heads/other'},{ref:undefined},{dbVersion:5},{activeSchema:5},{activationEnabled:true}]){assert.equal(evaluateDistribution({...valid,...patch}).allowed,false);assert.equal(evaluateDistribution({...next,...patch}).allowed,false);}

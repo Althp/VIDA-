@@ -1,0 +1,42 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import fs from 'node:fs';
+const context=vm.createContext({});
+vm.runInContext(fs.readFileSync(new URL('../www/js/operational-form-plan.js',import.meta.url),'utf8'),context);
+const R=context.VidaRecurringV4,P=context.VidaOperationalPlan;
+const plain=x=>JSON.parse(JSON.stringify(x));
+const rule=(over={})=>({id:'bill',type:'expense',description:'Energia',accountId:'bank',categoryId:'power',amount:10000,day:31,active:false,schedule:{version:1,enabled:true,frequency:'monthly',start:'2026-01-31',end:null,variable:false,mode:'manual',...over}});
+const db=(r=rule())=>({rules:[r],accounts:[{id:'bank'}],categories:[{id:'power',type:'expense'}],transactions:[],events:[],tasks:[],goals:[],transactionTemplates:[],chat:[],accountClosings:[],meta:{sync:{tombstones:{transactions:{}}}}});
+test('monthly/annual clamp, leap year, weekly, fortnightly and end limits',()=>{
+ assert.deepEqual(plain(R.dates(rule(),'2026-02-01','2026-04-30')),['2026-02-28','2026-03-31','2026-04-30']);
+ assert.deepEqual(plain(R.dates(rule({start:'2024-02-29',frequency:'annual'}),'2025-01-01','2025-12-31')),['2025-02-28']);
+ assert.deepEqual(plain(R.dates(rule({start:'2026-12-01',frequency:'weekly',end:'2026-12-16'}),'2026-12-01','2026-12-31')),['2026-12-01','2026-12-08','2026-12-15']);
+ assert.deepEqual(plain(R.dates(rule({start:'2026-12-01',frequency:'fortnightly'}),'2026-12-01','2026-12-31')),['2026-12-01','2026-12-15','2026-12-29']);
+ assert.equal(R.dates(rule({enabled:false}),'2026-12-01','2026-12-31').length,0);
+});
+test('manual variable payments preserve planned estimate, partial and paid states, actual dates',()=>{
+ const r=rule({start:'2026-12-01',variable:true}),d=db(r),date='2026-12-01';
+ assert.equal(R.status(d,r,date,'2026-12-22').state,'overdue');
+ const first=R.pay(d,r,date,{amount:4000,expected:12000,date:'2026-12-10',today:'2026-12-22',id:'p1'});
+ const next=P.apply(d,first),st=R.status(next,r,date,'2026-12-22');
+ assert.equal(st.state,'partial');assert.equal(st.remaining,8000);assert.equal(st.planned,10000);
+ assert.equal(next.transactions[0].date,'2026-12-10');assert.equal(d.transactions.length,0);
+ assert.throws(()=>R.pay(next,r,date,{amount:9000,expected:12000,date:'2026-12-11',today:'2026-12-22',id:'p2'}));
+ const done=P.apply(next,R.pay(next,r,date,{amount:8000,expected:12000,date:'2026-12-11',today:'2026-12-22',id:'p2'}));
+ assert.equal(R.status(done,r,date,'2026-12-22').state,'paid');assert.equal(R.status(done,r,date,'2026-12-22').paid,12000);
+});
+test('automatic deterministic id, no backfill, no recreation after tombstone, legacy ignores enhanced',()=>{
+ const r=rule({frequency:'weekly',start:'2026-11-01',mode:'auto'}),d=db(r),today='2026-12-22';
+ const cmds=R.automatic(d,today);assert.equal(cmds.length,3);
+ assert.deepEqual(plain(cmds),plain(R.automatic(d,today)));
+ const next=P.apply(d,cmds);assert.equal(R.automatic(next,today).length,0);
+ d.meta.sync.tombstones.transactions[cmds[0].id]={at:1};assert.equal(R.automatic(d,today).length,2);
+ assert.equal(P.recurring({...d,rules:[{...r,active:true}]},today,{uid:()=>Math.random().toString()}).length,0);
+ assert.equal(R.automatic(db(rule({variable:true,mode:'auto'})),today).length,0);
+});
+test('duplicate detection is read-only and recurring suggestions require two months',()=>{
+ const r=rule(),d=db(r);const item={id:'1',type:'expense',accountId:'bank',categoryId:'power',date:'2026-11-02',amount:100,note:'Internet'};
+ d.transactions=[item,{...item,id:'2',note:' internet '},{...item,id:'3',date:'2026-12-02'}];
+ const raw=JSON.stringify(d);assert.equal(R.duplicates(d.transactions).length,1);assert.equal(R.suggestions(d).length,1);assert.equal(JSON.stringify(d),raw);
+});

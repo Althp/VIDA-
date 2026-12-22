@@ -26,6 +26,7 @@ function agendaHTML() {
     dotsByDate[ev.date].push(ev.color || '#6366f1');
   }
 
+  if(!ISOLATED_V5_APP)for(const occ of ruleOccurrencesBetween(mk+'-01',clampDay(mk,31))){(dotsByDate[occ.date]??=[]).push(occ.rule.type==='income'?'#34c759':'#007aff');}
   let cells = '';
   for (let i = 0; i < firstDow; i++) cells += '<span class="cal-day blank" aria-hidden="true"></span>';
   for (let d = 1; d <= total; d++) {
@@ -44,7 +45,7 @@ function agendaHTML() {
   const selMonth = monthKey(selected);
   const evs = db.events.filter((e) => e.date === selected).sort((a, b) => (a.start || '99:99').localeCompare(b.start || '99:99'));
   const dayTasks = db.tasks.filter((t) => t.due === selected).sort((a, b) => Number(a.done) - Number(b.done) || (a.time || '99:99').localeCompare(b.time || '99:99'));
-  const dayRules = db.rules.filter((r) => r.active && ruleOccurrence(r, selMonth) === selected);
+  const dayRules = ISOLATED_V5_APP?db.rules.filter((r) => r.active && ruleOccurrence(r, selMonth) === selected):ruleOccurrencesBetween(selected,selected).map(o=>o.rule);
 
   const blocks = [];
   if (evs.length) {
@@ -58,7 +59,7 @@ function agendaHTML() {
       const cat = catDisplay(r.categoryId, r.type);
       return `<button class="event-row" type="button" data-ag-rules="1">
         <span class="event-rail" style="background:${r.type === 'income' ? '#34c759' : '#007aff'}"></span>
-        <span class="event-time">Todo mês<small>dia ${Math.min(Number(r.day) || 1, 31)}</small></span>
+        <span class="event-time">${!ISOLATED_V5_APP&&VidaRecurringV4.config(r)?recurringFrequency[r.schedule.frequency]:'Todo mês'}<small>${esc(humanDate(selected))}</small></span>
         <span class="event-main">
           <span class="event-title" style="display:block">${esc(r.description || cat.name)}</span>
           <span class="event-sub"><span>${icon('repeat')}${r.type === 'income' ? 'Receita fixa' : 'Conta fixa'} · ${esc(fmtMoney(r.amount))}</span></span>
