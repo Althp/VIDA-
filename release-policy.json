@@ -1,9 +1,11 @@
 {
   "version": "1.10.15",
-  "status": "prepared",
+  "status": "approved-v4-pending-physical",
   "activeSchema": 4,
   "activationEnabled": false,
-  "distributionAuthorized": false,
+  "distributionAuthorized": true,
   "physicalChecksConfirmed": false,
-  "approvalReference": null
+  "approvalReference": "Autorização explícita do proprietário em 22/12/2026 — publicar PR #74, versão 1.10.15, manter V4, V5 desativado, preservar dados e aceitar validação física pendente.",
+  "physicalExceptionAccepted": true,
+  "physicalExceptionVersion": "1.10.15"
 }
