@@ -163,6 +163,27 @@ try{
         await page.locator('#batch-save').click();
         await page.locator('.sheet').waitFor({state:'detached'});
         assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('vidaplus.v2')).transactions.filter(t=>String(t.note).startsWith('QA lote')).length),2);
+        await page.locator('#txn-from').fill('2026-12-01');
+        await page.locator('#txn-to').fill('2026-12-02');
+        await page.locator('[data-txn-period-apply]').click();
+        await page.locator('#txn-account').selectOption(account);
+        const endBalance=await page.locator('[data-txn-balance-end]').textContent();
+        assert.ok(endBalance.includes('R$'));
+        await page.locator('#txn-search').fill('texto inexistente');
+        assert.equal(await page.locator('[data-txn-balance-end]').textContent(),endBalance);
+        await page.locator('#txn-search').fill('');
+        await page.locator('[data-txn-empty-days]').click();
+        assert.ok(await page.locator('[data-txn-day-balance="2026-12-02"]').isVisible());
+        const countBefore=await page.evaluate(()=>JSON.parse(localStorage.getItem('vidaplus.v2')).transactions.length);
+        await page.locator('[data-txn-reconcile="2026-12-02"]').click();
+        await page.locator('[data-ledger-real]').fill('1234,56');
+        await page.locator('#ledger-save').click();
+        await page.locator('.sheet').waitFor({state:'detached'});
+        const result=await page.evaluate(id=>{const db=JSON.parse(localStorage.getItem('vidaplus.v2'));return {count:db.transactions.length,closing:db.accountClosings.find(c=>c.accountId===id&&c.date==='2026-12-02')}},account);
+        assert.equal(result.count,countBefore);
+        assert.equal(result.closing.balance,123456);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+
         assert.deepEqual(errors,[]);
       }
       console.log('PASS '+width+'×'+height+' — 5 áreas, 9 abas, claro/escuro, formulário, dados preservados');

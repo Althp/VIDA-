@@ -427,6 +427,48 @@ Refinar a transparência solicitada pelo proprietário: cartões 30% claros e 34
 
 **Publicação 1.10.3 confirmada:** PR #61 integrado, CI #103 e deploy Pages #62 concluídos (401/401 verificações). Validação física pendente.
 
+### Prioridade 23 — Extrato com saldos e conciliação (candidata 1.10.9)
+
+Aprovada pelo proprietário em 22/12/2026. Primeiro ciclo das 24 melhorias propostas. Schema V4, sem migração V5, preservação integral do histórico e validação antes de publicar.
+
+- [x] P23.1 Saldo diário no extrato: conta filtrada ou saldo consolidado com detalhamento por conta, distinguindo cartões e contas sem cartão.
+- [x] P23.2 Saldo após cada movimentação: ordem por data, criação e ID; não presumir horário bancário.
+- [x] P23.3 Saldo inicial e final do período: calcular com histórico integral, independentemente da filtragem ou paginação.
+- [x] P23.4 Conferência bancária pelo extrato: informar saldo real por conta e data e mostrar diferença, sem lançar ajuste; reutiliza accountClosings V4 e preserva demais conferências.
+- [x] P23.5 Indicador dos dias não conferidos, parcialmente conferidos, conferidos ou divergentes; datas futuras não são conferências.
+- [x] P23.6 Dias sem movimentação: opção de exibição paginada, incluindo saldo carregado dos dias anteriores.
+- Critérios de aceite: transferências internas, datas futuras, conta/cartão, busca/categoria, filtros, paginação, dias vazios, saldo negativo, ordem intradiária determinística, conferência parcial e falha de gravação. Nenhum saldo real é inferido.
+- Status: implementada em candidata, CI e autorização de publicação pendentes.
+
+### Prioridade 24 — Produtividade no lançamento (planejada)
+
+- [ ] P24.1 Duplicar lançamento, sempre como novo registro revisável.
+- [ ] P24.2 Edição em massa de categoria, conta e data, prévia de mudanças e confirmação atômica.
+- [ ] P24.3 Favoritos de lançamento e modelos fixados.
+- [ ] P24.4 Rascunhos automáticos locais, descartáveis e recuperáveis sem gravar movimentações.
+- [ ] P24.5 Filtros favoritos do extrato.
+- [ ] P24.6 Reclassificação inteligente do histórico, apenas mediante revisão explícita.
+
+### Prioridade 25 — Controle financeiro e compromissos (planejada)
+
+- [ ] P25.1 Estornos e reembolsos vinculados ao lançamento original, sem duplicar despesas.
+- [ ] P25.2 Painel de parcelas futuras e comprometimento mensal.
+- [ ] P25.3 Contas avulsas a pagar e receber, separadas de lançamentos efetivos.
+- [ ] P25.4 Central de cobranças em atraso, pendências e baixas parciais.
+- [ ] P25.5 Previsão da primeira data de saldo crítico.
+- [ ] P25.6 Disponibilidade por instituição, reservas e dívidas separadas.
+
+### Prioridade 26 — Relatórios e experiência (planejada)
+
+- [ ] P26.1 Relatório de evolução patrimonial registrada.
+- [ ] P26.2 Comparador por períodos personalizados equivalentes.
+- [ ] P26.3 Mapa de gastos por dia da semana.
+- [ ] P26.4 Ranking de estabelecimentos/favorecidos por descrição normalizada.
+- [ ] P26.5 Painel inicial com indicadores financeiros personalizáveis dentro dos cartões existentes.
+- [ ] P26.6 Atalhos de teclado no PC, preservando edição e acessibilidade.
+
+As 24 propostas acima estão aprovadas para inclusão no roadmap. Implementação em ciclos de prioridade; as 18 restantes não foram iniciadas neste PR. Qualquer alteração incompatível com V4 será planejada separadamente, sem ativação de V5.
+
 ### Prioridade 22 — Gerenciamento de dispositivos (candidata 1.10.6)
 - Sessão temporária explícita antes do login; escritor independente, confirmação remota e não contagem entre permanentes; consulta sem alterações já cobertas evita novo arquivo.
 - Central: permanentes, temporários, arquivados, nome remoto e última atualização; consolidação selecionada de um aparelho permanente com read-back íntegro antes de alterar apenas metadados.
