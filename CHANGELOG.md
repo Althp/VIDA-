@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.9 — Saldos e conciliação no extrato (candidata V4)
+
+- Saldo inicial/final do período, saldo diário e após cada movimento pelo histórico integral, independentemente de busca, categoria e paginação; contas sem cartão separadas de cartões.
+- Conferência direta por conta/data, diferenças, status parcial e dias sem movimentação opcionais. Nenhum lançamento automático de ajuste.
+- Roadmap atualizado com as 24 melhorias aprovadas. Schema V4 preservado; V5 desativado; publicação condicionada a CI e autorização.
+
 ## 1.10.8 — Produtividade e recorrências V4 (candidata)
 
 - Última data e conta salvas localmente, Hoje, Salvar e lançar outro, sugestões históricas e lançamento em lote atômico.

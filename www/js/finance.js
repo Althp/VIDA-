@@ -198,13 +198,18 @@ function onFinanceClick(e) {
   }
 
   if (!ISOLATED_V5_APP && state.finTab === 'transacoes') {
+    const reconcile=e.target.closest('[data-txn-reconcile]');
+    if(reconcile){openTxnReconciliation(reconcile.dataset.txnReconcile);return;}
+    if(e.target.closest('[data-txn-empty-days]')){state.txnShowEmptyDays=!state.txnShowEmptyDays;state.txnDayLimit=31;renderFinBody();$('[data-txn-empty-days]')?.focus();return;}
+    if(e.target.closest('[data-txn-more-days]')){state.txnDayLimit=(state.txnDayLimit||31)+31;renderTxnResults();$('[data-txn-more-days]')?.focus();return;}
+
     if (e.target.closest('[data-txn-period-apply]')) {
       const from = $('#txn-from')?.value, to = $('#txn-to')?.value;
       if (!isValidDateISO(from) || !isValidDateISO(to) || from > to) {
         $('#txn-period-error').textContent = 'Informe um período válido: a data inicial não pode ser posterior à final.';
         return;
       }
-      state.txnFrom = from; state.txnTo = to; state.txnVisibleLimit = 60;
+      state.txnFrom = from; state.txnTo = to; state.txnVisibleLimit = 60;state.txnDayLimit=31;
       renderFinBody(); $('[data-txn-period-apply]')?.focus(); return;
     }
     if (e.target.closest('[data-txn-period-reset]')) {
@@ -768,13 +773,15 @@ function finResumoHTML() {
     </div>`;
 }
 
-function txnRowHTML(t) {
+function txnRowHTML(t,ledgerAfter=null) {
+  const balanceHTML=ledgerAfter?.valid&&ledgerAfter.accounts.length?`<small class="txn-running-balance">Saldo após: ${ledgerAfter.accounts.map(a=>esc(accountLabel(a.id))+': '+esc(fmtMoney(a.balance))).join(' · ')}</small>`:'';
+
   if (t.type === 'transfer') {
     return `<button class="txn-row" type="button" data-tx-id="${esc(t.id)}">
       <span class="txn-ic" style="background:var(--blue-soft);color:var(--blue)">${icon('repeat')}</span>
       <span class="txn-main">
         <span class="txn-title">${esc(t.note || 'Transferência')}</span>
-        <span class="txn-sub">${esc(accountLabel(t.accountId))} → ${esc(accountLabel(t.toAccountId))}</span>
+        <span class="txn-sub">${esc(accountLabel(t.accountId))} → ${esc(accountLabel(t.toAccountId))}</span>${balanceHTML}
       </span>
       <span class="txn-amt transfer">${esc(fmtMoney(t.amount))}</span>
     </button>`;
@@ -787,7 +794,7 @@ function txnRowHTML(t) {
     <span class="txn-ic" style="background:${hexToRgba(cat.color, 0.16)};color:${cat.color}">${icon(cat.icon || 'layers')}</span>
     <span class="txn-main">
       <span class="txn-title">${esc(title)}</span>
-      <span class="txn-sub">${esc(cat.name)} · ${esc(accountLabel(t.accountId))}${esc(inst)}</span>
+      <span class="txn-sub">${esc(cat.name)} · ${esc(accountLabel(t.accountId))}${esc(inst)}</span>${balanceHTML}
     </span>
     <span class="txn-amt ${income ? 'in' : 'out'}">${income ? '+' : '−'} ${esc(fmtMoney(t.amount))}</span>
   </button>`;
@@ -814,7 +821,7 @@ function groupByDate(list) {
 }
 
 // Estado de consulta efêmero: os filtros não alteram DB, backup ou sync.
-function resetTxnPeriod() { state.txnFrom = ''; state.txnTo = ''; }
+function resetTxnPeriod() { state.txnFrom = ''; state.txnTo = ''; state.txnDayLimit=31; }
 function txnCustomPeriod() {
   return !ISOLATED_V5_APP && isValidDateISO(state.txnFrom) && isValidDateISO(state.txnTo) && state.txnFrom <= state.txnTo;
 }
@@ -854,15 +861,31 @@ function txnReportTotals(rows) {
 }
 function txnListHTML() {
   const list = txnFilteredRows();
+  if(!ISOLATED_V5_APP)list.sort((a,b)=>VidaLedgerV4.chronological(b,a));
   const custom = txnCustomPeriod();
   const filtered = state.txnSearch || (state.txnFilter || 'all') !== 'all' || (!ISOLATED_V5_APP && (state.txnAccount || state.txnCategory || custom));
-  if (!list.length) {
+  if (!list.length && ISOLATED_V5_APP) {
     return `<div class="card"><div class="empty compact">${icon('search')}<p>${filtered ? 'Nenhum lançamento corresponde aos filtros.' : 'Nenhum lançamento neste mês.'}</p>${filtered && !ISOLATED_V5_APP ? '<button class="btn ghost small" type="button" data-txn-clear>Limpar filtros</button>' : `<button class="btn primary small" type="button" data-fin-act="new-tx" data-type="expense">${icon('plus')}Novo lançamento</button>`}</div></div>`;
   }
   const {exp,inc,transfers,valid} = txnReportTotals(list);
   const summary = `<div class="txn-summary" role="status">${list.length} ${list.length === 1 ? 'lançamento' : 'lançamentos'} · ${valid ? esc(fmtMoney(exp)) + ' em despesas' + (inc ? ' · ' + esc(fmtMoney(inc)) + ' em receitas' : '') + (transfers ? ' · ' + transfers + ' transferência(s), neutras nos totais' : '') : 'Totais indisponíveis: revise valores ou tipos inválidos.'}</div>`;
   const visible = ISOLATED_V5_APP ? list : list.slice(0, state.txnVisibleLimit || 60);
   const groups = groupByDate(visible);
+  let ledger=null,periodHTML='',moreDays='';
+  if(!ISOLATED_V5_APP){
+    const from=custom?state.txnFrom:state.finMonth+'-01',to=custom?state.txnTo:clampDay(state.finMonth,31),scope=db.accounts.some(a=>a.id===state.txnAccount)?state.txnAccount:'';
+    const dates=new Set(groups.map(g=>g.date));
+    if(state.txnShowEmptyDays){
+      const hasActivity=new Set(db.transactions.filter(t=>!scope||t.accountId===scope||t.type==='transfer'&&t.toAccountId===scope).map(t=>t.date));
+      const n=state.txnDayLimit||31;let d=to,j=0;
+      for(;d>=from&&j<n;d=VidaLedgerV4.addDay(d,-1),j++)if(!hasActivity.has(d)&&!dates.has(d)){groups.push({date:d,items:[]});dates.add(d);}
+      if(d>=from)moreDays='<button class="btn ghost block" type="button" data-txn-more-days>Mostrar mais dias sem movimentação</button>';
+      groups.sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+    }
+    const pre=VidaLedgerV4.addDay(from,-1);
+    ledger=VidaLedgerV4.calculate(db,[...dates,pre,to],scope);
+    periodHTML=txnLedgerPeriodHTML(ledger,pre,to,scope,from);
+  }
   const html = groups.map((g) => {
     const {exp:ge,inc:gi,valid:groupValid} = txnReportTotals(g.items);
     const parts = [];
@@ -872,11 +895,12 @@ function txnListHTML() {
       if (gi) parts.push('+ ' + fmtMoney(gi));
     }
     return `<div class="txn-day">
-      <div class="txn-day-head"><b>${esc(humanDate(g.date))}</b><span>${esc(parts.join(' · '))}${visible.length < list.length && g === groups[groups.length - 1] && list[visible.length]?.date === g.date ? ' · exibidos' : ''}</span></div>
-      <div class="txn-list-card">${g.items.map(txnRowHTML).join('')}</div>
+      <div class="txn-day-head"><b>${esc(humanDate(g.date))}</b><span>${esc(parts.join(' · '))}${visible.length < list.length && visible.at(-1)?.date === g.date && list[visible.length]?.date === g.date ? ' · exibidos' : ''}</span></div>
+      ${ledger?txnLedgerDayHTML(g.date,ledger.daily.get(g.date),state.txnAccount):''}
+      ${g.items.length?`<div class="txn-list-card">${g.items.map(t=>txnRowHTML(t,ledger?.after.get(t.id))).join('')}</div>`:'<p class="hint txn-no-movement">Sem movimentação registrada.</p>'}
     </div>`;
   }).join('');
-  return summary + html + (visible.length < list.length ? `<div class="txn-more"><p class="hint" role="status">Exibindo ${visible.length} de ${list.length}</p><button class="btn ghost block" type="button" data-txn-more>Mostrar mais lançamentos</button></div>` : '');
+  return periodHTML + summary + (html||('<div class="card"><p class="hint">Nenhum lançamento corresponde aos filtros.</p>'+(filtered?'<button class="btn ghost small" type="button" data-txn-clear>Limpar filtros</button>':'')+'</div>')) + moreDays + (visible.length < list.length ? `<div class="txn-more"><p class="hint" role="status">Exibindo ${visible.length} de ${list.length}</p><button class="btn ghost block" type="button" data-txn-more>Mostrar mais lançamentos</button></div>` : '');
 }
 
 function txnPeriodHTML() {
@@ -907,7 +931,7 @@ function finTransacoesHTML() {
       ${filters.map(([k, l]) => `<button class="chip ${state.txnFilter === k ? 'active' : ''}" type="button" data-txn-filter="${k}" aria-pressed="${state.txnFilter === k}">${l}</button>`).join('')}
     </div>
     ${!ISOLATED_V5_APP ? `<div class="txn-account-filter"><div class="txn-filter-field"><label class="field-label" for="txn-account">Conta</label><div class="txn-filter-controls"><select class="input" id="txn-account"><option value="">Todas as contas</option>${db.accounts.map(a => `<option value="${esc(a.id)}" ${state.txnAccount === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select><button class="btn ghost small" type="button" data-txn-clear>Limpar filtros</button></div></div><div class="txn-filter-field"><label class="field-label" for="txn-category">Categoria</label><select class="input" id="txn-category"><option value="">Todas as categorias</option>${db.categories.map(c=>`<option value="${esc(c.id)}" ${state.txnCategory===c.id?'selected':''}>${esc(c.name)} · ${c.type==='income'?'Receita':'Despesa'}</option>`).join('')}</select></div></div>` : ''}
-    <div class="txn-tools">${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-fin-act="batch">Lançar em lote</button>':''}<button class="link-btn" type="button" data-fin-act="templates">${icon('layers')}Modelos</button><button class="link-btn" type="button" data-fin-act="export-csv">${icon('download')}${ISOLATED_V5_APP?'Exportar CSV':'Exportar tudo'}</button>${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-txn-export-filtered>Exportar filtrados</button>':''}</div>
+    <div class="txn-tools">${!ISOLATED_V5_APP?`<button class="link-btn" type="button" data-txn-empty-days aria-pressed="${!!state.txnShowEmptyDays}">${state.txnShowEmptyDays?'Ocultar dias sem movimento':'Mostrar dias sem movimento'}</button>`:''}${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-fin-act="batch">Lançar em lote</button>':''}<button class="link-btn" type="button" data-fin-act="templates">${icon('layers')}Modelos</button><button class="link-btn" type="button" data-fin-act="export-csv">${icon('download')}${ISOLATED_V5_APP?'Exportar CSV':'Exportar tudo'}</button>${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-txn-export-filtered>Exportar filtrados</button>':''}</div>
     <div id="txn-list">${txnListHTML()}</div>`;
 }
 
@@ -2111,4 +2135,57 @@ function openBatchSheet(){
       if(commitOperationalPlan(cmds)){const last=entries.at(-1);rememberQuickEntry(last.date,last.accountId);closeSheet(true);refresh();toast(entries.length+' lançamentos salvos');}
     }catch(e){toast(e.message);}};
   }});
+}
+
+/* 1.10.9 — Saldos do extrato V4, sem modificar o histórico. */
+function txnMoney(value){return esc(fmtMoney(value));}
+function txnLedgerPeriodHTML(ledger,pre,to,scope,from){
+  const start=ledger.daily.get(pre),end=ledger.daily.get(to);
+  const selected=ledger.accounts[0];
+  const format=x=>x?.valid?txnMoney(x.net):'Indisponível';
+  const label=scope?selected?.name||'Conta':'Todas as contas · saldo líquido';
+  return `<section class="card txn-ledger-period" aria-label="Saldos do período">
+    <div class="section-head"><h3 class="section-title">${esc(label)}</h3></div>
+    <div class="txn-ledger-totals"><div><span>Saldo inicial em ${esc(humanDate(from))}</span><strong data-txn-balance-start>${format(start)}</strong></div><div><span>Saldo final em ${esc(humanDate(to))}</span><strong data-txn-balance-end>${format(end)}</strong></div></div>
+    ${!scope&&end?.valid?`<p class="hint">Saldo em contas sem cartão: ${txnMoney(end.cash)} · Saldo dos cartões: ${txnMoney(end.credit)}</p>`:''}
+    <p class="hint">Saldos calculados pelo histórico completo, incluindo lançamentos não exibidos pelos filtros. ${to>todayISO()?'O período inclui datas futuras; valores posteriores a hoje são previstos pelos registros. ':''}A ordem intradiária usa a data de registro, não o horário bancário.</p>
+  </section>`;
+}
+function txnLedgerDayHTML(date,day,scope){
+  if(!day?.valid)return '<div class="txn-ledger-day"><span class="hint">Saldo indisponível: revise registros ou valores inconsistentes.</span></div>';
+  const future=date>todayISO(),labels={matched:'Conferido',mismatch:'Divergência',partial:'Conferência parcial',pending:'Não conferido'};
+  const status=future?'Data futura':labels[day.status]||'Revisar';
+  return `<div class="txn-ledger-day">
+    <div class="txn-ledger-head"><div><small>${scope?'Saldo final da conta':'Saldo líquido final'}${future?' · previsto':''}</small><strong data-txn-day-balance="${esc(date)}">${txnMoney(day.net)}</strong></div><div class="txn-ledger-status"><span class="close-diff ${day.status==='matched'&&!future?'match':day.status==='mismatch'&&!future?'mismatch':''}">${esc(status)}</span>${!future?`<button type="button" class="btn ghost small" data-txn-reconcile="${esc(date)}">Conferir</button>`:''}</div></div>
+    ${!scope?`<p class="hint txn-ledger-split">Contas sem cartão: ${txnMoney(day.cash)} · Cartões: ${txnMoney(day.credit)}</p>`:''}
+    <details class="txn-ledger-breakdown" ${scope?'open':''}><summary>${scope?'Conferência da conta':'Saldos por conta'}</summary><div>${day.details.map(a=>`<div class="txn-ledger-account"><span>${esc(a.name)}${a.type==='credit'?' (cartão)':''}</span><b>${txnMoney(a.balance)}</b>${a.actual!==null&&!future?`<small>Real: ${txnMoney(a.actual)} · ${a.diff===0?'Conferido':'Diferença: '+txnMoney(a.diff)}</small>`:''}</div>`).join('')}</div></details>
+  </div>`;
+}
+function openTxnReconciliation(date){
+  if(!isValidDateISO(date)||date>todayISO())return;
+  const scope=db.accounts.some(a=>a.id===state.txnAccount)?state.txnAccount:'';
+  const ledger=VidaLedgerV4.calculate(db,[date],scope),day=ledger.daily.get(date);
+  if(!day?.valid){toast('Revise os dados financeiros antes da conferência');return;}
+  openSheet(`${sheetHead('Conferir saldo diário')}<p class="sheet-lead">${esc(humanDate(date))} · Informe o saldo real no fim do dia. A conferência não cria movimentações nem altera o saldo calculado.</p>
+    <div class="close-account-list">${day.details.map(a=>`<div class="close-account" data-ledger-account="${esc(a.id)}"><strong>${esc(a.name)}</strong><label class="field-label" for="ledger-real-${esc(a.id)}">Saldo real (R$)</label><input class="input" id="ledger-real-${esc(a.id)}" type="text" inputmode="decimal" autocomplete="off" data-ledger-real="${esc(a.id)}" value="${a.actual===null?'':esc(amountToInput(a.actual))}"><small>Calculado: ${txnMoney(a.balance)}</small><span class="close-diff" data-ledger-diff aria-live="polite"></span></div>`).join('')}</div>
+    <p class="hint">Preencha apenas as contas conferidas. Campos vazios não excluem conferências existentes.</p>
+    <div class="form-actions"><button type="button" class="btn ghost" data-close="1">Cancelar</button><button type="button" class="btn primary" id="ledger-save">Salvar conferência</button></div>`,{onMount(sh){
+      const inputs=$$('[data-ledger-real]',sh);
+      const compare=input=>{
+        const a=day.details.find(a=>a.id===input.dataset.ledgerReal),n=parseMoneyField(input.value),out=input.closest('[data-ledger-account]').querySelector('[data-ledger-diff]');
+        out.textContent=!input.value.trim()?'Não conferida':n===null?'Informe um valor válido':n===a.balance?'Conferido':'Diferença: '+fmtMoney(n-a.balance);
+        out.className='close-diff '+(n===null?'':n===a.balance?'match':'mismatch');
+      };
+      inputs.forEach(i=>{i.addEventListener('input',()=>compare(i));compare(i);});
+      sh.querySelector('#ledger-save').onclick=()=>{
+        try{
+          const entries=inputs.filter(i=>i.value.trim()).map(i=>({accountId:i.dataset.ledgerReal,balance:parseMoneyField(i.value)}));
+          const live=VidaLedgerV4.calculate(db,[date],scope).daily.get(date);
+          if(!live?.valid)throw Error('Dados alterados ou inconsistentes; confira novamente');
+          if(entries.some(e=>live.details.find(a=>a.id===e.accountId)?.balance!==day.details.find(a=>a.id===e.accountId)?.balance))throw Error('O saldo calculado mudou. Feche e reabra a conferência.');
+          const commands=VidaLedgerV4.closingCommands(db,date,todayISO(),entries);
+          if(commitOperationalPlan(commands)){closeSheet(true);refresh();toast('Conferência salva');}
+        }catch(e){toast(e.message);}
+      };
+    }});
 }

@@ -177,3 +177,60 @@ globalThis.VidaRecurringV4=Object.freeze((()=>{
   }
   return {config,enabled,dates,status,pay,automatic,fingerprint,duplicates,suggestions,occurrenceId};
 })());
+
+// Pure V4 ledger: use complete history, independent of visible rows.
+// Same-day ordering is recorded order, not bank time.
+globalThis.VidaLedgerV4=Object.freeze((()=>{
+  const validDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+  const addDay=(d,n)=>new Date(Date.parse(d)+n*86400000).toISOString().slice(0,10);
+  const chronological=(a,b)=>String(a.date).localeCompare(String(b.date))||(Number(a.createdAt)||0)-(Number(b.createdAt)||0)||String(a.id).localeCompare(String(b.id));
+  function calculate(db,requested,accountId=''){
+    const all=db.accounts,accounts=all.filter(a=>!accountId||a.id===accountId);
+    const known=new Set(all.map(a=>a.id)),selected=new Set(accounts.map(a=>a.id));
+    const balances=new Map(accounts.map(a=>[a.id,Number(a.initial??0)]));
+    let invalid=accounts.some(a=>!Number.isSafeInteger(balances.get(a.id)))||selected.size!==accounts.length||!accounts.length;
+    const seen=new Set(),rows=[];
+    for(const t of db.transactions){
+      if(accountId&&t.accountId!==accountId&&t.toAccountId!==accountId)continue;
+      const amount=Number(t.amount),ok=t.id&&!seen.has(t.id)&&validDate(t.date)&&Number.isSafeInteger(amount)&&amount>0&&['expense','income','transfer'].includes(t.type)&&known.has(t.accountId)&&(t.type!=='transfer'||known.has(t.toAccountId)&&t.accountId!==t.toAccountId);
+      if(!ok){invalid=true;continue;}
+      seen.add(t.id);rows.push(t);
+    }
+    rows.sort(chronological);
+    const dates=[...new Set(requested.filter(validDate))].sort(),daily=new Map(),after=new Map();
+    const closing=new Map(),badClosing=new Set();
+    for(const c of db.accountClosings||[]){
+      if(!selected.has(c.accountId)||!validDate(c.date)||!Number.isSafeInteger(Number(c.balance)))continue;
+      const k=JSON.stringify([c.date,c.accountId]);if(closing.has(k))badClosing.add(k);else closing.set(k,Number(c.balance));
+    }
+    function snapshot(date){
+      let cash=0,credit=0,net=0;
+      const details=accounts.map(a=>{const balance=balances.get(a.id);net+=balance;if(a.type==='credit')credit+=balance;else cash+=balance;
+        const k=JSON.stringify([date,a.id]),actual=badClosing.has(k)?null:closing.get(k)??null;
+        return {id:a.id,name:a.name,type:a.type,balance,actual,diff:actual===null?null:actual-balance};});
+      const valid=!invalid&&[cash,credit,net,...details.map(a=>a.balance)].every(Number.isSafeInteger);
+      const recorded=details.filter(a=>a.actual!==null).length;
+      return {cash,credit,net,details,valid,recorded,status:!valid?'invalid':recorded===0?'pending':details.some(a=>a.diff!==null&&a.diff!==0)?'mismatch':recorded<details.length?'partial':'matched'};
+    }
+    function apply(t){const n=Number(t.amount);
+      const applyTo=(id,delta)=>{if(balances.has(id)){const v=balances.get(id)+delta;if(!Number.isSafeInteger(v))invalid=true;balances.set(id,v);}};
+      if(t.type==='income')applyTo(t.accountId,n);else if(t.type==='expense')applyTo(t.accountId,-n);else {applyTo(t.accountId,-n);applyTo(t.toAccountId,n);}
+      after.set(t.id,{valid:!invalid,accounts:[...new Set([t.accountId,...(t.type==='transfer'?[t.toAccountId]:[])])].filter(id=>selected.has(id)).map(id=>({id,balance:balances.get(id)}))});
+    }
+    let i=0;
+    for(const date of dates){while(i<rows.length&&rows[i].date<=date)apply(rows[i++]);daily.set(date,snapshot(date));}
+    if(invalid)for(const value of after.values())value.valid=false;
+    return {daily,after,valid:!invalid,accounts};
+  }
+  function closingCommands(db,date,today,entries,now=Date.now()){
+    if(!validDate(date)||!validDate(today)||date>today||!Array.isArray(entries)||!entries.length||new Set(entries.map(x=>x.accountId)).size!==entries.length)throw Error('Conferência inválida');
+    return entries.flatMap(({accountId,balance})=>{
+      if(!db.accounts.some(a=>a.id===accountId)||!Number.isSafeInteger(balance))throw Error('Conta ou saldo inválido');
+      const id='close:'+date+':'+accountId;
+      const matches=db.accountClosings.filter(c=>c.date===date&&c.accountId===accountId);
+      if(matches.length>1||matches.length===1&&matches[0].id!==id)throw Error('Fechamento ambíguo; revise antes de alterar');
+      return VidaOperationalPlan.upsert(db,'accountClosings',id,{date,accountId,balance,updatedAt:now,...(!matches.length?{createdAt:now}:{})},{edit:!!matches.length});
+    });
+  }
+  return {calculate,closingCommands,addDay,chronological};
+})());
