@@ -600,7 +600,7 @@ await check('Ciclo 4: edição de conta e orçamento rejeita valores inválidos;
   run("closeSheet(true);db.transactions.push({id:'bad',type:'expense',accountId:'missing',categoryId:'cat-food',amount:100,date:todayISO()});switchTab('finance');state.finTab='resumo';renderFinance()");
   assert($('.finance-integrity') && $('.tab[data-tab="finance"]').getAttribute('aria-current')==='page','aviso ou navegação ausente');
   $('#fin-tab-resumo').dispatchEvent(new window.KeyboardEvent('keydown',{key:'End',bubbles:true}));
-  assert($('#fin-tab-projecao').getAttribute('aria-selected')==='true' && doc.activeElement.id==='fin-tab-projecao','navegação de teclado');
+  assert($('#fin-tab-fechamentos').getAttribute('aria-selected')==='true' && doc.activeElement.id==='fin-tab-fechamentos','navegação de teclado');
   run("switchTab('home')");assert($('.tab[data-tab="home"]').getAttribute('aria-current')==='page' && !$('.tab[data-tab="finance"]').hasAttribute('aria-current'),'estado de navegação incorreto');
 });
 
@@ -820,6 +820,30 @@ await check('1.9.5: busca global por área e palavras fora de ordem', async () =
   $('[data-search-scope="transaction"]').click();assert($$('[data-search-id]').length===1 && $('[data-search-id="search-tx"]'),'escopo finanças');
   run('closeSheet(true)');assert(run('JSON.stringify(db)')===before,'busca alterou dados');
 });
+await check('P27: navegação compacta mantém as nove seções e acessibilidade sem alterar dados', async()=>{
+  run("closeSheet(true);db=defaultDB('QA');saveDB();state.finTab='resumo';switchTab('finance')");
+  const before=run('JSON.stringify(db)'), stored=run("localStorage.getItem(STORAGE_KEY)");
+  assert($$('#fin-seg [role="tab"]').map(b=>b.dataset.fintab).join(',')==='resumo,transacoes,recorrencias,fechamentos','acessos principais incorretos');
+  const more=$('[data-fin-more]');more.focus();more.click();
+  assert($('.sheet[role="dialog"]')&&$$('[data-fin-section]').map(b=>b.dataset.finSection).join(',')==='orcamentos,metas,projecao,inteligencia,revisao,settings','menu perdeu alguma seção');
+  $('.sheet [data-close]').click();run('closeSheet(true)');assert(doc.activeElement===more,'cancelar não retornou foco');
+  for(const id of ['orcamentos','metas','projecao','inteligencia','revisao']){
+    $('[data-fin-more]').click();$('[data-fin-section="'+id+'"]').click();
+    const tab=$('#fin-tab-'+id);
+    assert(tab?.getAttribute('aria-selected')==='true'&&$('#fin-body').getAttribute('aria-labelledby')===tab.id&&doc.activeElement===tab,'seção inacessível: '+id);
+    assert($$('#fin-seg [role="tab"]').length===5,'menu secundário sobrecarregou navegação');
+    $('[data-fin-more]').click();assert($('[data-fin-section="'+id+'"]').getAttribute('aria-current')==='page','seção atual não indicada');
+    run('closeSheet(true)');
+  }
+  $('[data-fin-more]').click();$('[data-fin-section="settings"]').click();
+  assert($('.sheet[role="dialog"]')&&!$('[data-fin-section="settings"]'),'ajustes não abriram');
+  run('closeSheet(true)');
+  for(const id of ['resumo','transacoes','recorrencias','fechamentos']){
+    $('#fin-tab-'+id).click();assert($('#fin-tab-'+id).getAttribute('aria-selected')==='true'&&$$('#fin-seg [role="tab"]').length===4,'acesso direto falhou: '+id);
+  }
+  assert(run('JSON.stringify(db)')===before&&run("localStorage.getItem(STORAGE_KEY)")===stored,'navegação alterou dados');
+});
+
 await check('P13: painel Inteligência, filtros e navegação preservam bytes locais', async () => {
   run(`closeSheet(true);db=defaultDB('QA');db.accounts.push({id:'credit-qa',name:'Cartão QA',type:'credit',initial:0});
     db.accounts[0].initial=100000;db.transactions=[
@@ -829,7 +853,7 @@ await check('P13: painel Inteligência, filtros e navegação preservam bytes lo
       {id:'intel-salary',type:'income',accountId:'acc-bank',categoryId:'cat-salary',amount:50000,date:'2025-03-05',note:'Salário'}];saveDB();
     Object.assign(financialInsightView,{month:'2025-03',account:'',category:'',alert:'all',limit:50});state.finTab='resumo';switchTab('finance')`);
   const before=run('JSON.stringify(db)'),stored=run("localStorage.getItem(STORAGE_KEY)");
-  $('[data-fintab="inteligencia"]').click();
+  $('[data-fin-more]').click();$('[data-fin-section="inteligencia"]').click();
   assert($('#fin-tab-inteligencia').getAttribute('aria-selected')==='true','aba não ativada');
   assert($$('.intel-detail-row').length===4 && $('.intel-net').textContent.includes('1.280,00'),'valor ou registros incorretos');
   const select=$('#intel-account');select.value='credit-qa';select.dispatchEvent(new window.Event('change',{bubbles:true}));

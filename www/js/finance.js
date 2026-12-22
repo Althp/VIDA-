@@ -88,6 +88,33 @@ function finReviewHTML() {
     ${rows.length>shown.length?`<button class="btn ghost block" type="button" data-fin-review-more>Ver mais (${rows.length-shown.length})</button>`:''}
   </section>`;
 }
+// V4: the daily workflow stays visible; secondary sections keep their original route.
+const FIN_PRIMARY_SECTIONS = [['resumo','Resumo','Resumo'],['transacoes','Transações','Extrato'],['recorrencias','Recorrências','Fixas'],['fechamentos','Fechamentos','Fechar']];
+function financeSecondarySections(){
+  return [
+    ['Planejamento',[['orcamentos','Orçamentos','wallet'],['metas','Metas','target'],['projecao','Projeção','chart']]],
+    ['Análise', [...(typeof finIntelligenceHTML==='function'?[['inteligencia','Inteligência','chart']]:[]),['revisao','Revisão','check']]]
+  ];
+}
+function openFinanceSectionsSheet(trigger){
+  if(ISOLATED_V5_APP)return;
+  const groups=financeSecondarySections();
+  trigger?.focus();
+  openSheet(`${sheetHead('Mais em Finanças')}
+    <div class="fin-section-menu">
+      ${groups.map(([label,items])=>`<section><h3>${esc(label)}</h3>${items.map(([key,name,ic])=>`<button type="button" class="list-row-btn fin-section-choice" data-fin-section="${key}" ${state.finTab===key?'aria-current="page"':''}>${icon(ic)}<span>${esc(name)}</span>${icon(state.finTab===key?'check':'chevron-right')}</button>`).join('')}</section>`).join('')}
+      <section><h3>Configurações</h3><button type="button" class="list-row-btn fin-section-choice" data-fin-section="settings">${icon('settings')}<span>Ajustes</span>${icon('chevron-right')}</button></section>
+    </div>`,{onMount(sh){
+      sh.addEventListener('click',e=>{
+        const b=e.target.closest('[data-fin-section]');if(!b)return;
+        const key=b.dataset.finSection;
+        if(key==='settings'){closeSheet(true);openSettingsSheet();return;}
+        if(!groups.some(([,items])=>items.some(([id])=>id===key)))return;
+        closeSheet(true);state.finTab=key;renderFinance();
+        document.getElementById('fin-tab-'+key)?.focus();
+      });
+    }});
+}
 function renderFinance() {
   const el = document.getElementById('view-finance');
   if (!el) return;
@@ -103,6 +130,9 @@ function renderFinance() {
   if (!ISOLATED_V5_APP && typeof finIntelligenceHTML === 'function') tabs.splice(1,0,['inteligencia','Inteligência']);
   if (!ISOLATED_V5_APP) tabs.splice(tabs.length-1,0,['recorrencias','Recorrências'],['revisao','Revisão']);
   if (ISOLATED_V5_APP) tabs.push(['cartoes','Cartões'],['faturas','Faturas']);
+  if(!tabs.some(([id])=>id===state.finTab))state.finTab='resumo';
+  const activeSecondary=!ISOLATED_V5_APP&&!FIN_PRIMARY_SECTIONS.some(([id])=>id===state.finTab)?tabs.find(([id])=>id===state.finTab):null;
+  const visibleTabs=ISOLATED_V5_APP?tabs:[...FIN_PRIMARY_SECTIONS,...(activeSecondary?[activeSecondary]:[])];
   el.innerHTML = `
     <div class="page-head">
       <div>
@@ -114,9 +144,11 @@ function renderFinance() {
     ${warning}
     ${legacyWarning}
     ${ISOLATED_V5_APP && !['cartoes','faturas'].includes(state.finTab) ? pendingRecurringHTML() : ''}
+    ${!ISOLATED_V5_APP?'<div class="fin-compact-nav">':''}
     <div class="seg" id="fin-seg" role="tablist" aria-label="Seções financeiras">
-      ${tabs.map(([k, l]) => `<button class="seg-btn ${state.finTab === k ? 'active' : ''}" id="fin-tab-${k}" role="tab" aria-selected="${state.finTab === k}" aria-controls="fin-body" tabindex="${state.finTab === k ? '0' : '-1'}" type="button" data-fintab="${k}">${l}</button>`).join('')}
+      ${visibleTabs.map(([k,l,short])=>`<button class="seg-btn ${state.finTab===k?'active':''} ${activeSecondary?.[0]===k?'fin-secondary-tab':''}" id="fin-tab-${k}" role="tab" aria-label="${esc(l)}" aria-selected="${state.finTab===k}" aria-controls="fin-body" tabindex="${state.finTab===k?'0':'-1'}" type="button" data-fintab="${k}">${short?`<span class="fin-tab-full">${l}</span><span class="fin-tab-short" aria-hidden="true">${short}</span>`:l}</button>`).join('')}
     </div>
+    ${!ISOLATED_V5_APP?`<button class="btn ghost fin-more-btn ${activeSecondary?'active':''}" type="button" data-fin-more aria-haspopup="dialog" aria-label="Mais opções financeiras">Mais ${icon('chevron-down')}</button></div>`:''}
     <div id="fin-body" role="tabpanel" aria-labelledby="fin-tab-${state.finTab}" tabindex="0"></div>`;
   el.onclick = onFinanceClick;
   el.oninput = onFinanceInput;
@@ -185,8 +217,10 @@ function onFinanceClick(e) {
   if (!ISOLATED_V5_APP && typeof insightFinanceClick === 'function' && insightFinanceClick(e)) return;
   if (ISOLATED_V5_APP && e.target.closest('[data-review-recurring]')) { reviewPendingRecurring(); return; }
   if (ISOLATED_V5_APP && e.target.closest('#cards-lab,#invoices-lab')) return;
+  const moreBtn = e.target.closest('[data-fin-more]');
+  if(moreBtn&&!ISOLATED_V5_APP){openFinanceSectionsSheet(moreBtn);return;}
   const tabBtn = e.target.closest('[data-fintab]');
-  if (tabBtn) { if (ISOLATED_V5_APP && globalThis.VidaV5Panels?.canNavigate?.()===false) { toast('Salve ou descarte o rascunho primeiro'); return; } state.finTab = tabBtn.dataset.fintab; renderFinance(); return; }
+  if (tabBtn) { if (ISOLATED_V5_APP && globalThis.VidaV5Panels?.canNavigate?.()===false) { toast('Salve ou descarte o rascunho primeiro'); return; } const keyboardTab=tabBtn.getAttribute('role')==='tab';state.finTab = tabBtn.dataset.fintab; renderFinance(); if(keyboardTab&&!ISOLATED_V5_APP)document.getElementById('fin-tab-'+state.finTab)?.focus();return; }
   const closeSave = e.target.closest('[data-close-save]');
   if (closeSave) { saveDailyClosing(); return; }
 

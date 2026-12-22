@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.12 — Navegação financeira compacta (candidata V4)
+
+- Resumo, Transações, Recorrências e Fechamentos permanecem em acesso direto; Mais reúne Planejamento (Orçamentos, Metas, Projeção), Análise (Inteligência, Revisão) e Ajustes.
+- Seção secundária ativa continua identificada na navegação; menu acessível por teclado/toque, rótulos compactos em telas estreitas e atalhos existentes preservados.
+- Nenhuma funcionalidade ou registro removido. Schema V4 mantido e migração V5 desativada. Publicação exige validação e autorização específicas.
+
 ## 1.10.11 — Fechamento seletivo e filtros salvos (candidata V4)
 
 - Fechamento por conta: informe somente os saldos desejados; vazio preserva o registro anterior, zero explícito é legítimo e saldos negativos são aceitos. Estado parcial e complementação posterior.

@@ -1949,3 +1949,32 @@ body {
 .txn-running-balance{display:block;color:var(--muted);font-size:11px;white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;}
 .txn-no-movement{margin:6px 4px;}
 @media(min-width:1280px) and (hover:hover) and (pointer:fine){#app.aurora-desktop-ready #txn-list .txn-running-balance{grid-column:1/-1;}}
+
+/* P27: compact financial navigation, with the secondary sections in a
+   keyboard-accessible dialog and the current section always identified. */
+.fin-compact-nav { display:flex; align-items:stretch; gap:6px; min-width:0; margin-bottom:12px; }
+.fin-compact-nav #fin-seg { flex:1 1 auto; margin-bottom:0; justify-content:flex-start; }
+.fin-compact-nav #fin-seg .seg-btn { flex:1 0 auto; padding-inline:10px; }
+.fin-more-btn { flex:0 0 auto; min-height:44px; padding:0 10px; align-self:stretch; gap:4px; }
+.fin-more-btn.active { color:var(--accent); }
+.fin-more-btn .ic { width:15px; height:15px; }
+.fin-more-btn:focus-visible, .fin-section-choice:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+.fin-tab-short { display:none; }
+.fin-section-menu { display:grid; gap:12px; }
+.fin-section-menu section { background:var(--card-2); border-radius:12px; padding:9px 12px; }
+.fin-section-menu h3 { font-size:12px; color:var(--muted); margin:0 0 3px; }
+.fin-section-choice { min-height:44px; padding:8px 0; }
+.fin-section-choice span { flex:1; min-width:0; }
+.fin-section-choice[aria-current="page"] { color:var(--accent); font-weight:700; }
+@media(max-width:600px) {
+  .fin-tab-short { display:inline; }
+  .fin-tab-full { display:none; }
+  .fin-compact-nav { gap:4px; }
+  .fin-compact-nav #fin-seg .seg-btn { padding-inline:6px; font-size:12px; }
+  .fin-more-btn { padding-inline:7px; font-size:12px; }
+}
+@media(min-width:1024px) and (pointer:fine) {
+  #app.aurora-desktop-ready .fin-compact-nav { margin-bottom:10px; }
+  #app.aurora-desktop-ready .fin-compact-nav #fin-seg { margin-bottom:0; }
+  #app.aurora-desktop-ready .fin-more-btn { min-height:36px; }
+}
