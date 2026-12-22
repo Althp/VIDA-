@@ -448,7 +448,7 @@ Aprovada pelo proprietário em 22/12/2026. Primeiro ciclo das 24 melhorias propo
 - [x] P24.3 Modelos favoritos fixados no dispositivo, com até seis atalhos no menu Adicionar; sem gravação automática.
 - [ ] P24.4 Rascunhos automáticos locais, descartáveis e recuperáveis sem gravar movimentações.
 - [x] P24.5 Filtros favoritos do extrato: persistência local, tipo, busca, conta, categoria, período e dias vazios; uso revisável sem alterar os registros. Candidata 1.10.11.
-- [ ] P24.6 Reclassificação inteligente do histórico, apenas mediante revisão explícita.
+- [x] P24.6 Candidata 1.10.15: reclassificação inteligente do histórico, apenas mediante revisão explícita. Mesma descrição normalizada, conta e tipo, pelo menos três datas anteriores distintas em 180 dias e categoria unânime; somente transações simples, seleção individual e gravação atômica.
 
 ### Prioridade 25 — Controle financeiro e compromissos (planejada)
 
@@ -456,19 +456,19 @@ Aprovada pelo proprietário em 22/12/2026. Primeiro ciclo das 24 melhorias propo
 - [ ] P25.2 Painel de parcelas futuras e comprometimento mensal.
 - [ ] P25.3 Contas avulsas a pagar e receber, separadas de lançamentos efetivos.
 - [ ] P25.4 Central de cobranças em atraso, pendências e baixas parciais.
-- [ ] P25.5 Previsão da primeira data de saldo crítico.
+- [x] P25.5 Candidata 1.10.15: primeira data de caixa negativo previsto dentro de 30 dias, distinta da data do saldo mínimo; agregação líquida por dia, sem cartão/investimento e sem inferir saldo bancário.
 - [ ] P25.6 Disponibilidade por instituição, reservas e dívidas separadas.
 
 ### Prioridade 26 — Relatórios e experiência (planejada)
 
 - [ ] P26.1 Relatório de evolução patrimonial registrada.
 - [ ] P26.2 Comparador por períodos personalizados equivalentes.
-- [ ] P26.3 Mapa de gastos por dia da semana.
-- [ ] P26.4 Ranking de estabelecimentos/favorecidos por descrição normalizada.
+- [x] P26.3 Candidata 1.10.15: gastos registrados por dia da semana, dentro dos filtros da inteligência.
+- [x] P26.4 Candidata 1.10.15: dez maiores grupos de despesas por descrição normalizada, sem inferir identidade bancária; total de descrições genéricas/ausentes separado.
 - [ ] P26.5 Painel inicial com indicadores financeiros personalizáveis dentro dos cartões existentes.
 - [ ] P26.6 Atalhos de teclado no PC, preservando edição e acessibilidade.
 
-As 24 propostas acima estão aprovadas para inclusão no roadmap. Implementação em ciclos de prioridade; P24.4, P24.6, P25 e P26 continuam planejadas. Qualquer alteração incompatível com V4 será planejada separadamente, sem ativação de V5.
+As 24 propostas acima estão aprovadas para inclusão no roadmap. Implementação em ciclos de prioridade; P24.4 e demais itens de P25 e P26 continuam planejados. Qualquer alteração incompatível com V4 será planejada separadamente, sem ativação de V5.
 
 ### Prioridade 27 — Organização financeira e fechamento seletivo (solicitação 22/12/2026)
 

@@ -1076,6 +1076,23 @@ await check('P23: saldo diário opcional, persistência local e cálculos preser
   assert(run('JSON.stringify(db)')===before,'preferência visual alterou registros');
   run("localStorage.removeItem(txnDailyBalanceKey)");
 });
+await check('P24.6/P25/P26: sugestões explícitas e inteligência financeira sem alterações automáticas',async()=>{
+  run("closeSheet(true);db=defaultDB();db.transactions=['2025-01-01','2025-02-01','2025-03-01'].map((date,i)=>({id:'history-'+i,type:'expense',accountId:'acc-bank',categoryId:'cat-food',amount:100,date,note:'Mercado QA'}));db.transactions.push({id:'reclass-target',type:'expense',accountId:'acc-bank',categoryId:'cat-shop',amount:200,date:'2025-03-02',note:'Mercado QA'});saveDB();Object.assign(financialInsightView,{month:'2025-03',account:'',category:'',alert:'all',limit:50});state.finTab='inteligencia';switchTab('finance');renderFinance()");
+  const before=run('JSON.stringify(db)');
+  assert($$('.intel-patterns').length===2,'análises de gastos ausentes');
+  $('[data-intel-reclass]').click();
+  assert($$('[data-reclass-index]').length===1&&$('#reclass-confirm').disabled,'seleção explícita ausente');
+  assert(run('JSON.stringify(db)')===before,'sugestão alterou registro');
+  const checkbox=$('[data-reclass-index]');checkbox.checked=true;checkbox.dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert(!$('#reclass-confirm').disabled,'não permite confirmar selecionada');
+  const proto=window.Storage.prototype,original=proto.setItem;
+  try{proto.setItem=function(k,v){if(k==='vidaplus.v2')throw new Error('storage unavailable');return original.call(this,k,v);};$('#reclass-confirm').click();
+    assert(run('JSON.stringify(db)')===before&&$('#reclass-confirm'),'falha deixou mudança parcial');
+  }finally{proto.setItem=original;}
+  $('#reclass-confirm').click();
+  assert(run("db.transactions.find(t=>t.id==='reclass-target').categoryId==='cat-food' && db.transactions.find(t=>t.id==='reclass-target').amount===200 && db.transactions.length===4"),'reclassificação incorreta');
+  run("closeSheet(true)");
+});
 let fail = 0;
 for (const r of results) {
   if (!r.ok) fail++;
