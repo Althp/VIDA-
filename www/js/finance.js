@@ -900,7 +900,7 @@ function txnListHTML() {
       ${g.items.length?`<div class="txn-list-card">${g.items.map(t=>txnRowHTML(t,ledger?.after.get(t.id))).join('')}</div>`:'<p class="hint txn-no-movement">Sem movimentação registrada.</p>'}
     </div>`;
   }).join('');
-  return periodHTML + summary + (html||('<div class="card"><p class="hint">Nenhum lançamento corresponde ao período e aos filtros.</p>'+(filtered?'<button class="btn ghost small" type="button" data-txn-clear>Limpar filtros</button>':'')+'</div>')) + moreDays + (visible.length < list.length ? `<div class="txn-more"><p class="hint" role="status">Exibindo ${visible.length} de ${list.length}</p><button class="btn ghost block" type="button" data-txn-more>Mostrar mais lançamentos</button></div>` : '');
+  return periodHTML + summary + (html||('<div class="card"><p class="hint">Nenhum lançamento corresponde aos filtros.</p>'+(filtered?'<button class="btn ghost small" type="button" data-txn-clear>Limpar filtros</button>':'')+'</div>')) + moreDays + (visible.length < list.length ? `<div class="txn-more"><p class="hint" role="status">Exibindo ${visible.length} de ${list.length}</p><button class="btn ghost block" type="button" data-txn-more>Mostrar mais lançamentos</button></div>` : '');
 }
 
 function txnPeriodHTML() {

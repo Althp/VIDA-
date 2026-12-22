@@ -32,7 +32,7 @@ const INTEGRITY = {
   "./js/core.js": "cd752717f9de6a0f1ff7bbdc830666a636bf10ea758602d245432009eca08c14",
   "./js/operational-form-plan.js": "1948ec2a6aa4f68ffbd99e3b1ac3816d400b1a20e2c1ad5ad4ec583d88c9d7e5",
   "./js/transaction-form-plan.js": "67bd8f86658b1062a008bf7f7548ad53cd441f776da0f02e544806e491a203d8",
-  "./js/finance.js": "c714d55954aaeb51708c637d4de9e4ba497499538732f1dfc977b7bad4ddc03b",
+  "./js/finance.js": "4b6a68f886ac52ff107797e4892b40781d3a43ee55ea11580fc8bf23330f62e1",
   "./js/financial-insights.js": "458d051d43c867bdd71843014671e0ec642852d9addde67c6f2a35e5ae567b13",
   "./js/agenda.js": "46a526e85b1edb1e5293c02f5ec5eb90f933eb7d1e4c48570afc22c8b111032a",
   "./js/tasks.js": "b852192cbf610031507b97b9e7a099948c104a0e33a6cf20a1e072829811c7c7",
