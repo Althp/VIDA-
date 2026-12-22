@@ -453,7 +453,7 @@ Aprovada pelo proprietário em 22/12/2026. Primeiro ciclo das 24 melhorias propo
 ### Prioridade 25 — Controle financeiro e compromissos (planejada)
 
 - [ ] P25.1 Estornos e reembolsos vinculados ao lançamento original, sem duplicar despesas.
-- [ ] P25.2 Painel de parcelas futuras e comprometimento mensal.
+- [x] P25.2 Candidata 1.10.16: painel de parcelas futuras registradas em Projeção, totais por mês/conta, despesas e receitas separadas, cartão distinguido das demais contas; sem inferir parcelas, vencimentos ou pagamentos.
 - [ ] P25.3 Contas avulsas a pagar e receber, separadas de lançamentos efetivos.
 - [ ] P25.4 Central de cobranças em atraso, pendências e baixas parciais.
 - [x] P25.5 Candidata 1.10.15: primeira data de caixa negativo previsto dentro de 30 dias, distinta da data do saldo mínimo; agregação líquida por dia, sem cartão/investimento e sem inferir saldo bancário.
@@ -462,7 +462,7 @@ Aprovada pelo proprietário em 22/12/2026. Primeiro ciclo das 24 melhorias propo
 ### Prioridade 26 — Relatórios e experiência (planejada)
 
 - [ ] P26.1 Relatório de evolução patrimonial registrada.
-- [ ] P26.2 Comparador por períodos personalizados equivalentes.
+- [x] P26.2 Candidata 1.10.16: comparador de períodos personalizados inclusivos de 1 a 366 dias, duração equivalente, sem sobreposição, filtros de conta/categoria e transferências neutras.
 - [x] P26.3 Candidata 1.10.15: gastos registrados por dia da semana, dentro dos filtros da inteligência.
 - [x] P26.4 Candidata 1.10.15: dez maiores grupos de despesas por descrição normalizada, sem inferir identidade bancária; total de descrições genéricas/ausentes separado.
 - [ ] P26.5 Painel inicial com indicadores financeiros personalizáveis dentro dos cartões existentes.

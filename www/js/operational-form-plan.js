@@ -266,3 +266,41 @@ globalThis.VidaBulkEditV4=Object.freeze((()=>{
   }
   return {eligible,plan};
 })());
+
+// P25.2: parcelas já registradas no V4; não infere pagamentos, faturas ou parcelas ausentes.
+globalThis.VidaInstallmentsReportV4=Object.freeze((()=>{
+  const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+  const add=(a,b)=>{if(!Number.isSafeInteger(a+b))throw Error('Total de parcelas fora do limite seguro');return a+b;};
+  const totals=()=>({expense:0,income:0,creditExpense:0,otherExpense:0,count:0});
+  function accumulate(target,t,a){
+    target[t.type]=add(target[t.type],t.amount);target.count++;
+    if(t.type==='expense'){const key=a.type==='credit'?'creditExpense':'otherExpense';target[key]=add(target[key],t.amount);}
+  }
+  function report(db,today,accountId=''){
+    if(!validDate(today))throw Error('Data de referência inválida');
+    const accounts=new Map(),ids=new Map(),slots=new Map();
+    for(const a of db.accounts){if(accounts.has(a.id))accounts.set(a.id,null);else accounts.set(a.id,a);}
+    if(accountId&&!accounts.get(accountId))throw Error('Conta não encontrada');
+    for(const t of db.transactions){
+      ids.set(t.id,(ids.get(t.id)||0)+1);
+      if(t.installment?.group&&Number.isInteger(t.installment.index)){
+        const key=JSON.stringify([t.installment.group,t.installment.index]);slots.set(key,(slots.get(key)||0)+1);
+      }
+    }
+    const summary=totals(),months=new Map(),rows=[];let excluded=0;
+    for(const t of db.transactions){
+      if(!t.installment||accountId&&t.accountId!==accountId||validDate(t.date)&&t.date<=today)continue;
+      const i=t.installment,a=accounts.get(t.accountId),slot=JSON.stringify([i.group,i.index]);
+      if(!validDate(t.date)||typeof t.id!=='string'||!t.id||ids.get(t.id)!==1||!a||
+          !['expense','income'].includes(t.type)||!Number.isSafeInteger(t.amount)||t.amount<=0||
+          typeof i.group!=='string'||!i.group||!Number.isInteger(i.index)||!Number.isInteger(i.total)||i.total<2||i.index<1||i.index>i.total||
+          slots.get(slot)!==1||t.ruleId||t.occurrenceDate||t.toAccountId){excluded++;continue;}
+      const month=t.date.slice(0,7);
+      if(!months.has(month))months.set(month,{month,...totals()});
+      accumulate(summary,t,a);accumulate(months.get(month),t,a);
+      rows.push({...t,installment:{...i}});
+    }
+    return {today,accountId,summary,months:[...months.values()].sort((a,b)=>a.month.localeCompare(b.month)),rows:rows.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id)),excluded};
+  }
+  return {report};
+})());

@@ -226,6 +226,7 @@ function onFinanceClick(e) {
   const closeSave = e.target.closest('[data-close-save]');
   if (closeSave) { saveDailyClosing(); return; }
 
+  if(!ISOLATED_V5_APP&&e.target.closest('[data-projection-installments]')){openFutureInstallmentsSheet();return;}
   const horizon = e.target.closest('[data-projection-days]');
   if (horizon) {
     state.projectionDays = Number(horizon.dataset.projectionDays) === 90 ? 90 : 30;
@@ -589,6 +590,44 @@ function projectionChart(data) {
   </div>`;
 }
 
+
+function openFutureInstallmentsSheet(){
+  if(ISOLATED_V5_APP)return;
+  openSheet(`${sheetHead('Parcelas futuras')}
+    <p class="hint">A partir de amanhã, apenas parcelas já cadastradas. A data é a do lançamento, não necessariamente vencimento de fatura nem pagamento confirmado. Valores já incluídos na projeção; não somar novamente.</p>
+    <label class="field-label">Conta<select class="input" id="installment-account"><option value="">Todas as contas</option>${accountOptionsHTML('')}</select></label>
+    <div id="installment-summary"></div>
+    <label class="field-label">Mês do detalhamento<select class="input" id="installment-month"></select></label>
+    <div id="installment-rows"></div>
+    <button type="button" class="btn ghost block" id="installment-more" hidden>Ver mais parcelas</button>`,{onMount(sh){
+      const q=id=>sh.querySelector(id);
+      let report,limit=50;
+      const drawRows=()=>{
+        const month=q('#installment-month').value;
+        const rows=report.rows.filter(t=>!month||t.date.slice(0,7)===month);
+        q('#installment-rows').innerHTML=rows.slice(0,limit).map(t=>`<button type="button" class="intel-detail-row" data-installment-open="${esc(t.id)}"><span><strong>${esc(t.note||catDisplay(t.categoryId,t.type).name)}</strong><small>${esc(displayDateBR(t.date))} · ${esc(accountLabel(t.accountId))} · Parcela ${t.installment.index}/${t.installment.total}</small></span><b class="${t.type==='expense'?'neg':'pos'}">${esc(fmtMoney(t.amount))}</b></button>`).join('')||'<p class="hint">Nenhuma parcela futura neste filtro.</p>';
+        q('#installment-more').hidden=rows.length<=limit;
+      };
+      const redraw=()=>{
+        try {
+          report=VidaInstallmentsReportV4.report(db,todayISO(),q('#installment-account').value);
+          const r=report,old=q('#installment-month').value;
+          q('#installment-summary').innerHTML=`<div class="intel-metrics"><div class="intel-metric"><small>Parcelas a pagar</small><b>${esc(fmtMoney(r.summary.expense))}</b></div><div class="intel-metric"><small>Parcelas a receber</small><b>${esc(fmtMoney(r.summary.income))}</b></div><div class="intel-metric"><small>Compras em cartão</small><b>${esc(fmtMoney(r.summary.creditExpense))}</b></div><div class="intel-metric"><small>Demais contas</small><b>${esc(fmtMoney(r.summary.otherExpense))}</b></div></div>
+          <p class="hint">${r.summary.count} parcela(s) futura(s).${r.excluded?' '+r.excluded+' registro(s) inconsistente(s) excluído(s); revise o histórico.':''}</p>
+          <details class="intel-patterns" open><summary>Comprometimento mensal</summary><div class="installment-month-list">${r.months.map(m=>`<div class="list-row"><div><strong>${esc(monthLabel(m.month))}</strong><div class="row-sub">${m.count} parcela(s) · A receber: ${esc(fmtMoney(m.income))}</div></div><b class="neg">${esc(fmtMoney(m.expense))}</b></div>`).join('')||'<p class="hint">Nenhuma parcela futura registrada.</p>'}</div></details>`;
+          q('#installment-month').innerHTML='<option value="">Todos os meses</option>'+r.months.map(m=>`<option value="${esc(m.month)}">${esc(monthLabel(m.month))}</option>`).join('');
+          q('#installment-month').value=r.months.some(m=>m.month===old)?old:'';limit=50;drawRows();
+        }catch(e){q('#installment-summary').textContent=e.message;q('#installment-month').innerHTML='';q('#installment-rows').innerHTML='';q('#installment-more').hidden=true;report=null;}
+      };
+      sh.addEventListener('change',e=>{if(e.target.id==='installment-account')redraw();if(e.target.id==='installment-month'&&report){limit=50;drawRows();}});
+      q('#installment-more').onclick=()=>{if(report){limit+=50;drawRows();}};
+      sh.addEventListener('click',e=>{const b=e.target.closest('[data-installment-open]');if(!b||!report)return;
+        if(!report.rows.some(t=>t.id===b.dataset.installmentOpen)||db.transactions.filter(t=>t.id===b.dataset.installmentOpen).length!==1){toast('Parcela alterada. Reabra o painel.');return;}
+        closeSheet(true);openTransactionSheet({id:b.dataset.installmentOpen});
+      });redraw();
+    }});
+}
+
 function finCashProjectionHTML() {
   const days = state.projectionDays === 90 ? 90 : 30;
   const data = cashProjection(days);
@@ -628,6 +667,7 @@ function finCashProjectionHTML() {
         <div><span>Menor saldo previsto</span><b class="${data.lowest.total < 0 ? 'neg' : ''}">${esc(fmtMoney(data.lowest.total))}</b><small>${esc(humanDate(data.lowest.date))}</small></div>
       </div>
       ${projectionChart(data)}
+      ${!ISOLATED_V5_APP?'<button type="button" class="btn ghost block" data-projection-installments>Parcelas futuras</button>':''}
     </section>
     <section class="card projection-accounts-card">
       <div class="section-head"><h3 class="section-title">${icon('wallet')}Saldo estimado por conta</h3></div>

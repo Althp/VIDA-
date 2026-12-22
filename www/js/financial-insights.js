@@ -365,6 +365,45 @@ function insightSpendingPatternsHTML(report){
     <details class="intel-patterns"><summary>Maiores gastos por descrição</summary><p class="hint">Agrupados pela descrição normalizada, não por identificação bancária do estabelecimento. Até 10 grupos; descrições genéricas ou ausentes: ${esc(fmtMoney(patterns.unnamed))}.</p><div class="intel-list">${patterns.ranked.slice(0,10).map(g=>`<div><strong>${esc(g.name)}</strong><small>${g.count} lançamento(s)</small><b>${esc(fmtMoney(g.total))}</b></div>`).join('')||'<p class="hint">Nenhuma descrição específica disponível.</p>'}</div></details>`;
 }
 
+
+// P26.2: intervalos inclusivos de igual duração, sem inferir valores fora dos registros.
+function insightComparePeriods(input,today=todayISO()){
+  const {from,to,previousFrom}=input;
+  if(![from,to,previousFrom,today].every(isValidDateISO)||from>to||to>today)throw Error('Informe datas válidas até hoje.');
+  const duration=dayDiff(to,from)+1;
+  if(!Number.isInteger(duration)||duration<1||duration>366)throw Error('Escolha um intervalo de 1 a 366 dias.');
+  const previousTo=addDays(previousFrom,duration-1);
+  if(!isValidDateISO(previousTo)||previousTo>=from)throw Error('O período comparado deve terminar antes do período principal.');
+  const f=insightFilter(input,today);
+  const current=insightTotals(insightRows(from,to,f)),previous=insightTotals(insightRows(previousFrom,previousTo,f));
+  const metrics=['income','expense','net'].map(key=>({key,current:current[key],previous:previous[key],...insightChange(current[key],previous[key])}));
+  return {from,to,previousFrom,previousTo,duration,current,previous,metrics,account:f.account,category:f.category,
+    quality:Object.values(financeIntegrityReport()).some(n=>n>0)||possibleLegacyCardPayments().length>0};
+}
+function openInsightPeriodComparison(){
+  if(ISOLATED_V5_APP)return;
+  const f=insightFilter(financialInsightView),duration=dayDiff(f.to,f.from)+1,defaultStart=addDays(f.from,-duration);
+  openSheet(`${sheetHead('Comparar períodos')}
+    <p class="hint">Compare dois períodos anteriores ou atuais de igual duração (1–366 dias), sem sobreposição. Filtros de conta/categoria do painel permanecem aplicados. Transferências não compõem receitas ou despesas.</p>
+    <label class="field-label">Início do período principal<input class="input" id="intel-compare-from" type="date" value="${esc(f.from)}" max="${todayISO()}"></label>
+    <label class="field-label">Fim do período principal<input class="input" id="intel-compare-to" type="date" value="${esc(f.to)}" max="${todayISO()}"></label>
+    <label class="field-label">Início do período anterior equivalente<input class="input" id="intel-compare-prior" type="date" value="${esc(defaultStart)}"></label>
+    <button class="btn primary block" type="button" id="intel-compare-apply">Comparar</button>
+    <div id="intel-compare-result" aria-live="polite"></div>`,{onMount(sh){
+      const q=id=>sh.querySelector(id),labels={income:'Receitas',expense:'Despesas',net:'Resultado'};
+      const render=()=>{
+        try{
+          const r=insightComparePeriods({...financialInsightView,from:q('#intel-compare-from').value,to:q('#intel-compare-to').value,previousFrom:q('#intel-compare-prior').value});
+          q('#intel-compare-result').innerHTML=`<p class="hint">${r.duration} dia(s) por período · ${esc(displayDateBR(r.from))} a ${esc(displayDateBR(r.to))} ↔ ${esc(displayDateBR(r.previousFrom))} a ${esc(displayDateBR(r.previousTo))}</p>
+            ${r.quality?'<p class="intel-warning">Há registros inconsistentes ou possíveis duplicidades de fatura; resultados podem estar incompletos.</p>':''}
+            <div class="intel-list">${r.metrics.map(m=>`<div><strong>${labels[m.key]}</strong><b>${esc(fmtMoney(m.current))}</b><small>Anterior: ${esc(fmtMoney(m.previous))}</small><small>Diferença: ${esc(insightSignedMoney(m.delta))}${m.percent===null||m.key==='net'?'':' · '+(m.percent>0?'+':'')+m.percent+'%'}</small></div>`).join('')}</div>`;
+        }catch(e){q('#intel-compare-result').textContent=e.message;}
+      };
+      sh.addEventListener('input',e=>{if(e.target.matches('#intel-compare-from,#intel-compare-to,#intel-compare-prior'))q('#intel-compare-result').textContent='Aplique as datas para recalcular.';});
+      q('#intel-compare-apply').onclick=render;render();
+    }});
+}
+
 function finIntelligenceHTML() {
   try {
     const r=financialInsightReport(financialInsightView), f=r.filter, b=r.balances;
@@ -372,7 +411,7 @@ function finIntelligenceHTML() {
     const filters='<div class="intel-filters"><label class="intel-field" for="intel-month"><span>Período · '+esc(monthLabel(f.month))+'</span><input id="intel-month" lang="pt-BR" type="month" value="'+esc(f.month)+'" max="'+esc(currentMonth())+'"></label>'+
       insightSelect('intel-account','Conta',[['','Todas as contas'],...db.accounts.map(a=>[a.id,a.name])],f.account)+
       insightSelect('intel-category','Categoria',[['','Todas as categorias'],...db.categories.map(c=>[c.id,c.name+(c.type==='income'?' · Receita':' · Despesa')])],f.category)+'</div>'+
-      '<div class="intel-actions"><button type="button" class="btn ghost small" data-intel-month="-1">Mês anterior</button><button type="button" class="btn ghost small" data-intel-month="1"'+(f.month===currentMonth()?' disabled':'')+'>Próximo mês</button><button type="button" class="btn ghost small" data-intel-reset>Limpar filtros</button></div>';
+      '<div class="intel-actions"><button type="button" class="btn ghost small" data-intel-month="-1">Mês anterior</button><button type="button" class="btn ghost small" data-intel-month="1"'+(f.month===currentMonth()?' disabled':'')+'>Próximo mês</button><button type="button" class="btn ghost small" data-intel-reset>Limpar filtros</button><button type="button" class="btn ghost small" data-intel-compare>Comparar períodos</button></div>';
     const info='Período: '+displayDateBR(f.from)+' a '+displayDateBR(f.to)+' · anterior: '+displayDateBR(f.prevFrom)+' a '+displayDateBR(f.prevTo)+'.';
     const value=b?fmtMoney(b.net):'Indisponível';
     const delta=b&&r.before?insightSignedMoney(insightSum([b.net,-r.before.net])):'Não disponível';
@@ -393,8 +432,9 @@ function finIntelligenceHTML() {
 }
 function insightFinanceClick(event) {
   if(ISOLATED_V5_APP||state.finTab!=='inteligencia')return false;
-  const target=event.target.closest('[data-intel-month],[data-intel-category],[data-intel-more],[data-intel-reset],[data-intel-export],[data-intel-reclass]');
+  const target=event.target.closest('[data-intel-month],[data-intel-category],[data-intel-more],[data-intel-reset],[data-intel-export],[data-intel-reclass],[data-intel-compare]');
   if(!target)return false;
+  if(target.hasAttribute('data-intel-compare')){openInsightPeriodComparison();return true;}
   if(target.hasAttribute('data-intel-reclass')){openReclassificationSheet();return true;}
   if(target.hasAttribute('data-intel-export')){exportFinancialInsightCSV();return true;}
   if(target.hasAttribute('data-intel-more')) {

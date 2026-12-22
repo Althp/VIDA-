@@ -48,3 +48,22 @@ test('duplicate IDs, corrupt amount and invalid dates do not present exact balan
    const d=db();d.transactions.push(bad);assert.equal(L.calculate(d,['2026-12-03']).daily.get('2026-12-03').valid,false);
  }
 });
+
+test('P25.2 future installments group exact cents by month and account; no inferred rows or duplicate positions',()=>{
+ const d=db();d.transactions=[
+  {id:'past',date:'2026-12-01',type:'expense',accountId:'a',amount:111,installment:{group:'g',index:1,total:3}},
+  {id:'part2',date:'2027-01-01',type:'expense',accountId:'a',amount:112,installment:{group:'g',index:2,total:3}},
+  {id:'part3',date:'2027-02-01',type:'expense',accountId:'a',amount:113,installment:{group:'g',index:3,total:3}},
+  {id:'cardpart',date:'2027-01-02',type:'expense',accountId:'c',amount:2000,installment:{group:'card',index:2,total:4}},
+  {id:'income',date:'2027-01-05',type:'income',accountId:'b',amount:500,installment:{group:'income',index:2,total:2}},
+  {id:'regular',date:'2027-01-06',type:'expense',accountId:'a',amount:900},
+  {id:'dup1',date:'2027-01-10',type:'expense',accountId:'a',amount:900,installment:{group:'dup',index:1,total:2}},
+  {id:'dup2',date:'2027-02-10',type:'expense',accountId:'a',amount:900,installment:{group:'dup',index:1,total:2}},
+  {id:'invalid',date:'2027-02-30',type:'expense',accountId:'a',amount:900,installment:{group:'bad',index:2,total:2}}
+ ];const raw=JSON.stringify(d),R=ctx.VidaInstallmentsReportV4,r=R.report(d,'2026-12-22');
+ assert.deepEqual(JSON.parse(JSON.stringify(r.summary)),{expense:2225,income:500,creditExpense:2000,otherExpense:225,count:4});
+ assert.equal(r.months.length,2);assert.equal(r.months[0].expense,2112);assert.equal(r.months[1].expense,113);
+ assert.equal(r.excluded,3);assert.equal(R.report(d,'2026-12-22','c').summary.expense,2000);
+ assert.equal(R.report(d,'2027-01-01','a').summary.expense,113);assert.equal(JSON.stringify(d),raw);
+ assert.throws(()=>R.report(d,'2026-12-22','missing'));
+});
