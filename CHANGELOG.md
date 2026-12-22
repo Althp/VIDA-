@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.11 — Fechamento seletivo e filtros salvos (candidata V4)
+
+- Fechamento por conta: informe somente os saldos desejados; vazio preserva o registro anterior, zero explícito é legítimo e saldos negativos são aceitos. Estado parcial e complementação posterior.
+- Filtros salvos no dispositivo: tipo, conta, categoria, busca, período e dias sem movimento; sem alteração de registros.
+- Roadmap P27 adiciona navegação financeira compacta, preferências de frequência por conta e filtros de fechamento. Nenhuma função removida. V4 mantido e V5 desativado.
+
 ## 1.10.10 — Produtividade no lançamento (candidata V4)
 
 - Duplicação revisável de despesas e receitas simples com data de hoje, sem copiar IDs, vínculos ou metadados. Exclui parcelas, recorrências, cartões e transferências.

@@ -440,13 +440,13 @@ Aprovada pelo proprietário em 22/12/2026. Primeiro ciclo das 24 melhorias propo
 - Critérios de aceite: transferências internas, datas futuras, conta/cartão, busca/categoria, filtros, paginação, dias vazios, saldo negativo, ordem intradiária determinística, conferência parcial e falha de gravação. Nenhum saldo real é inferido.
 - Status: publicada pelo PR #68 em 22/12/2026, CI e deploy aprovados; validação física pendente.
 
-### Prioridade 24 — Produtividade no lançamento (candidata parcial 1.10.10)
+### Prioridade 24 — Produtividade no lançamento (1.10.10 e candidata parcial 1.10.11)
 
 - [x] P24.1 Duplicar despesas e receitas simples de contas não crédito, sempre como novo registro revisável com data de hoje; transferências, parcelas, cartões e recorrências ficam fora deste primeiro escopo.
 - [ ] P24.2 Edição em massa de categoria, conta e data, prévia de mudanças e confirmação atômica.
 - [x] P24.3 Modelos favoritos fixados no dispositivo, com até seis atalhos no menu Adicionar; sem gravação automática.
 - [ ] P24.4 Rascunhos automáticos locais, descartáveis e recuperáveis sem gravar movimentações.
-- [ ] P24.5 Filtros favoritos do extrato.
+- [x] P24.5 Filtros favoritos do extrato: persistência local, tipo, busca, conta, categoria, período e dias vazios; uso revisável sem alterar os registros. Candidata 1.10.11.
 - [ ] P24.6 Reclassificação inteligente do histórico, apenas mediante revisão explícita.
 
 ### Prioridade 25 — Controle financeiro e compromissos (planejada)
@@ -467,7 +467,15 @@ Aprovada pelo proprietário em 22/12/2026. Primeiro ciclo das 24 melhorias propo
 - [ ] P26.5 Painel inicial com indicadores financeiros personalizáveis dentro dos cartões existentes.
 - [ ] P26.6 Atalhos de teclado no PC, preservando edição e acessibilidade.
 
-As 24 propostas acima estão aprovadas para inclusão no roadmap. Implementação em ciclos de prioridade; as 18 restantes não foram iniciadas neste PR. Qualquer alteração incompatível com V4 será planejada separadamente, sem ativação de V5.
+As 24 propostas acima estão aprovadas para inclusão no roadmap. Implementação em ciclos de prioridade; P24.2, P24.4, P24.6, P25 e P26 continuam planejadas. Qualquer alteração incompatível com V4 será planejada separadamente, sem ativação de V5.
+
+### Prioridade 27 — Organização financeira e fechamento seletivo (solicitação 22/12/2026)
+
+- [x] P27.1 Fechamento diário seletivo: preencher somente as contas desejadas, aceitar zero e saldos negativos explícitos, preservar registros anteriores se o campo estiver vazio, informar quantidade de contas registradas e permitir completar depois. Não criar ajustes ou lançamentos. Candidata 1.10.11, publicação condicionada ao CI e aprovação.
+- [ ] P27.2 Preferências por conta: definir quais contas são normalmente conferidas e frequência de conferência (diária, semanal, mensal ou manual), sem excluir contas, mudar saldo, fabricar fechamento nem omitir pendências sem explicação.
+- [ ] P27.3 Organizar todas as seções financeiras por frequência de uso e finalidade: Resumo, Transações, Recorrências e Fechamentos em acesso direto; Planejamento (Orçamentos, Metas e Projeção), Análise (Inteligência e Revisão) em navegação compacta. Preservar atalhos, relatórios, configurações, acessibilidade por teclado e caminhos no iPhone. Nenhuma funcionalidade removida.
+- [ ] P27.4 Filtros do fechamento: pendentes, registradas, divergentes e todas; histórico por conta/data e conferências parciais claramente diferenciadas de conferência completa. Testar contas novas e removidas, zero, negativo, campos vazios, erros e falha de gravação.
+- Critérios: manter schema V4, sincronização, registros e migração V5 desativada. Preferências não podem alterar a contabilidade.
 
 ### Prioridade 22 — Gerenciamento de dispositivos (candidata 1.10.6)
 - Sessão temporária explícita antes do login; escritor independente, confirmação remota e não contagem entre permanentes; consulta sem alterações já cobertas evita novo arquivo.

@@ -75,3 +75,22 @@ test('favorite models are device-local, reject stale ids, and do not mutate fina
  ctx.ISOLATED_V5_APP=true;
  assert.equal(ctx.toggleFavoriteTemplate('a'),false);
 });
+test('saved transaction filters validate ranges and stale references without altering financial data',()=>{
+ const {ctx,data,storage}=financeContext(),original=JSON.stringify(data);
+ ctx.isValidDateISO=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
+ ctx.state={txnSearch:'original'};
+ const filter={name:'Banco',type:'expense',search:'energia',accountId:'bank',categoryId:'power',from:'2026-12-01',to:'2026-12-15',emptyDays:true};
+ assert.equal(ctx.applyFavoriteFilter({...filter,accountId:'missing'}),false);
+ assert.equal(ctx.state.txnSearch,'original');
+ assert.equal(ctx.applyFavoriteFilter({...filter,from:'2026-12-31'}),false);
+ assert.equal(ctx.applyFavoriteFilter({...filter,to:''}),false);
+ assert.equal(ctx.persistFavoriteFilters([filter]),true);
+ assert.deepEqual(plain(ctx.readFavoriteFilters()),[filter]);
+ assert.equal(ctx.applyFavoriteFilter(ctx.readFavoriteFilters()[0]),true);
+ assert.equal(ctx.state.txnAccount,'bank');assert.equal(ctx.state.txnCategory,'power');
+ assert.equal(ctx.state.txnFrom,'2026-12-01');assert.equal(ctx.state.txnDayLimit,31);
+ assert.equal(JSON.stringify(data),original);
+ storage.set('vidaplus.favorite-txn-filters.v1','[null,{"name":"incomplete"}]');
+ assert.deepEqual(plain(ctx.readFavoriteFilters()),[]);
+ ctx.ISOLATED_V5_APP=true;assert.equal(ctx.applyFavoriteFilter(filter),false);
+});
