@@ -62,7 +62,18 @@ try{
           }
           if(tab==='finance'){
             for(const sub of ['resumo','transacoes','fechamentos','metas','projecao','inteligencia','orcamentos','recorrencias','revisao']){
-              await page.locator('#fin-tab-'+sub).click();
+              const direct=page.locator('#fin-tab-'+sub);
+              if(await direct.count())await direct.click();
+              else {
+                await page.locator('[data-fin-more]').click();
+                assert.equal(await page.locator('[data-fin-section]').count(),6);
+                if(sub==='metas')await snap(theme+'-fin-more');
+                await page.locator('[data-fin-section="'+sub+'"]').click();
+              }
+              assert.equal(await page.locator('#fin-tab-'+sub).getAttribute('aria-selected'),'true');
+              const more=await page.locator('[data-fin-more]').boundingBox();
+              assert.ok(more&&more.x>=0&&more.x+more.width<=width+1,'Mais fora da tela');
+              assert.ok(await page.locator('#fin-seg [role="tab"]').count()<=5,'navegação não compacta');
               assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),width+' '+theme+' '+sub+' overflow');
               if(sub==='resumo'&&width>=1280&&!touch){
                 const b=await page.locator('.summary-paired').evaluateAll(els=>els.map(e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,col:getComputedStyle(e).gridColumn};}));
