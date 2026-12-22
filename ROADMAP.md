@@ -472,9 +472,9 @@ As 24 propostas acima estão aprovadas para inclusão no roadmap. Implementaçã
 ### Prioridade 27 — Organização financeira e fechamento seletivo (solicitação 22/12/2026)
 
 - [x] P27.1 Fechamento diário seletivo: preencher somente as contas desejadas, aceitar zero e saldos negativos explícitos, preservar registros anteriores se o campo estiver vazio, informar quantidade de contas registradas e permitir completar depois. Não criar ajustes ou lançamentos. Candidata 1.10.11, publicação condicionada ao CI e aprovação.
-- [ ] P27.2 Preferências por conta: definir quais contas são normalmente conferidas e frequência de conferência (diária, semanal, mensal ou manual), sem excluir contas, mudar saldo, fabricar fechamento nem omitir pendências sem explicação.
+- [x] P27.2 Candidata 1.10.13: Preferências por conta: definir quais contas são normalmente conferidas e frequência de conferência (diária, semanal, mensal ou manual), sem excluir contas, mudar saldo, fabricar fechamento nem omitir pendências sem explicação. Preferências locais por dispositivo, dia da semana e do mês configuráveis; contas novas diárias, manual fora da programação.
 - [x] P27.3 Candidata 1.10.12: organizar todas as seções financeiras por frequência de uso e finalidade: Resumo, Transações, Recorrências e Fechamentos em acesso direto; Planejamento (Orçamentos, Metas e Projeção), Análise (Inteligência e Revisão) em navegação compacta. Preservar atalhos, relatórios, configurações, acessibilidade por teclado e caminhos no iPhone. Nenhuma funcionalidade removida.
-- [ ] P27.4 Filtros do fechamento: pendentes, registradas, divergentes e todas; histórico por conta/data e conferências parciais claramente diferenciadas de conferência completa. Testar contas novas e removidas, zero, negativo, campos vazios, erros e falha de gravação.
+- [x] P27.4 Candidata 1.10.13: Filtros do fechamento: pendentes, registradas, divergentes e todas; histórico por conta/data e conferências parciais claramente diferenciadas de conferência completa. Testar contas novas e removidas, zero, negativo, campos vazios, erros e falha de gravação.
 - Critérios: manter schema V4, sincronização, registros e migração V5 desativada. Preferências não podem alterar a contabilidade.
 
 ### Prioridade 22 — Gerenciamento de dispositivos (candidata 1.10.6)

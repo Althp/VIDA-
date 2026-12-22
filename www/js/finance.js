@@ -190,7 +190,7 @@ function renderFinBody() {
   else if (state.finTab === 'orcamentos') body.innerHTML = finOrcamentosHTML();
   else if (state.finTab === 'metas') body.innerHTML = finMetasHTML();
   else if (state.finTab === 'projecao') body.innerHTML = finCashProjectionHTML();
-  else body.innerHTML = finClosingsHTML();
+  else { body.innerHTML = finClosingsHTML(); if(!ISOLATED_V5_APP)applyClosingFilter(); }
 }
 
 function onFinanceClick(e) {
@@ -221,6 +221,8 @@ function onFinanceClick(e) {
   if(moreBtn&&!ISOLATED_V5_APP){openFinanceSectionsSheet(moreBtn);return;}
   const tabBtn = e.target.closest('[data-fintab]');
   if (tabBtn) { if (ISOLATED_V5_APP && globalThis.VidaV5Panels?.canNavigate?.()===false) { toast('Salve ou descarte o rascunho primeiro'); return; } const keyboardTab=tabBtn.getAttribute('role')==='tab';state.finTab = tabBtn.dataset.fintab; renderFinance(); if(keyboardTab&&!ISOLATED_V5_APP)document.getElementById('fin-tab-'+state.finTab)?.focus();return; }
+  if(!ISOLATED_V5_APP && e.target.closest('[data-close-preferences]')) { openClosingPreferences(); return; }
+  if(!ISOLATED_V5_APP && e.target.closest('[data-close-history]')) { openClosingHistory(); return; }
   const closeSave = e.target.closest('[data-close-save]');
   if (closeSave) { saveDailyClosing(); return; }
 
@@ -327,6 +329,7 @@ function onFinanceClick(e) {
 
 function onFinanceInput(e) {
   if (!ISOLATED_V5_APP && typeof insightFinanceInput === 'function' && insightFinanceInput(e)) return;
+  if (!ISOLATED_V5_APP && e.target?.id === 'close-filter') { applyClosingFilter(); return; }
   if (e.target && e.target.id === 'fin-close-date') {
     if (!isValidDateISO(e.target.value) || e.target.value > todayISO()) return;
     state.finCloseDate = e.target.value;
@@ -355,11 +358,90 @@ function renderTxnResults() {
   if (list) list.innerHTML = txnListHTML();
 }
 
+
+// Preferências locais: não integram as coleções V4 nem alteram conferências.
+const closingPreferenceKey='vidaplus.closing-preferences.v1';
+const closingFrequencies={daily:'Diária',weekly:'Semanal',monthly:'Mensal',manual:'Manual'};
+const closingWeekdays=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
+function closingPreference(raw){
+  const frequency=Object.hasOwn(closingFrequencies,raw?.frequency)?raw.frequency:'daily';
+  return {frequency,weekday:Number.isInteger(raw?.weekday)&&raw.weekday>=0&&raw.weekday<=6?raw.weekday:1,
+    monthday:Number.isInteger(raw?.monthday)&&raw.monthday>=1&&raw.monthday<=31?raw.monthday:31};
+}
+function readClosingPreferences(){
+  try{const rows=JSON.parse(localStorage.getItem(closingPreferenceKey)||'[]');
+    return new Map(Array.isArray(rows)?rows.filter(r=>Array.isArray(r)&&typeof r[0]==='string').map(([id,p])=>[id,closingPreference(p)]):[]);
+  }catch(_){return new Map();}
+}
+function closingDue(date,p){
+  if(!isValidDateISO(date))return false;
+  const d=new Date(date+'T00:00:00Z');
+  if(p.frequency==='daily')return true;
+  if(p.frequency==='weekly')return d.getUTCDay()===p.weekday;
+  if(p.frequency==='monthly')return d.getUTCDate()===Math.min(p.monthday,daysInMonth(date.slice(0,7)));
+  return false;
+}
+function closingFrequencyLabel(p){
+  return closingFrequencies[p.frequency]+(p.frequency==='weekly'?' · '+closingWeekdays[p.weekday]:p.frequency==='monthly'?' · '+(p.monthday===31?'fim do mês':'dia '+p.monthday):'');
+}
+function applyClosingFilter(){
+  const filter=$('#close-filter');if(!filter)return;
+  const date=state.finCloseDate||todayISO(), prefs=readClosingPreferences(), balances=accountBalancesAt(date);
+  const records=new Map(db.accountClosings.map(r=>[r.id,r]));
+  let visible=0, due=0, dueRecorded=0;
+  for(const row of $$('[data-close-status]')){
+    const id=row.dataset.accountId, p=closingPreference(prefs.get(id)), record=records.get('close:'+date+':'+id);
+    const scheduled=closingDue(date,p), mismatch=!!record&&Number(record.balance)!==balances.get(id);
+    if(scheduled){due++;if(record)dueRecorded++;}
+    row.querySelector('[data-close-frequency]').textContent=closingFrequencyLabel(p)+(scheduled?' · prevista na data':' · fora da programação');
+    row.hidden=!(filter.value==='all'||filter.value==='pending'&&scheduled&&!record||filter.value==='recorded'&&!!record||filter.value==='mismatch'&&mismatch||filter.value==='unscheduled'&&!scheduled&&!record);
+    if(!row.hidden)visible++;
+  }
+  $('#close-filter-status').textContent=dueRecorded+' de '+due+' contas previstas registradas · '+visible+' exibida(s).'+(!visible?' Nenhuma conta neste filtro.':'');
+}
+function openClosingPreferences(){
+  const prefs=readClosingPreferences();
+  openSheet(`${sheetHead('Frequência de conferência')}
+    <p class="hint">Preferências deste dispositivo, aplicadas à data selecionada. Contas novas são diárias; manual não gera pendência. Dias 29–31 são ajustados ao fim de meses mais curtos. Nenhuma conta é fechada automaticamente.</p>
+    <div class="close-account-list">${db.accounts.map(a=>{const p=closingPreference(prefs.get(a.id));return `<div class="close-account" data-close-pref="${esc(a.id)}">
+      <strong>${esc(a.name)}</strong><label class="field-label">Frequência<select class="input" data-pref-frequency>${Object.entries(closingFrequencies).map(([v,l])=>`<option value="${v}" ${p.frequency===v?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label class="field-label" data-pref-week ${p.frequency==='weekly'?'':'hidden'}>Dia da semana<select class="input" data-pref-weekday>${closingWeekdays.map((l,i)=>`<option value="${i}" ${p.weekday===i?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label class="field-label" data-pref-month ${p.frequency==='monthly'?'':'hidden'}>Dia do mês<select class="input" data-pref-monthday>${Array.from({length:31},(_,i)=>`<option value="${i+1}" ${p.monthday===i+1?'selected':''}>${i===30?'Fim do mês':i+1}</option>`).join('')}</select></label></div>`;}).join('')}</div>
+    <button class="btn primary block" type="button" id="close-pref-save">Salvar preferências</button>`,{onMount(sh){
+    sh.addEventListener('change',e=>{if(!e.target.matches('[data-pref-frequency]'))return;const row=e.target.closest('[data-close-pref]');row.querySelector('[data-pref-week]').hidden=e.target.value!=='weekly';row.querySelector('[data-pref-month]').hidden=e.target.value!=='monthly';});
+    sh.querySelector('#close-pref-save').onclick=()=>{
+      const rows=$$('[data-close-pref]',sh).map(row=>[row.dataset.closePref,closingPreference({frequency:row.querySelector('[data-pref-frequency]').value,weekday:Number(row.querySelector('[data-pref-weekday]').value),monthday:Number(row.querySelector('[data-pref-monthday]').value)})]);
+      if(rows.length!==db.accounts.length||rows.some(([id])=>!getAccount(id))){toast('Contas alteradas. Reabra as preferências.');return;}
+      try{localStorage.setItem(closingPreferenceKey,JSON.stringify(rows));}catch(_){toast('Não foi possível salvar neste dispositivo.');return;}
+      closeSheet(true);applyClosingFilter();toast('Preferências salvas neste dispositivo');
+    };
+  }});
+}
+function openClosingHistory(){
+  const month=(state.finCloseDate||todayISO()).slice(0,7);
+  openSheet(`${sheetHead('Histórico de conferências')}
+    <p class="hint">Saldos registrados por data. O saldo calculado e a diferença refletem os lançamentos atuais, não uma fotografia antiga.</p>
+    <label class="field-label">Mês<input class="input" type="month" id="close-history-month" value="${esc(month)}"></label>
+    <label class="field-label">Conta<select class="input" id="close-history-account"><option value="">Todas</option>${db.accounts.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></label>
+    <div id="close-history-rows"></div><button class="btn ghost block" type="button" id="close-history-more" hidden>Ver mais</button>`,{onMount(sh){
+    let limit=30;
+    const render=()=>{
+      const mk=sh.querySelector('#close-history-month').value,id=sh.querySelector('#close-history-account').value;
+      const rows=db.accountClosings.filter(r=>isValidDateISO(r.date)&&r.date.slice(0,7)===mk&&(!id||r.accountId===id)).sort((a,b)=>b.date.localeCompare(a.date)||String(a.accountId).localeCompare(String(b.accountId)));
+      sh.querySelector('#close-history-rows').innerHTML=rows.slice(0,limit).map(r=>{const a=getAccount(r.accountId),expected=a?accountBalanceAt(a,r.date):null;return `<div class="list-row"><div><strong>${esc(a?.name||'Conta removida')}</strong><div class="row-sub">${esc(displayDateBR(r.date))} · ${expected===null?'Calculado indisponível':Number(r.balance)===expected?'Conferido':'Diferença: '+esc(fmtMoney(Number(r.balance)-expected))}</div></div><div><b>${esc(fmtMoney(Number(r.balance)))}</b>${expected===null?'':`<div class="row-sub">Calculado: ${esc(fmtMoney(expected))}</div>`}</div></div>`;}).join('')||'<p class="hint">Nenhuma conferência registrada neste período.</p>';
+      sh.querySelector('#close-history-more').hidden=rows.length<=limit;
+    };
+    sh.addEventListener('change',e=>{if(e.target.matches('#close-history-month,#close-history-account')){limit=30;render();}});
+    sh.querySelector('#close-history-more').onclick=()=>{limit+=30;render();};render();
+  }});
+}
+
 function finClosingsHTML() {
   const date = state.finCloseDate || todayISO();
   const mk = state.finMonth || currentMonth();
   const balances = accountBalancesAt(date);
   const closings = new Map(db.accountClosings.map((record) => [record.id, record]));
+  const prefs = !ISOLATED_V5_APP?readClosingPreferences():new Map();
   const recordedCount = db.accounts.filter(a => closings.has('close:'+date+':'+a.id)).length;
   return `<section class="card close-card daily-close">
     <div class="section-head"><div><p class="eyebrow">Conferência por banco</p><h2>Fechamento diário</h2></div></div>
@@ -367,21 +449,22 @@ function finClosingsHTML() {
     ${!ISOLATED_V5_APP?`<p class="hint" role="status">${recordedCount} de ${db.accounts.length} contas com saldo registrado nesta data · ${recordedCount===db.accounts.length&&db.accounts.length?'Completo':recordedCount?'Parcial':'Pendente'}</p>`:''}
     <label class="field-label" for="fin-close-date">Data da conferência · ${esc(displayDateBR(date))}</label>
     <input class="input" id="fin-close-date" lang="pt-BR" type="date" value="${esc(date)}" max="${todayISO()}">
+    ${!ISOLATED_V5_APP?`<div class="close-toolbar"><label class="field-label">Exibir<select class="input" id="close-filter"><option value="all">Todas as contas</option><option value="pending">Pendentes previstas</option><option value="recorded">Registradas</option><option value="mismatch">Divergentes</option><option value="unscheduled">Fora da programação</option></select></label><button class="btn ghost" type="button" data-close-preferences>Frequência</button><button class="btn ghost" type="button" data-close-history>Histórico</button></div><p class="hint" id="close-filter-status" role="status"></p>`:''}
     <div class="close-account-list">${db.accounts.map((a) => {
       const id = `close:${date}:${a.id}`;
       const record = closings.get(id);
       const expected = balances.get(a.id);
       const actual = record ? Number(record.balance) : null;
       const diff = actual == null ? null : actual - expected;
-      return `<div class="close-account" data-account-id="${esc(a.id)}">
-        <div class="close-account-head"><strong>${esc(a.name)}</strong><span class="row-sub">${esc(accountTypeLabel(a.type))}</span></div>
+      return `<div class="close-account" data-account-id="${esc(a.id)}" ${!ISOLATED_V5_APP?'data-close-status':''}>
+        <div class="close-account-head"><strong>${esc(a.name)}</strong><span class="row-sub">${esc(accountTypeLabel(a.type))}${!ISOLATED_V5_APP?' · <span data-close-frequency>'+esc(closingFrequencyLabel(closingPreference(prefs.get(a.id))))+'</span>':''}</span></div>
         <label class="field-label" for="close-balance-${esc(a.id)}">Saldo real no dia</label>
         <input class="input" id="close-balance-${esc(a.id)}" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${record ? esc(amountToInput(actual)) : ''}" data-close-account="${esc(a.id)}" aria-describedby="close-diff-${esc(a.id)}">
         <div class="close-compare"><span>Saldo calculado: <b>${esc(fmtMoney(expected))}</b></span><span id="close-diff-${esc(a.id)}" aria-live="polite" class="close-diff ${diff == null ? '' : diff === 0 ? 'match' : 'mismatch'}">${diff == null ? (ISOLATED_V5_APP?'Informe o saldo para comparar':'Não conferida') : diff === 0 ? 'Conferido' : `Diferença: ${esc(fmtMoney(diff))}`}</span></div>
       </div>`;
     }).join('')}</div>
     <button class="btn primary block" type="button" data-close-save>${ISOLATED_V5_APP?'Salvar fechamento do dia':'Salvar saldos informados'}</button>
-    ${!ISOLATED_V5_APP?'<p class="hint">Campos vazios não apagam saldos já registrados. Você pode completar o fechamento mais tarde.</p>':''}
+    ${!ISOLATED_V5_APP?'<p class="hint">Campos vazios preservam os saldos anteriores. Salvar inclui os campos preenchidos em todos os filtros, inclusive os ocultos.</p>':''}
     <p class="hint close-note">Uma diferença aponta a conta e o valor a revisar. O app não identifica qual lançamento está faltando sem importar o extrato; nenhum lançamento será criado automaticamente.</p>
   </section>
   <section class="card close-card monthly-close">
@@ -583,7 +666,7 @@ function saveDailyClosing() {
   const entries=inputs.filter(input=>input.value.trim()).map(input=>({input,accountId:input.dataset.closeAccount,balance:parseMoneyField(input.value)}));
   if(!entries.length){toast('Informe o saldo de pelo menos uma conta.');return;}
   const invalid = entries.find((entry) => entry.balance === null);
-  if (invalid) { updateClosingDifference(invalid.input); invalid.input.focus(); toast('Informe um saldo válido nos campos preenchidos.'); return; }
+  if (invalid) { if(!ISOLATED_V5_APP&&$('#close-filter')){$('#close-filter').value='all';applyClosingFilter();} updateClosingDifference(invalid.input); invalid.input.focus(); toast('Informe um saldo válido nos campos preenchidos.'); return; }
   try {
     const commands=ISOLATED_V5_APP?VidaOperationalPlan.closing(db,date,entries,{today:todayISO(),now:Date.now()}):
       VidaLedgerV4.closingCommands(db,date,todayISO(),entries).filter(c=>c.action==='create'||db.accountClosings.find(old=>old.id===c.id)?.balance!==c.record.balance);
