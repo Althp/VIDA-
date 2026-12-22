@@ -201,3 +201,12 @@ test('P26.2 custom equal inclusive periods compare filtered flows including leap
  assert(h.run("(()=>{try{insightComparePeriods({from:'2024-03-01',to:'2024-03-02',previousFrom:'2024-02-29'},'2024-03-02');return false}catch(e){return true}})()"));
  assert.equal(h.run('JSON.stringify(db)'),before);
 });
+
+test('P25.1 refund is a separate credit, V4 sync deduplicates the deterministic ID and keeps link',()=>{
+ const h=harness();h.setup([tx('original','2026-12-01','expense',1000)],[],accounts);
+ h.run("const refundFixture=VidaRefundV4.plan(db,db.transactions[0],{amount:400,date:'2026-12-05',categoryId:'cat-other-in',note:'Reembolso QA'},{today:'2026-12-21',now:1});db=VidaOperationalPlan.apply(db,refundFixture);saveDB()");
+ const r=h.report();assert.equal(r.current.expense,1000);assert.equal(r.current.income,400);assert.equal(r.current.refundIncome,400);assert.equal(r.current.net,-600);
+ const merged=h.json('syncMergeDatabases(JSON.parse(JSON.stringify(db)),JSON.parse(JSON.stringify(db)))');
+ assert.equal(merged.transactions.length,2);assert.equal(merged.transactions.find(t=>t.refundOf)?.refundOf,'original');
+ assert(h.run("(()=>{try{VidaTransactionPlan.plan(db.transactions,{action:'delete',id:'original'});return false}catch(e){return true}})()"));
+});

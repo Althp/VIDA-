@@ -1058,6 +1058,7 @@ function deleteLastTransactionFromText(q, planOnly = false) {
     ? db.transactions.filter((t) => t.installment && t.installment.group === inst.group).sort((a, b) => (a.installment.index || 0) - (b.installment.index || 0))
     : [tx];
   const ids = group.map((t) => t.id);
+  if(!ISOLATED_V5_APP&&db.transactions.some(t=>(ids.includes(t.id)&&t.refundOf)||ids.includes(t.refundOf)))return {text:'Este lançamento tem uma devolução vinculada. Gerencie o vínculo em Finanças antes de excluir.'};
   const commands=planOnly?VidaTransactionPlan.plan(db.transactions,{action:'delete',id:tx.id}).commands:null;
   if(!planOnly){
     const before = JSON.stringify(db);

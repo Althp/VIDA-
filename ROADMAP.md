@@ -452,7 +452,7 @@ Aprovada pelo proprietário em 22/12/2026. Primeiro ciclo das 24 melhorias propo
 
 ### Prioridade 25 — Controle financeiro e compromissos (planejada)
 
-- [ ] P25.1 Estornos e reembolsos vinculados ao lançamento original, sem duplicar despesas.
+- [x] P25.1 Candidata 1.10.17: estorno/reembolso integral ou parcial vinculado à despesa simples efetiva em conta sem cartão; uma devolução por despesa, ID determinístico, crédito na mesma conta, limite do valor original, edição/exclusão controladas e diagnóstico de vínculo inconsistente. Múltiplas devoluções e cartões/parcelas/recorrências ficam para ciclo posterior.
 - [x] P25.2 Candidata 1.10.16: painel de parcelas futuras registradas em Projeção, totais por mês/conta, despesas e receitas separadas, cartão distinguido das demais contas; sem inferir parcelas, vencimentos ou pagamentos.
 - [ ] P25.3 Contas avulsas a pagar e receber, separadas de lançamentos efetivos.
 - [ ] P25.4 Central de cobranças em atraso, pendências e baixas parciais.

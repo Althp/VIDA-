@@ -67,3 +67,22 @@ test('P25.2 future installments group exact cents by month and account; no infer
  assert.equal(R.report(d,'2027-01-01','a').summary.expense,113);assert.equal(JSON.stringify(d),raw);
  assert.throws(()=>R.report(d,'2026-12-22','missing'));
 });
+
+test('P25.1 refund linked to original: preserve expense, credit actual date, deterministic identity and caps',()=>{
+ const d=db();d.categories=[{id:'food',type:'expense'},{id:'other',type:'income'}];
+ d.transactions=[{id:'original',type:'expense',accountId:'a',categoryId:'food',date:'2026-12-01',amount:1000,note:'Compra'}];
+ const R=ctx.VidaRefundV4,source=JSON.parse(JSON.stringify(d.transactions[0])),raw=JSON.stringify(d),draft={amount:400,date:'2026-12-05',categoryId:'other',note:'Reembolso'},opts={today:'2026-12-22',now:1};
+ const cmds=R.plan(d,source,draft,opts),next=P.apply(d,cmds);
+ assert.equal(next.transactions.length,2);assert.deepEqual(JSON.parse(JSON.stringify(next.transactions[0])),source);
+ assert.equal(cmds[0].id,'refund:original');assert.equal(next.transactions[1].refundOf,'original');assert.equal(next.transactions[1].type,'income');
+ assert.equal(L.calculate(next,['2026-12-05'],'a').daily.get('2026-12-05').net,9400);
+ assert.equal(JSON.stringify(d),raw);assert.equal(R.invalidIds(next,opts.today).size,0);
+ assert.throws(()=>R.plan(next,source,draft,opts));
+ for(const patch of [{amount:1001},{amount:0},{date:'2026-12-23'},{date:'2026-11-30'},{categoryId:'food'}])assert.throws(()=>R.plan(d,source,{...draft,...patch},opts));
+ const edited=P.apply(next,R.plan(next,source,{...draft,amount:1000},{...opts,existing:next.transactions[1]}));
+ assert.equal(edited.transactions[1].amount,1000);assert.equal(edited.transactions.length,2);
+ assert.equal(ctx.VidaBulkEditV4.eligible(next,next.transactions[0]),false);assert.equal(ctx.VidaBulkEditV4.eligible(next,next.transactions[1]),false);
+ const removed=P.apply(edited,R.remove(edited,edited.transactions[1]));assert.equal(removed.transactions.length,1);
+ const orphan={...next,transactions:[next.transactions[1]]};assert.equal(R.invalidIds(orphan,opts.today).size,1);
+ assert.throws(()=>R.plan({...d,transactions:[{...source,amount:900}]},source,draft,opts));
+});

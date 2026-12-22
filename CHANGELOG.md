@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.10.17 — Estornos e reembolsos vinculados (candidata V4)
+
+- Um crédito integral ou parcial por despesa simples efetiva, na mesma conta não crédito, com vínculo opcional V4 e ID determinístico. Limite da despesa original, data efetiva e confirmação explícita.
+- Histórico original preservado; devolução registrada como receita, destacada na inteligência sem dupla redução da despesa. Edição do original protegida enquanto o vínculo existir. Correção ou exclusão do crédito em formulário próprio.
+- Diagnóstico de vínculos inconsistentes, proteção contra duplicação/edição em lote e testes de merge V4. Cartão, parcelas, recorrências e múltiplas devoluções ficam fora do primeiro escopo.
+- V4 preservado, V5 desativado, distribuição bloqueada até CI e autorização.
+
 ## 1.10.16 — Parcelas futuras e comparação de períodos (candidata V4)
 
 - Painel de parcelas futuras em Projeção, totais por mês/conta e detalhes paginados; despesas, receitas, compras em cartão e demais contas separados. Não infere pagamentos ou vencimentos de fatura e não cria lançamentos.

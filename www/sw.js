@@ -1,4 +1,4 @@
-const CACHE = 'vidaplus-1.10.16';
+const CACHE = 'vidaplus-1.10.17';
 const ASSETS = [
   './',
   './index.html',
@@ -29,16 +29,16 @@ const INTEGRITY = {
   "./index.html": "a62fc060ee0954df81f43d885d4f97aedadbc98100264562d32bb4f259a4c6d7",
   "./styles.css": "e51b84e9d0cfa814c59f69a4bff90ee38726e228442f512e89df6939cc54360b",
   "./manifest.webmanifest": "6d73ec3b59a9e3ffb8487d37f930e6a09e0bb1be03492733e742e92471f114ff",
-  "./js/core.js": "211065747ea66e4b56e37fc8d28f25e78722700a742292c6490be93fc0f5ba29",
-  "./js/operational-form-plan.js": "1d188ebbf227b4e48a97807c50f67afcdf44ea3b2db9502285a8f668dc0eb79b",
-  "./js/transaction-form-plan.js": "67bd8f86658b1062a008bf7f7548ad53cd441f776da0f02e544806e491a203d8",
-  "./js/finance.js": "e7b616dd6859fda1ecafda8e248f95760f4a2c3131f48883a6d72994a5db9ff9",
-  "./js/financial-insights.js": "0fc46b13ce3a7a4d85ffc899558fe9e0881a764129a1485d8d6584109185c07f",
+  "./js/core.js": "c4d2ed2a6f27c4e8091a45c2835b5b8f01d352d6dd6c0a71023ebd7522049cc0",
+  "./js/operational-form-plan.js": "8812fe394fbc78c85a22adcc698ae7282e325f049bc18f6e40185691015bb605",
+  "./js/transaction-form-plan.js": "615ddc975925bdf392917426f259c76176902ec68504bea5b498dc24e9fd0f6e",
+  "./js/finance.js": "2b0ca8b7199d156ad52dcef8b9afc50bcaaff8835504b0c0b55fb5588f43d5f3",
+  "./js/financial-insights.js": "ad9d2848a974a3edc7c7860ca4dcab502ac263a9fee3371e72f2c1cebe663d98",
   "./js/agenda.js": "46a526e85b1edb1e5293c02f5ec5eb90f933eb7d1e4c48570afc22c8b111032a",
   "./js/tasks.js": "b852192cbf610031507b97b9e7a099948c104a0e33a6cf20a1e072829811c7c7",
   "./js/search.js": "adb215e02c55d287da730c2e842f45c206f9696007548ad262ed23e7cd2228b9",
   "./js/home.js": "5f6c7628681830def51eccd61a7730599a39211c41233ee0c926197e6911d8c9",
-  "./js/assistant.js": "5d1a823a76f31306dbd0fa22c9cc6317eb9b04659ce7f4f00e9ba82439aa9ef2",
+  "./js/assistant.js": "0470154938f28be92a608a33afcc53595dc1db11e1e6231cb9edbc3b6c66924c",
   "./js/drive-config.js": "a2102270f7ee2deb10bf2f9f1ede585a4f4836f9c98456e42ccb7162487631fc",
   "./js/sync.js": "6153c96b72b8dc3dcb76b397af64b7824b795b560e3d256c68c460a8bf456428",
   "./js/main.js": "461146dec97e7b87b6e5bb9c834a2ec6b5ba6c0f0170ff01dc49f3667a29d4f3",
