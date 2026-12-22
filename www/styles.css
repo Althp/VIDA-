@@ -1995,3 +1995,10 @@ body {
 .bulk-row small, .bulk-preview-row small { color:var(--text-2); font-size:12px; }
 .bulk-row b { font-size:13px; text-align:right; }
 .bulk-preview-row { padding:8px; border-bottom:1px solid var(--line); }
+
+/* Inteligência financeira: análises expansíveis, preservando densidade do painel. */
+.intel-patterns { border-top:1px solid var(--line); margin-top:10px; padding-top:6px; }
+.intel-patterns summary { cursor:pointer; font-weight:600; padding:10px 0; }
+.intel-pattern-row { display:grid; grid-template-columns:2.5rem minmax(0,1fr) minmax(4rem,auto); gap:8px; align-items:center; margin:8px 0; font-size:13px; }
+.intel-pattern-row b { text-align:right; overflow-wrap:anywhere; }
+.intel-comparison [data-intel-reclass] { margin-top:10px; }

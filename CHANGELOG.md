@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.10.15 — Reclassificação revisável e inteligência financeira (candidata V4)
+
+- Sugestões de categoria baseadas em histórico anterior da mesma descrição normalizada, conta e tipo, com pelo menos três datas distintas e categoria unânime nos últimos 180 dias. Seleção individual, apenas categoria alterada, confirmação atômica.
+- Primeira data projetada de caixa negativo dentro de 30 dias, distinta do saldo mínimo.
+- Análises expansíveis de gastos por dia da semana e maiores grupos por descrição normalizada, respeitando os filtros.
+- V4 preservado, V5 desativado, distribuição bloqueada até CI e autorização.
+
 ## 1.10.14 — Edição em lote de transações (candidata V4)
 
 - Saldo diário opcional no extrato: mostrar/ocultar com preferência persistida localmente, sem alterar outros saldos ou conferências.

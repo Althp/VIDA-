@@ -161,3 +161,32 @@ test('limites de centavos são rejeitados, sem aprovar resultado com estouro',()
   const h=harness();h.setup([tx('huge','2026-12-01','income',Number.MAX_SAFE_INTEGER,'bank','cat-salary'),tx('extra','2026-12-02','income',1,'bank','cat-salary')],[],accounts);
   assert.throws(()=>h.report(),/limite seguro/);
 });
+
+test('P24.6: suggestions require past unanimous evidence at distinct dates, protect links and never mutate',()=>{
+ const h=harness(),evidence=['2026-10-01','2026-11-01','2026-12-01'].map((d,i)=>tx('h'+i,d,'expense',100,'bank','cat-food',{note:'Mercado São José'}));
+ const target=tx('target','2026-12-05','expense',999,'bank','cat-shop',{note:'MERCADO SAO JOSE'});
+ const linked=tx('linked','2026-12-06','expense',999,'bank','cat-shop',{note:target.note,ruleId:'r'});
+ const future=tx('future','2026-12-28','expense',100,'bank','cat-shop',{note:target.note});
+ h.setup([...evidence,target,linked,future],[],accounts);
+ let before=h.run('JSON.stringify(db)'),r=h.json("reclassificationCandidates(financialInsightReport({},'2026-12-21').rows)");
+ assert.equal(r.length,1);assert.equal(r[0].snapshot.id,'target');assert.equal(r[0].categoryId,'cat-food');assert.equal(r[0].count,3);
+ assert.equal(h.run('JSON.stringify(db)'),before);
+ h.setup([...evidence,target,tx('conflict','2026-12-02','expense',100,'bank','cat-shop',{note:target.note})],[],accounts);
+ assert(!h.json("reclassificationCandidates([db.transactions.find(t=>t.id==='target')])").length);
+ h.setup([evidence[0],{...evidence[0],id:'other'},evidence[1],target],[],accounts);
+ assert.equal(h.json("reclassificationCandidates([db.transactions.at(-1)])").length,0);
+});
+test('P25.5: first critical date differs from minimum, same-day netting and current negative case',()=>{
+ const h=harness(),a=[{id:'bank',type:'checking',name:'Banco',initial:10000}];
+ h.setup([tx('out1','2026-12-23','expense',12000),tx('out2','2026-12-25','expense',3000),tx('income','2026-12-23','income',1000,'bank','cat-salary')],[],a);
+ const r=h.report();assert.deepEqual(r.pressure.firstCritical,{date:'2026-12-23',total:-1000});assert.deepEqual(r.pressure.lowest,{date:'2026-12-25',total:-4000});
+ h.setup([],[],[{...a[0],initial:-100}]);assert.deepEqual(h.report().pressure.firstCritical,{date:today,total:-100});
+ h.setup([],[],a);assert.equal(h.report().pressure.firstCritical,null);
+});
+test('P26.3/P26.4: weekday totals and normalized descriptions reconcile filtered expense totals',()=>{
+ const h=harness();
+ h.setup([tx('a','2026-12-01','expense',100,'bank','cat-food',{note:'Mercado São José'}),tx('b','2026-12-02','expense',200,'bank','cat-food',{note:'MERCADO SAO JOSE'}),tx('c','2026-12-02','expense',300,'bank','cat-food',{note:'Compra'}),tx('d','2026-12-02','income',400,'bank','cat-salary')],[],accounts);
+ const before=h.run('JSON.stringify(db)'),p=h.json("insightSpendingPatterns(financialInsightReport({},'2026-12-21').rows)");
+ assert.equal(p.days[2].total,100);assert.equal(p.days[3].total,500);assert.equal(p.ranked[0].total,300);assert.equal(p.unnamed,300);
+ assert.equal(p.days.reduce((sum,d)=>sum+d.total,0),600);assert.equal(p.ranked.reduce((sum,g)=>sum+g.total,0)+p.unnamed,600);assert.equal(h.run('JSON.stringify(db)'),before);
+});

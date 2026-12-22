@@ -128,7 +128,7 @@ function insightCashPressure(filter, today) {
   let total=insightSum(accounts.map(a=>projectionOpeningBalance(a,today,calculated)));
   const start=total, end=addDays(today,30);
   const events=projectionEvents(today,end);
-  let lowest={date:today,total};
+  let lowest={date:today,total}, firstCritical=total<0?{date:today,total}:null;
   // Aggregate by day: no artificial dip caused solely by ordering same-day events.
   const changes=new Map();
   for (const e of events) {
@@ -141,11 +141,12 @@ function insightCashPressure(filter, today) {
   for (const [date,change] of [...changes.entries()].sort((a,b)=>a[0].localeCompare(b[0]))) {
     total=insightSum([total,change]);
     if (total<lowest.total) lowest={date,total};
+    if(!firstCritical&&total<0)firstCritical={date,total};
   }
   const upcoming=events.filter(e=>e.date<=addDays(today,7)&&
     ((e.type==='expense'&&eligible.has(e.accountId)) ||
       (e.type==='transfer'&&eligible.has(e.accountId)&&!eligible.has(e.toAccountId))));
-  return {start,end:total,lowest,upcoming,from:today,to:end};
+  return {start,end:total,lowest,firstCritical,upcoming,from:today,to:end};
 }
 
 function insightAlerts(filter, categories, rows, current, previous, today, quality) {
@@ -171,7 +172,7 @@ function insightAlerts(filter, categories, rows, current, previous, today, quali
     description:'Resultado registrado de '+fmtMoney(current.net)+' no período.',recommendation:'Confira se receitas e despesas do período estão completas.'});
   const pressure=insightCashPressure(filter,today);
   if (pressure) {
-    if (pressure.lowest.total<0) alerts.push({kind:'cash',title:'Possível pressão de caixa em 30 dias',description:'Projeção mínima de '+fmtMoney(pressure.lowest.total)+' em '+humanDate(pressure.lowest.date)+'.',
+    if (pressure.lowest.total<0) alerts.push({kind:'cash',title:'Possível pressão de caixa em 30 dias',description:'Primeiro caixa negativo previsto: '+humanDate(pressure.firstCritical.date)+' ('+fmtMoney(pressure.firstCritical.total)+'). Mínimo: '+fmtMoney(pressure.lowest.total)+' em '+humanDate(pressure.lowest.date)+'.',
       recommendation:'Revise os compromissos cadastrados e a projeção; não é saldo bancário ao vivo.'});
     if (pressure.upcoming.length) alerts.push({kind:'upcoming',title:'Saídas previstas nos próximos 7 dias',
       description:pressure.upcoming.length+' registro(s), total de '+fmtMoney(insightSum(pressure.upcoming.map(e=>e.amount)))+'.',
@@ -280,9 +281,88 @@ function insightAlertHTML(report) {
   return insightSelect('intel-alert','Exibir alertas',[['all','Todos'],['budget','Orçamento'],['variation','Variação'],['cash','Caixa'],['upcoming','Próximas saídas']],selected)+
     '<p class="hint">Variação: pelo menos 2 despesas no período anterior e aumento de 30% e R$ 50 ou mais. Orçamentos: a partir de 80% do limite, no mês atual sem filtro de conta. Caixa: projeção V4 até 30 dias, sem filtro de categoria. Não é previsão bancária.</p>'+
     (list.length?'<div class="intel-alert-list">'+list.map(a=>'<article><strong>'+esc(a.title)+'</strong><p>'+esc(a.description)+'</p><small>'+esc(a.recommendation)+'</small>'+(a.category&&getCategory(a.category)?'<button type="button" class="link-btn" data-intel-category="'+esc(a.category)+'">Ver categoria</button>':'')+'</article>').join('')+'</div>':'<p class="hint">Nenhum alerta deste tipo com os registros disponíveis. Isso não confirma ausência de riscos.</p>')+
-    (pressure?'<div class="intel-cash">'+insightMetric('Caixa projetado em 30 dias',fmtMoney(pressure.end),'Somente contas não crédito/investimento')+insightMetric('Menor caixa previsto',fmtMoney(pressure.lowest.total),displayDateBR(pressure.lowest.date))+'</div>'+
+    (pressure?'<div class="intel-cash">'+insightMetric('Caixa projetado em 30 dias',fmtMoney(pressure.end),'Somente contas não crédito/investimento')+insightMetric('Menor caixa previsto',fmtMoney(pressure.lowest.total),displayDateBR(pressure.lowest.date))+insightMetric('Primeiro saldo negativo',pressure.firstCritical?displayDateBR(pressure.firstCritical.date):'Não identificado',pressure.firstCritical?fmtMoney(pressure.firstCritical.total):'No horizonte de 30 dias')+'</div>'+
       ((selected==='all'||selected==='upcoming')&&pressure.upcoming.length?'<h3>Saídas previstas · próximos 7 dias</h3><div class="intel-list">'+pressure.upcoming.slice(0,10).map(e=>'<div><strong>'+esc(e.description)+'</strong><small>'+esc(displayDateBR(e.date))+' · '+esc(accountLabel(e.accountId))+' · '+esc(e.source)+'</small><b>'+esc(fmtMoney(e.amount))+'</b>'+(e.id.startsWith('tx:')?'<button class="link-btn" type="button" data-tx-id="'+esc(e.id.slice(3))+'">Ver registro</button>':'')+'</div>').join('')+'</div>'+(pressure.upcoming.length>10?'<p class="hint">Outros '+(pressure.upcoming.length-10)+' registros na projeção completa.</p>':''):'')+
       '<button type="button" class="btn ghost block" data-fintab="projecao">Abrir projeção completa</button>':'');
+}
+
+
+// P24.6: padrões exatos de descrição no mesmo tipo/conta, apenas lançamentos simples.
+// O histórico anterior não é alterado nem utilizado quando há categorias conflitantes.
+function reclassificationDescription(note){
+  const key=normalizeText(note).replace(/[^\p{L}\p{N}]+/gu,' ').trim().replace(/\s+/g,' ');
+  return key.length>=4&&/\p{L}/u.test(key)&&!['compra','gasto','despesa','outros','pagamento','receita','pix','transferencia','deposito','saque','sem descricao'].includes(key)?key:'';
+}
+function reclassificationCandidates(targets){
+  if(ISOLATED_V5_APP||db.version!==4)return [];
+  const eligible=db.transactions.filter(t=>VidaBulkEditV4.eligible(db,t));
+  const groups=new Map();
+  const key=t=>{const description=reclassificationDescription(t.note);return description?JSON.stringify([t.type,t.accountId,description]):'';};
+  for(const t of eligible){const k=key(t);if(k){if(!groups.has(k))groups.set(k,[]);groups.get(k).push(t);}}
+  const ids=new Set(eligible.map(t=>t.id)),out=[];
+  for(const t of targets){
+    if(!ids.has(t.id)||!key(t)||!isValidDateISO(t.date))continue;
+    const start=addDays(t.date,-180);
+    const evidence=(groups.get(key(t))||[]).filter(h=>h.date>=start&&h.date<t.date);
+    const dates=new Set(evidence.map(h=>h.date)),categories=new Set(evidence.map(h=>h.categoryId));
+    if(dates.size<3||categories.size!==1)continue;
+    const next=evidence[0].categoryId;
+    if(next===t.categoryId||getCategory(next)?.type!==t.type)continue;
+    const proof=evidence.map(h=>({id:h.id,date:h.date,categoryId:h.categoryId})).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
+    out.push({snapshot:JSON.parse(JSON.stringify(t)),categoryId:next,count:dates.size,proof});
+  }
+  return out;
+}
+function openReclassificationSheet(){
+  if(ISOLATED_V5_APP)return;
+  let report, candidates;
+  try{report=financialInsightReport(financialInsightView);candidates=reclassificationCandidates(report.rows);}catch(e){toast(e.message);return;}
+  const rows=candidates.slice(0,50);
+  openSheet(`${sheetHead('Reclassificação inteligente')}
+    <p class="hint">${candidates.length} possível(is) correção(ões) nos filtros atuais. Até 50 por revisão. Evidência: mesma descrição normalizada, tipo e conta, em pelo menos três datas anteriores distintas nos últimos 180 dias, todas com a mesma categoria. Não é certeza; revise cada sugestão.</p>
+    <div class="bulk-rows">${rows.map((r,i)=>`<label class="bulk-row"><input type="checkbox" data-reclass-index="${i}"><span><strong>${esc(r.snapshot.note)}</strong><small>${esc(displayDateBR(r.snapshot.date))} · ${esc(accountLabel(r.snapshot.accountId))}</small><small>${esc(insightCategoryName(r.snapshot.categoryId,r.snapshot.type))} → ${esc(insightCategoryName(r.categoryId,r.snapshot.type))}</small><small>${r.count} datas anteriores · ${esc(displayDateBR(r.proof[0].date))} a ${esc(displayDateBR(r.proof.at(-1).date))}</small></span><b>${esc(fmtMoney(r.snapshot.amount))}</b></label>`).join('')||'<p class="hint">Nenhuma sugestão suficientemente consistente neste período.</p>'}</div>
+    <p class="hint" id="reclass-count" role="status">0 selecionadas. Valores, datas, contas e descrições permanecem iguais.</p>
+    <button class="btn primary block" type="button" id="reclass-confirm" disabled>Aplicar categorias selecionadas</button>`,{onMount(sh){
+      const inputs=$$('[data-reclass-index]',sh),confirm=sh.querySelector('#reclass-confirm'),status=sh.querySelector('#reclass-count');
+      const selected=()=>inputs.filter(c=>c.checked).map(c=>rows[Number(c.dataset.reclassIndex)]);
+      const update=()=>{confirm.disabled=!selected().length;status.textContent=selected().length+' selecionada(s). Somente a categoria será alterada.';};
+      sh.addEventListener('change',e=>{if(e.target.matches('[data-reclass-index]'))update();});
+      confirm.onclick=()=>{
+        if(!selected().length)return;
+        try{
+          const live=reclassificationCandidates(financialInsightReport(financialInsightView).rows);
+          const commands=selected().flatMap(r=>{
+            const exists=live.find(x=>x.snapshot.id===r.snapshot.id);
+            if(!exists||JSON.stringify(exists)!==JSON.stringify(r))throw Error('Histórico ou sugestão alterados. Reabra a revisão.');
+            return VidaBulkEditV4.plan(db,[r.snapshot],{categoryId:r.categoryId});
+          });
+          if(commitOperationalPlan(commands)){closeSheet(true);refresh();toast(commands.length+' categoria(s) atualizada(s)');}
+        }catch(e){status.textContent=e.message;confirm.disabled=true;}
+      };
+    }});
+}
+// P26: agregações de despesas registradas no filtro atual, não estimativas.
+function insightSpendingPatterns(rows){
+  const days=Array.from({length:7},(_,i)=>({day:i,total:0,count:0})),groups=new Map();
+  let unnamed=0;
+  for(const t of rows){
+    if(t.type!=='expense')continue;
+    const day=new Date(t.date+'T00:00:00Z').getUTCDay(),bucket=days[day];
+    bucket.total=insightSum([bucket.total,Number(t.amount)]);bucket.count++;
+    const key=reclassificationDescription(t.note);
+    if(!key){unnamed=insightSum([unnamed,Number(t.amount)]);continue;}
+    const group=groups.get(key)||{name:String(t.note),key,total:0,count:0};
+    group.total=insightSum([group.total,Number(t.amount)]);group.count++;groups.set(key,group);
+  }
+  return {days,ranked:[...groups.values()].sort((a,b)=>b.total-a.total||a.key.localeCompare(b.key,'pt-BR')),unnamed};
+}
+function insightSpendingPatternsHTML(report){
+  if(report.quality)return '<p class="hint">Revise os dados financeiros antes de interpretar padrões de gasto.</p>';
+  const patterns=insightSpendingPatterns(report.rows),labels=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+  if(!report.current.expenses)return '<p class="hint">Nenhuma despesa registrada no filtro atual.</p>';
+  const max=Math.max(1,...patterns.days.map(d=>d.total));
+  return `<details class="intel-patterns"><summary>Gastos por dia da semana</summary><p class="hint">Soma das despesas registradas, não média diária.</p>${[1,2,3,4,5,6,0].map(i=>{const d=patterns.days[i];return `<div class="intel-pattern-row"><span>${labels[i]}</span><div class="intel-track" aria-hidden="true"><i style="width:${(d.total/max*100).toFixed(2)}%"></i></div><b>${esc(fmtMoney(d.total))}</b></div>`;}).join('')}</details>
+    <details class="intel-patterns"><summary>Maiores gastos por descrição</summary><p class="hint">Agrupados pela descrição normalizada, não por identificação bancária do estabelecimento. Até 10 grupos; descrições genéricas ou ausentes: ${esc(fmtMoney(patterns.unnamed))}.</p><div class="intel-list">${patterns.ranked.slice(0,10).map(g=>`<div><strong>${esc(g.name)}</strong><small>${g.count} lançamento(s)</small><b>${esc(fmtMoney(g.total))}</b></div>`).join('')||'<p class="hint">Nenhuma descrição específica disponível.</p>'}</div></details>`;
 }
 
 function finIntelligenceHTML() {
@@ -305,7 +385,7 @@ function finIntelligenceHTML() {
       '<div class="intel-net"><span>Saldo líquido registrado</span><strong>'+esc(value)+'</strong><small>Variação no período: '+esc(delta)+'</small></div>'+
       (b?'<div class="intel-metrics">'+insightMetric('Caixa registrado',fmtMoney(b.cash),'Bancos, carteiras e poupanças')+insightMetric('Investimentos registrados',fmtMoney(b.investments))+insightMetric('Dívida de cartões',fmtMoney(b.debt),'Saldo negativo dos cartões')+insightMetric('Crédito nos cartões',fmtMoney(b.cardCredit),'Não é limite disponível')+'</div>':'<p class="hint">Nenhuma conta cadastrada.</p>')+
       '<h3>Evolução dos últimos seis meses</h3>'+insightChart(r.history)+'</section>'+
-      '<section class="card intel-comparison"><h2>Despesas por categoria</h2><div class="intel-legend"><span>Período selecionado</span><span>Período anterior</span></div>'+insightCategoryHTML(r)+'</section>'+
+      '<section class="card intel-comparison"><h2>Despesas por categoria</h2><div class="intel-legend"><span>Período selecionado</span><span>Período anterior</span></div>'+insightCategoryHTML(r)+insightSpendingPatternsHTML(r)+'<button type="button" class="btn ghost block" data-intel-reclass>Revisar sugestões de categoria</button></section>'+ 
       '<section class="card intel-recurring"><h2>Gastos recorrentes</h2>'+insightRecurringHTML(r)+'</section>'+
       '<section class="card intel-alerts"><h2>Alertas financeiros</h2>'+insightAlertHTML(r)+'</section>'+
       '<section class="card intel-records" id="intel-records"><div class="intel-record-head"><h2>Registros do relatório</h2><button type="button" class="btn ghost small" data-intel-export>Exportar CSV</button></div>'+insightDetailHTML(r)+'</section></div>';
@@ -313,8 +393,9 @@ function finIntelligenceHTML() {
 }
 function insightFinanceClick(event) {
   if(ISOLATED_V5_APP||state.finTab!=='inteligencia')return false;
-  const target=event.target.closest('[data-intel-month],[data-intel-category],[data-intel-more],[data-intel-reset],[data-intel-export]');
+  const target=event.target.closest('[data-intel-month],[data-intel-category],[data-intel-more],[data-intel-reset],[data-intel-export],[data-intel-reclass]');
   if(!target)return false;
+  if(target.hasAttribute('data-intel-reclass')){openReclassificationSheet();return true;}
   if(target.hasAttribute('data-intel-export')){exportFinancialInsightCSV();return true;}
   if(target.hasAttribute('data-intel-more')) {
     const old=financialInsightView.limit;financialInsightView.limit+=50;renderFinBody();

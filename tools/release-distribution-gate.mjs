@@ -8,7 +8,7 @@ export function evaluateDistribution({policy,version,ref,dbVersion,activeSchema,
   // Physical checks remain pending. The owner's explicit exception is limited
   // to this exact stable V4 release, never inherited by future versions or V5.
   const standard=policy?.status==='approved-v4'&&policy.physicalChecksConfirmed===true;
-  const exception=['1.10.5','1.10.7','1.10.8','1.10.9','1.10.10','1.10.11','1.10.12','1.10.13','1.10.14'].includes(version)&&policy?.status==='approved-v4-pending-physical'&&
+  const exception=['1.10.5','1.10.7','1.10.8','1.10.9','1.10.10','1.10.11','1.10.12','1.10.13','1.10.14','1.10.15'].includes(version)&&policy?.status==='approved-v4-pending-physical'&&
     policy.physicalChecksConfirmed===false&&policy.physicalExceptionAccepted===true&&
     policy.physicalExceptionVersion===version;
   const allowed=typeof version==='string'&&/^\d+\.\d+\.\d+$/.test(version)&&
