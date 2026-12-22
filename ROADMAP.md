@@ -427,7 +427,7 @@ Refinar a transparência solicitada pelo proprietário: cartões 30% claros e 34
 
 **Publicação 1.10.3 confirmada:** PR #61 integrado, CI #103 e deploy Pages #62 concluídos (401/401 verificações). Validação física pendente.
 
-### Prioridade 23 — Extrato com saldos e conciliação (candidata 1.10.9)
+### Prioridade 23 — Extrato com saldos e conciliação (1.10.9 publicada)
 
 Aprovada pelo proprietário em 22/12/2026. Primeiro ciclo das 24 melhorias propostas. Schema V4, sem migração V5, preservação integral do histórico e validação antes de publicar.
 
@@ -438,13 +438,13 @@ Aprovada pelo proprietário em 22/12/2026. Primeiro ciclo das 24 melhorias propo
 - [x] P23.5 Indicador dos dias não conferidos, parcialmente conferidos, conferidos ou divergentes; datas futuras não são conferências.
 - [x] P23.6 Dias sem movimentação: opção de exibição paginada, incluindo saldo carregado dos dias anteriores.
 - Critérios de aceite: transferências internas, datas futuras, conta/cartão, busca/categoria, filtros, paginação, dias vazios, saldo negativo, ordem intradiária determinística, conferência parcial e falha de gravação. Nenhum saldo real é inferido.
-- Status: implementada em candidata, CI e autorização de publicação pendentes.
+- Status: publicada pelo PR #68 em 22/12/2026, CI e deploy aprovados; validação física pendente.
 
-### Prioridade 24 — Produtividade no lançamento (planejada)
+### Prioridade 24 — Produtividade no lançamento (candidata parcial 1.10.10)
 
-- [ ] P24.1 Duplicar lançamento, sempre como novo registro revisável.
+- [x] P24.1 Duplicar despesas e receitas simples de contas não crédito, sempre como novo registro revisável com data de hoje; transferências, parcelas, cartões e recorrências ficam fora deste primeiro escopo.
 - [ ] P24.2 Edição em massa de categoria, conta e data, prévia de mudanças e confirmação atômica.
-- [ ] P24.3 Favoritos de lançamento e modelos fixados.
+- [x] P24.3 Modelos favoritos fixados no dispositivo, com até seis atalhos no menu Adicionar; sem gravação automática.
 - [ ] P24.4 Rascunhos automáticos locais, descartáveis e recuperáveis sem gravar movimentações.
 - [ ] P24.5 Filtros favoritos do extrato.
 - [ ] P24.6 Reclassificação inteligente do histórico, apenas mediante revisão explícita.

@@ -379,7 +379,11 @@ await check('modelos: criar, editar, usar, cancelar, confirmar, persistir e excl
   $('[data-template-edit]').click();
   $('#template-amount').value='42,00'; $('#template-save').click();
   assert(run("db.transactionTemplates[0].amount===4200 && loadDB().transactionTemplates[0].amount===4200"),'edição não persistiu');
-  $('[data-template-use]').click();
+  $('[data-template-favorite]').click();
+  assert($('[data-template-favorite]').getAttribute('aria-pressed')==='true','favorito não fixado');
+  run('openAddSheet()');
+  assert($('[data-add-template]'),'atalho favorito ausente');
+  $('[data-add-template]').click();
   assert($('#tx-note').value==='Padaria teste' && $('#tx-amount').value==='42,00' && $('#tx-acc').value==='acc-bank','formulário não preenchido');
   assert(run('db.transactions.length')===count,'usar modelo criou lançamento');
   $('.sheet .form-actions [data-close]').click(); run('closeSheet(true)');
@@ -387,8 +391,27 @@ await check('modelos: criar, editar, usar, cancelar, confirmar, persistir e excl
   $('[data-fin-act="templates"]').click(); $('[data-template-use]').click();
   $('#tx-save').click();
   assert(run("db.transactions.length")===count+1 && run("db.transactions.some(t=>t.note==='Padaria teste' && t.amount===4200 && t.categoryId==='cat-food' && t.accountId==='acc-bank')"),'confirmação não gravou');
-  run('closeSheet(true); openTransactionTemplatesSheet()'); $('[data-template-delete]').click(); $('[data-confirm]').click();
+  run('closeSheet(true); openTransactionTemplatesSheet()');
+  assert($('[data-template-favorite]').getAttribute('aria-pressed')==='true','favorito não persistiu');
+  $('[data-template-delete]').click(); $('[data-confirm]').click();
   assert(run('db.transactionTemplates.length')===0 && run('db.transactions.length')===count+1,'exclusão afetou transação');
+  run('closeSheet(true)');
+});
+
+await check('duplicação revisável: cancelar preserva o original e confirmar cria novo ID', async () => {
+  run("closeSheet(true); openTransactionSheet({id:db.transactions.find(t=>t.note==='Padaria teste' && t.amount===4200).id})");
+  const original=run("JSON.stringify(db.transactions.find(t=>t.note==='Padaria teste' && t.amount===4200))");
+  const count=run('db.transactions.length');
+  $('#tx-duplicate').click();
+  assert($('#tx-note').value==='Padaria teste' && $('#tx-amount').value==='42,00' && $('#tx-date').value===run('todayISO()'),'prefill incorreto');
+  assert(!$('#tx-del') && run('db.transactions.length')===count,'duplicação gravou ou editou registro original');
+  $('.sheet .form-actions [data-close]').click(); run('closeSheet(true)');
+  assert(run('db.transactions.length')===count,'cancelar duplicação gravou');
+  run("openTransactionSheet({id:db.transactions.find(t=>t.note==='Padaria teste' && t.amount===4200).id})");
+  $('#tx-duplicate').click(); $('#tx-note').value='Padaria duplicada teste'; $('#tx-save').click();
+  assert(run('db.transactions.length')===count+1,'duplicação não criou novo registro');
+  assert(run("JSON.stringify(db.transactions.find(t=>t.note==='Padaria teste' && t.amount===4200))")===original,'original alterado');
+  assert(run("db.transactions.some(t=>t.note==='Padaria duplicada teste' && t.amount===4200 && t.id!==db.transactions.find(x=>x.note==='Padaria teste').id)"),'novo ID ausente');
   run('closeSheet(true)');
 });
 

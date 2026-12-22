@@ -40,3 +40,38 @@ test('duplicate detection is read-only and recurring suggestions require two mon
  d.transactions=[item,{...item,id:'2',note:' internet '},{...item,id:'3',date:'2026-12-02'}];
  const raw=JSON.stringify(d);assert.equal(R.duplicates(d.transactions).length,1);assert.equal(R.suggestions(d).length,1);assert.equal(JSON.stringify(d),raw);
 });
+
+const financeSource=fs.readFileSync(new URL('../www/js/finance.js',import.meta.url),'utf8');
+function financeContext() {
+ const data={transactions:[{id:'tx',type:'expense',accountId:'bank',categoryId:'power',amount:1000,note:'Energia',date:'2026-12-01',_sync:{rev:1}}],transactionTemplates:[{id:'a'},{id:'b'}]};
+ const storage=new Map(),ctx=vm.createContext({db:data,ISOLATED_V5_APP:false,getAccount:id=>id==='bank'?{id,type:'checking'}:id==='card'?{id,type:'credit'}:null,getCategory:id=>id==='power'?{id,type:'expense'}:null,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},toast:()=>{}});
+ vm.runInContext(financeSource,ctx);
+ return {ctx,data,storage};
+}
+test('duplicate prefill never inherits id, date, sync or linked records',()=>{
+ const {ctx,data}=financeContext(),raw=JSON.stringify(data);
+ assert.deepEqual(plain(ctx.duplicateTransactionSource('tx')),{type:'expense',accountId:'bank',categoryId:'power',amount:1000,description:'Energia'});
+ assert.equal(JSON.stringify(data),raw);
+ for(const fields of [{ruleId:'r'},{installment:{index:1}},{accountId:'card'},{type:'transfer'},{categoryId:'missing'}]){
+   data.transactions=[{...JSON.parse(raw).transactions[0],...fields}];
+   assert.equal(ctx.duplicateTransactionSource('tx'),null);
+ }
+ ctx.ISOLATED_V5_APP=true;data.transactions=JSON.parse(raw).transactions;
+ assert.equal(ctx.duplicateTransactionSource('tx'),null);
+});
+test('favorite models are device-local, reject stale ids, and do not mutate financial data',()=>{
+ const {ctx,data,storage}=financeContext(),raw=JSON.stringify(data);
+ assert.equal(ctx.toggleFavoriteTemplate('missing'),false);
+ assert.equal(ctx.toggleFavoriteTemplate('a'),true);
+ assert.deepEqual(plain(ctx.favoriteTemplateIds()),['a']);
+ assert.equal(ctx.toggleFavoriteTemplate('b'),true);
+ assert.equal(ctx.toggleFavoriteTemplate('a'),true);
+ assert.deepEqual(plain(ctx.favoriteTemplateIds()),['b']);
+ assert.equal(JSON.stringify(data),raw);
+ data.transactionTemplates=[];
+ assert.deepEqual(plain(ctx.favoriteTemplateIds()),[]);
+ storage.set('vidaplus.favorite-templates.v1','invalid');
+ assert.deepEqual(plain(ctx.favoriteTemplateIds()),[]);
+ ctx.ISOLATED_V5_APP=true;
+ assert.equal(ctx.toggleFavoriteTemplate('a'),false);
+});
