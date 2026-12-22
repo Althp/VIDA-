@@ -66,12 +66,22 @@ function openAddSheet() {
     ['rule', 'Recorrência', 'amber', 'repeat'],
     ...(!ISOLATED_V5_APP?[['batch','Lançar em lote','blue','layers']]:[]),
   ];
+  const favoriteIds = favoriteTemplateIds();
+  const favoriteTemplates = db.transactionTemplates.filter(t=>favoriteIds.includes(t.id)).slice(0,6);
   openSheet(`${sheetHead('O que você quer adicionar?')}
     <div class="action-grid">
       ${actions.map(([k, label, color, ic]) => `<button class="action-btn" type="button" data-add="${k}"><span class="quick-ic ${color}">${icon(ic)}</span><span>${label}</span></button>`).join('')}
-    </div>`, {
+    </div>
+    ${favoriteTemplates.length ? `<div class="form-row"><span class="field-label">Modelos favoritos</span><div class="chips">${favoriteTemplates.map(t=>`<button class="chip" type="button" data-add-template="${esc(t.id)}">${esc(t.description || catDisplay(t.categoryId,t.type).name)}</button>`).join('')}</div><button class="link-btn" type="button" data-add-templates>Ver todos os modelos</button></div>` : ''}`, {
     onMount(sh) {
       sh.addEventListener('click', (e) => {
+        const favorite = e.target.closest('[data-add-template]');
+        if (favorite) {
+          if (db.transactionTemplates.some(t=>t.id===favorite.dataset.addTemplate)) openTransactionSheet({templateId:favorite.dataset.addTemplate});
+          else toast('Modelo indisponível');
+          return;
+        }
+        if (e.target.closest('[data-add-templates]')) { openTransactionTemplatesSheet(); return; }
         const b = e.target.closest('[data-add]');
         if (!b) return;
         const k = b.dataset.add;

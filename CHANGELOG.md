@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.10 — Produtividade no lançamento (candidata V4)
+
+- Duplicação revisável de despesas e receitas simples com data de hoje, sem copiar IDs, vínculos ou metadados. Exclui parcelas, recorrências, cartões e transferências.
+- Modelos favoritos locais, ordenação prioritária e acesso direto pelo menu Adicionar. Nenhuma alteração automática dos dados financeiros.
+- P24 parcial: edição em massa, rascunhos, filtros favoritos e reclassificação permanecem planejados. V4 preservado; V5 desativado; publicação condicionada a testes e autorização.
+
 ## 1.10.9 — Saldos e conciliação no extrato (candidata V4)
 
 - Saldo inicial/final do período, saldo diário e após cada movimento pelo histórico integral, independentemente de busca, categoria e paginação; contas sem cartão separadas de cartões.

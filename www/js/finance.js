@@ -1099,17 +1099,44 @@ function rememberQuickEntry(date,accountId){
   if(ISOLATED_V5_APP)return;
   quickEntryMemory={date,accountId};try{localStorage.setItem('vidaplus.quick-entry.v1',JSON.stringify(quickEntryMemory));}catch(_){}
 }
+function duplicateTransactionSource(id) {
+  if (ISOLATED_V5_APP || !id) return null;
+  const matches = db.transactions.filter(t => t.id === id);
+  const t = matches.length === 1 ? matches[0] : null;
+  if (!t || !['expense','income'].includes(t.type) || t.installment || t.ruleId || t.occurrenceDate ||
+      !getAccount(t.accountId) || getAccount(t.accountId).type === 'credit' ||
+      getCategory(t.categoryId)?.type !== t.type || !Number.isSafeInteger(t.amount) || t.amount <= 0) return null;
+  return {type:t.type, accountId:t.accountId, categoryId:t.categoryId, amount:t.amount, description:String(t.note || '').slice(0,60)};
+}
+const favoriteTemplateKey = 'vidaplus.favorite-templates.v1';
+function favoriteTemplateIds() {
+  if (ISOLATED_V5_APP) return [];
+  try {
+    const ids = JSON.parse(localStorage.getItem(favoriteTemplateKey) || '[]');
+    return Array.isArray(ids) ? [...new Set(ids.filter(id => typeof id === 'string' && db.transactionTemplates.some(t=>t.id===id)))].slice(0,50) : [];
+  } catch (_) { return []; }
+}
+function toggleFavoriteTemplate(id) {
+  if (ISOLATED_V5_APP || !db.transactionTemplates.some(t=>t.id===id)) return false;
+  const ids = favoriteTemplateIds();
+  const next = ids.includes(id) ? ids.filter(x=>x!==id) : [...ids,id];
+  if (next.length > 50) { toast('Limite de 50 modelos favoritos'); return false; }
+  try { localStorage.setItem(favoriteTemplateKey,JSON.stringify(next)); return true; }
+  catch (_) { toast('Não foi possível salvar favoritos neste dispositivo'); return false; }
+}
 function openTransactionSheet(opts = {}) {
   const memory=quickEntryDefaults();
   const existing = opts.id ? db.transactions.find((t) => t.id === opts.id) : null;
 
-  const template = !existing && opts.templateId ? db.transactionTemplates.find((t) => t.id === opts.templateId) : null;
+  const duplicate = !existing && opts.duplicateId ? duplicateTransactionSource(opts.duplicateId) : null;
+  if (opts.duplicateId && !duplicate) { toast('Lançamento indisponível para duplicação'); return; }
+  const template = duplicate || (!existing && opts.templateId ? db.transactionTemplates.find((t) => t.id === opts.templateId) : null);
   const form = {
     type: existing ? existing.type : (template ? template.type : (opts.type || 'expense')),
     categoryId: null,
     accountId: existing ? existing.accountId : (template ? template.accountId : (getAccount(memory.accountId)?.id || db.accounts[0]?.id || '')),
     toAccountId: existing ? (existing.toAccountId || (db.accounts[1] ? db.accounts[1].id : '')) : (db.accounts[1] ? db.accounts[1].id : (db.accounts[0] ? db.accounts[0].id : '')),
-    date: existing ? existing.date : (opts.date && isValidDateISO(opts.date) ? opts.date : isValidDateISO(memory.date)?memory.date:todayISO()),
+    date: existing ? existing.date : duplicate ? todayISO() : (opts.date && isValidDateISO(opts.date) ? opts.date : isValidDateISO(memory.date)?memory.date:todayISO()),
   };
   if (form.type !== 'transfer') {
     const categoryId = existing ? existing.categoryId : (template ? template.categoryId : null);
@@ -1121,8 +1148,8 @@ function openTransactionSheet(opts = {}) {
   const instInfo = existing && existing.installment ? existing.installment : null;
 
   const sheet = openSheet(`
-    ${sheetHead(existing ? (instInfo ? `Editar parcela ${instInfo.index}/${instInfo.total}` : 'Editar lançamento') : template ? 'Usar modelo de lançamento' : 'Novo lançamento')}
-    ${template ? '<p class="hint">Confira e ajuste os dados antes de salvar. O modelo continuará disponível.</p>' : ''}
+    ${sheetHead(existing ? (instInfo ? `Editar parcela ${instInfo.index}/${instInfo.total}` : 'Editar lançamento') : duplicate ? 'Duplicar lançamento' : template ? 'Usar modelo de lançamento' : 'Novo lançamento')}
+    ${duplicate ? '<p class="hint">Novo lançamento com a data de hoje. Confira antes de salvar; o original não será alterado.</p>' : template ? '<p class="hint">Confira e ajuste os dados antes de salvar. O modelo continuará disponível.</p>' : ''}
     ${instInfo ? `<p class="hint" id="tx-inst-hint" style="margin:-4px 2px 10px">Alterações e exclusão valem para todas as ${instInfo.total} parcelas da compra. Mantenha o valor para preservar a divisão original; alterar o valor aplica o novo valor a todas.</p>` : ''}
     <div class="type-seg" id="tx-type">
       <button class="type-btn ${form.type === 'expense' ? 'active' : ''}" type="button" data-type="expense">Despesa</button>
@@ -1167,6 +1194,7 @@ function openTransactionSheet(opts = {}) {
     </div>
     ${!ISOLATED_V5_APP&&!existing?`<datalist id="tx-history">${[...new Set(db.transactions.map(t=>stripInstallmentSuffix(t.note,t)).filter(Boolean))].slice(-100).reverse().map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist>`:''}
     ${!existing && !template ? '<div id="tx-suggestion" class="tx-suggestion" hidden><p id="tx-suggestion-label" aria-live="polite"></p><button type="button" class="btn small ghost" id="tx-suggestion-use">Usar sugestão</button></div>' : ''}
+    ${existing && duplicateTransactionSource(existing.id) ? '<button class="btn ghost block" type="button" id="tx-duplicate">Duplicar lançamento original</button>' : ''}
     <div class="form-actions">
       ${existing ? `<button class="btn danger" type="button" id="tx-del" aria-label="Excluir">${icon('trash')}</button>` : ''}
       <button class="btn ghost" type="button" data-close="1">Cancelar</button>
@@ -1245,6 +1273,7 @@ function openTransactionSheet(opts = {}) {
         const grid = b.closest('.cat-grid');
         $$('.cat-opt', grid).forEach((o) => o.classList.toggle('active', o === b));
       });
+      sh.querySelector('#tx-duplicate')?.addEventListener('click',()=>openTransactionSheet({duplicateId:existing.id}));
       let saveNext=false,duplicateAcknowledged='';
       sh.querySelector('#tx-today')?.addEventListener('click',()=>{sh.querySelector('#tx-date').value=todayISO();});
       sh.querySelector('#tx-save-next')?.addEventListener('click',()=>{saveNext=true;sh.querySelector('#tx-save').click();saveNext=false;});
@@ -1608,7 +1637,8 @@ function openAccountSheet(id) {
 /* ---------- recorrências ---------- */
 
 function openTransactionTemplatesSheet() {
-  const templates = db.transactionTemplates.slice().sort((a, b) => String(a.description || '').localeCompare(String(b.description || ''), 'pt-BR'));
+  const favorites = new Set(favoriteTemplateIds());
+  const templates = db.transactionTemplates.slice().sort((a, b) => Number(favorites.has(b.id))-Number(favorites.has(a.id)) || String(a.description || '').localeCompare(String(b.description || ''), 'pt-BR'));
   const rows = templates.map((template) => {
     const category = catDisplay(template.categoryId, template.type);
     const title = template.description || category.name;
@@ -1618,6 +1648,7 @@ function openTransactionTemplatesSheet() {
         <span class="row-title">${esc(title)}</span>
         <span class="row-sub">${template.type === 'income' ? 'Receita' : 'Despesa'} · ${esc(category.name)} · ${esc(accountLabel(template.accountId))} · ${esc(fmtMoney(template.amount))}</span>
       </button>
+      ${!ISOLATED_V5_APP ? `<button class="icon-btn template-action" type="button" data-template-favorite="${esc(template.id)}" aria-pressed="${favorites.has(template.id)}" aria-label="${favorites.has(template.id)?'Desfavoritar':'Favoritar'} modelo ${esc(title)}">${favorites.has(template.id)?'★':'☆'}</button>` : ''}
       <button class="icon-btn template-action" type="button" data-template-edit="${esc(template.id)}" aria-label="Editar modelo ${esc(title)}">${icon('edit')}</button>
       <button class="icon-btn template-action danger" type="button" data-template-delete="${esc(template.id)}" aria-label="Excluir modelo ${esc(title)}">${icon('trash')}</button>
     </div>`;
@@ -1638,6 +1669,8 @@ function openTransactionTemplatesSheet() {
           openTransactionSheet({ templateId });
           return;
         }
+        const favorite = e.target.closest('[data-template-favorite]');
+        if (favorite) { if (toggleFavoriteTemplate(favorite.dataset.templateFavorite)) openTransactionTemplatesSheet(); return; }
         const edit = e.target.closest('[data-template-edit]');
         if (edit) { openTransactionTemplateSheet(edit.dataset.templateEdit); return; }
         const remove = e.target.closest('[data-template-delete]');

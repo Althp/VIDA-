@@ -1,4 +1,4 @@
-const CACHE = 'vidaplus-1.10.9';
+const CACHE = 'vidaplus-1.10.10';
 const ASSETS = [
   './',
   './index.html',
@@ -29,10 +29,10 @@ const INTEGRITY = {
   "./index.html": "a62fc060ee0954df81f43d885d4f97aedadbc98100264562d32bb4f259a4c6d7",
   "./styles.css": "b57d38c66416f8da1cb95da81a498385beabcd74b612074911de0ae7431836fb",
   "./manifest.webmanifest": "6d73ec3b59a9e3ffb8487d37f930e6a09e0bb1be03492733e742e92471f114ff",
-  "./js/core.js": "cd752717f9de6a0f1ff7bbdc830666a636bf10ea758602d245432009eca08c14",
+  "./js/core.js": "f979c1c161b476b02651e16db94b1d43cac8818862e8b68fb74bc5aed2bc6ae7",
   "./js/operational-form-plan.js": "1948ec2a6aa4f68ffbd99e3b1ac3816d400b1a20e2c1ad5ad4ec583d88c9d7e5",
   "./js/transaction-form-plan.js": "67bd8f86658b1062a008bf7f7548ad53cd441f776da0f02e544806e491a203d8",
-  "./js/finance.js": "4b6a68f886ac52ff107797e4892b40781d3a43ee55ea11580fc8bf23330f62e1",
+  "./js/finance.js": "dcbe28a4130d4cb6bd522d4670f2266901e0bd01c12c1ce8b6e3f96ee4845c21",
   "./js/financial-insights.js": "458d051d43c867bdd71843014671e0ec642852d9addde67c6f2a35e5ae567b13",
   "./js/agenda.js": "46a526e85b1edb1e5293c02f5ec5eb90f933eb7d1e4c48570afc22c8b111032a",
   "./js/tasks.js": "b852192cbf610031507b97b9e7a099948c104a0e33a6cf20a1e072829811c7c7",
@@ -41,7 +41,7 @@ const INTEGRITY = {
   "./js/assistant.js": "5d1a823a76f31306dbd0fa22c9cc6317eb9b04659ce7f4f00e9ba82439aa9ef2",
   "./js/drive-config.js": "a2102270f7ee2deb10bf2f9f1ede585a4f4836f9c98456e42ccb7162487631fc",
   "./js/sync.js": "6153c96b72b8dc3dcb76b397af64b7824b795b560e3d256c68c460a8bf456428",
-  "./js/main.js": "764490a397b07fa4368049d496dbf95fdeb5f3182f6ff4bf4e734877524bf627",
+  "./js/main.js": "461146dec97e7b87b6e5bb9c834a2ec6b5ba6c0f0170ff01dc49f3667a29d4f3",
   "./icons/icon-192.png": "5dd095000bf46a963a92499a5bc4071cc1273f7e90402a0e613423cbbb8d09c6",
   "./icons/icon-512.png": "c89bdf8c65cf07b8f976840f41af356f595224f3db92be53cdc13e5d80858526",
   "./icons/icon-maskable-512.png": "cd38bb4808a6f998f1b0983a01bf4951f66941b6b80ab4f87de580bba6089422",
