@@ -1035,6 +1035,31 @@ await check('P27: frequência local, filtros conservam rascunho e histórico por
   assert(run('JSON.stringify(db)')===stored,'histórico modificou dados');
   run("closeSheet(true);localStorage.removeItem(closingPreferenceKey)");
 });
+await check('P24: edição em lote revisável, escopo protegido e falha atômica',async()=>{
+  run("closeSheet(true);db=defaultDB();db.transactions=[{id:'bulk-a',type:'expense',accountId:'acc-bank',categoryId:'cat-food',date:'2025-03-02',amount:100,note:'Mercado'},{id:'bulk-b',type:'expense',accountId:'acc-bank',categoryId:'cat-food',date:'2025-03-03',amount:200,note:'Mercado 2'},{id:'bulk-linked',type:'expense',accountId:'acc-bank',categoryId:'cat-food',date:'2025-03-03',amount:300,note:'Mercado fixo',ruleId:'bill'}];saveDB();state.finTab='transacoes';state.finMonth='2025-03';state.txnFilter='all';state.txnSearch='Mercado';state.txnAccount='';state.txnCategory='';resetTxnPeriod();switchTab('finance');renderFinance()");
+  const before=run('JSON.stringify(db)');
+  $('[data-txn-bulk]').click();
+  assert($$('[data-bulk-index]').length===2,'lançamento protegido incluído');
+  assert($('#bulk-confirm').disabled,'confirmação sem prévia');
+  $('#bulk-select-all').click();
+  $('#bulk-account').value='acc-cash';$('#bulk-category').value='cat-transport';$('#bulk-date').value='2025-03-04';
+  $('#bulk-review').click();
+  assert(!$('#bulk-confirm').disabled && $('#bulk-preview').textContent.includes('Dinheiro'),'prévia ausente');
+  assert(run('JSON.stringify(db)')===before,'prévia alterou dados');
+  $('#bulk-date').value='2025-03-05';$('#bulk-date').dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert($('#bulk-confirm').disabled,'prévia obsoleta ainda confirmável');
+  $('#bulk-review').click();
+  const proto=window.Storage.prototype, original=proto.setItem;
+  try {
+    proto.setItem=function(k,v){if(k==='vidaplus.v2')throw new Error('storage unavailable');return original.call(this,k,v);};
+    $('#bulk-confirm').click();
+    assert(run('JSON.stringify(db)')===before && $('#bulk-confirm'),'falha deixou edição parcial');
+  } finally {proto.setItem=original;}
+  $('#bulk-confirm').click();
+  assert(run("db.transactions.filter(t=>t.id==='bulk-a'||t.id==='bulk-b').every(t=>t.accountId==='acc-cash'&&t.categoryId==='cat-transport'&&t.date==='2025-03-05')"),'lote não editado');
+  assert(run("db.transactions.find(t=>t.id==='bulk-linked').accountId==='acc-bank' && db.transactions.find(t=>t.id==='bulk-a').amount===100 && db.transactions.length===3"),'registro protegido, valor ou contagem mudou');
+  run("closeSheet(true);state.txnSearch=''");
+});
 let fail = 0;
 for (const r of results) {
   if (!r.ok) fail++;
