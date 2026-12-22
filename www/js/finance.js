@@ -236,6 +236,7 @@ function onFinanceClick(e) {
   if (!ISOLATED_V5_APP && state.finTab === 'transacoes') {
     const reconcile=e.target.closest('[data-txn-reconcile]');
     if(reconcile){openTxnReconciliation(reconcile.dataset.txnReconcile);return;}
+    if(e.target.closest('[data-txn-daily-balance-toggle]')){toggleTxnDailyBalance();renderFinBody();$('[data-txn-daily-balance-toggle]')?.focus();return;}
     if(e.target.closest('[data-txn-empty-days]')){state.txnShowEmptyDays=!state.txnShowEmptyDays;state.txnDayLimit=31;renderFinBody();$('[data-txn-empty-days]')?.focus();return;}
     if(e.target.closest('[data-txn-more-days]')){state.txnDayLimit=(state.txnDayLimit||31)+31;renderTxnResults();$('[data-txn-more-days]')?.focus();return;}
 
@@ -984,8 +985,24 @@ function txnReportTotals(rows) {
   }
   return {inc,exp,transfers,valid};
 }
+// Preferência visual local, independente dos filtros e das coleções financeiras.
+const txnDailyBalanceKey='vidaplus.show-daily-balance.v1';
+let txnDailyBalanceMemory=null;
+function showTxnDailyBalance(){
+  if(ISOLATED_V5_APP)return false;
+  if(txnDailyBalanceMemory!==null)return txnDailyBalanceMemory;
+  try{return localStorage.getItem(txnDailyBalanceKey)!=='false';}catch(_){return true;}
+}
+function toggleTxnDailyBalance(){
+  if(ISOLATED_V5_APP)return;
+  const next=!showTxnDailyBalance();
+  txnDailyBalanceMemory=next;
+  try{localStorage.setItem(txnDailyBalanceKey,String(next));txnDailyBalanceMemory=null;}
+  catch(_){toast('Preferência aplicada nesta sessão; não foi possível salvá-la no dispositivo.');}
+}
 function txnListHTML() {
   const list = txnFilteredRows();
+  const showDailyBalance=showTxnDailyBalance();
   if(!ISOLATED_V5_APP)list.sort((a,b)=>VidaLedgerV4.chronological(b,a));
   const custom = txnCustomPeriod();
   const filtered = state.txnSearch || (state.txnFilter || 'all') !== 'all' || (!ISOLATED_V5_APP && (state.txnAccount || state.txnCategory || custom));
@@ -1021,7 +1038,7 @@ function txnListHTML() {
     }
     return `<div class="txn-day">
       <div class="txn-day-head"><b>${esc(humanDate(g.date))}</b><span>${esc(parts.join(' · '))}${visible.length < list.length && visible.at(-1)?.date === g.date && list[visible.length]?.date === g.date ? ' · exibidos' : ''}</span></div>
-      ${ledger?txnLedgerDayHTML(g.date,ledger.daily.get(g.date),state.txnAccount):''}
+      ${ledger&&showDailyBalance?txnLedgerDayHTML(g.date,ledger.daily.get(g.date),state.txnAccount):''}
       ${g.items.length?`<div class="txn-list-card">${g.items.map(t=>txnRowHTML(t,ledger?.after.get(t.id))).join('')}</div>`:'<p class="hint txn-no-movement">Sem movimentação registrada.</p>'}
     </div>`;
   }).join('');
@@ -1153,7 +1170,7 @@ function finTransacoesHTML() {
       ${filters.map(([k, l]) => `<button class="chip ${state.txnFilter === k ? 'active' : ''}" type="button" data-txn-filter="${k}" aria-pressed="${state.txnFilter === k}">${l}</button>`).join('')}
     </div>
     ${!ISOLATED_V5_APP ? `<div class="txn-account-filter"><div class="txn-filter-field"><label class="field-label" for="txn-account">Conta</label><div class="txn-filter-controls"><select class="input" id="txn-account"><option value="">Todas as contas</option>${db.accounts.map(a => `<option value="${esc(a.id)}" ${state.txnAccount === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select><button class="btn ghost small" type="button" data-txn-clear>Limpar filtros</button></div></div><div class="txn-filter-field"><label class="field-label" for="txn-category">Categoria</label><select class="input" id="txn-category"><option value="">Todas as categorias</option>${db.categories.map(c=>`<option value="${esc(c.id)}" ${state.txnCategory===c.id?'selected':''}>${esc(c.name)} · ${c.type==='income'?'Receita':'Despesa'}</option>`).join('')}</select></div></div>` : ''}
-    <div class="txn-tools">${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-txn-favorites>Filtros salvos</button>':''}${!ISOLATED_V5_APP?`<button class="link-btn" type="button" data-txn-empty-days aria-pressed="${!!state.txnShowEmptyDays}">${state.txnShowEmptyDays?'Ocultar dias sem movimento':'Mostrar dias sem movimento'}</button>`:''}${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-fin-act="batch">Lançar em lote</button><button class="link-btn" type="button" data-txn-bulk>Editar em lote</button>':''}<button class="link-btn" type="button" data-fin-act="templates">${icon('layers')}Modelos</button><button class="link-btn" type="button" data-fin-act="export-csv">${icon('download')}${ISOLATED_V5_APP?'Exportar CSV':'Exportar tudo'}</button>${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-txn-export-filtered>Exportar filtrados</button>':''}</div>
+    <div class="txn-tools">${!ISOLATED_V5_APP?`<button class="link-btn" type="button" data-txn-daily-balance-toggle aria-label="Exibir saldo diário" aria-pressed="${showTxnDailyBalance()}">Saldo diário: ${showTxnDailyBalance()?'visível':'oculto'}</button>`:''}${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-txn-favorites>Filtros salvos</button>':''}${!ISOLATED_V5_APP?`<button class="link-btn" type="button" data-txn-empty-days aria-pressed="${!!state.txnShowEmptyDays}">${state.txnShowEmptyDays?'Ocultar dias sem movimento':'Mostrar dias sem movimento'}</button>`:''}${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-fin-act="batch">Lançar em lote</button><button class="link-btn" type="button" data-txn-bulk>Editar em lote</button>':''}<button class="link-btn" type="button" data-fin-act="templates">${icon('layers')}Modelos</button><button class="link-btn" type="button" data-fin-act="export-csv">${icon('download')}${ISOLATED_V5_APP?'Exportar CSV':'Exportar tudo'}</button>${!ISOLATED_V5_APP?'<button class="link-btn" type="button" data-txn-export-filtered>Exportar filtrados</button>':''}</div>
     <div id="txn-list">${txnListHTML()}</div>`;
 }
 

@@ -1060,6 +1060,22 @@ await check('P24: edição em lote revisável, escopo protegido e falha atômica
   assert(run("db.transactions.find(t=>t.id==='bulk-linked').accountId==='acc-bank' && db.transactions.find(t=>t.id==='bulk-a').amount===100 && db.transactions.length===3"),'registro protegido, valor ou contagem mudou');
   run("closeSheet(true);state.txnSearch=''");
 });
+await check('P23: saldo diário opcional, persistência local e cálculos preservados',async()=>{
+  run("closeSheet(true);localStorage.removeItem(txnDailyBalanceKey);txnDailyBalanceMemory=null;db=defaultDB();db.transactions=[{id:'daily-opt',type:'expense',accountId:'acc-bank',categoryId:'cat-food',date:'2025-03-02',amount:100,note:'Teste'}];saveDB();state.finTab='transacoes';state.finMonth='2025-03';state.txnFilter='all';state.txnSearch='';state.txnAccount='';state.txnCategory='';resetTxnPeriod();switchTab('finance');renderFinance()");
+  const before=run('JSON.stringify(db)'),end=$('[data-txn-balance-end]').textContent;
+  assert($('[data-txn-day-balance="2025-03-02"]'),'padrão deveria preservar saldo diário visível');
+  const initialDaily=$('[data-txn-day-balance="2025-03-02"]').textContent;
+  $('[data-txn-daily-balance-toggle]').click();
+  assert(!$('.txn-ledger-day')&&$('[data-txn-daily-balance-toggle]').getAttribute('aria-pressed')==='false','saldo diário não ocultado');
+  assert($('[data-txn-balance-end]').textContent===end && $('.txn-running-balance'),'outros saldos foram alterados');
+  assert(run("localStorage.getItem(txnDailyBalanceKey)")==='false','preferência não persistida');
+  run('renderFinance()');
+  assert(!$('.txn-ledger-day'),'preferência não preservada na reabertura');
+  $('[data-txn-daily-balance-toggle]').click();
+  assert($('[data-txn-day-balance="2025-03-02"]').textContent===initialDaily,'saldo restaurado incorreto');
+  assert(run('JSON.stringify(db)')===before,'preferência visual alterou registros');
+  run("localStorage.removeItem(txnDailyBalanceKey)");
+});
 let fail = 0;
 for (const r of results) {
   if (!r.ok) fail++;

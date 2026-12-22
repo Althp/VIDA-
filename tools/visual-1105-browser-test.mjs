@@ -185,6 +185,14 @@ try{
         await page.locator('#txn-search').fill('');
         await page.locator('[data-txn-empty-days]').click();
         assert.ok(await page.locator('[data-txn-day-balance="2026-12-02"]').isVisible());
+        const dailyBefore=await page.locator('[data-txn-day-balance="2026-12-02"]').textContent();
+        await page.locator('[data-txn-daily-balance-toggle]').click();
+        assert.equal(await page.locator('.txn-ledger-day').count(),0);
+        assert.equal(await page.locator('[data-txn-balance-end]').textContent(),endBalance);
+        assert.equal(await page.evaluate(()=>localStorage.getItem('vidaplus.show-daily-balance.v1')),'false');
+        await page.locator('[data-txn-daily-balance-toggle]').click();
+        assert.equal(await page.locator('[data-txn-day-balance="2026-12-02"]').textContent(),dailyBefore);
+
         const countBefore=await page.evaluate(()=>JSON.parse(localStorage.getItem('vidaplus.v2')).transactions.length);
         await page.locator('[data-txn-reconcile="2026-12-02"]').click();
         await page.locator('[data-ledger-real]').fill('1234,56');

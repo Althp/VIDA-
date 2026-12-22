@@ -437,6 +437,7 @@ Aprovada pelo proprietário em 22/12/2026. Primeiro ciclo das 24 melhorias propo
 - [x] P23.4 Conferência bancária pelo extrato: informar saldo real por conta e data e mostrar diferença, sem lançar ajuste; reutiliza accountClosings V4 e preserva demais conferências.
 - [x] P23.5 Indicador dos dias não conferidos, parcialmente conferidos, conferidos ou divergentes; datas futuras não são conferências.
 - [x] P23.6 Dias sem movimentação: opção de exibição paginada, incluindo saldo carregado dos dias anteriores.
+- [x] P23.7 Candidata 1.10.14: opção local para mostrar ou ocultar o painel de saldo diário nas transações; preserva demais saldos, filtros, registros e cálculos. Padrão visível.
 - Critérios de aceite: transferências internas, datas futuras, conta/cartão, busca/categoria, filtros, paginação, dias vazios, saldo negativo, ordem intradiária determinística, conferência parcial e falha de gravação. Nenhum saldo real é inferido.
 - Status: publicada pelo PR #68 em 22/12/2026, CI e deploy aprovados; validação física pendente.
 
