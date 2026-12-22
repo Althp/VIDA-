@@ -61,7 +61,7 @@ try{
             assert.deepEqual(colors,Array(2).fill(theme==='dark'?'rgb(245, 243, 255)':'rgb(24, 35, 60)'));
           }
           if(tab==='finance'){
-            for(const sub of ['resumo','transacoes','fechamentos','metas','projecao','inteligencia','orcamentos','revisao']){
+            for(const sub of ['resumo','transacoes','fechamentos','metas','projecao','inteligencia','orcamentos','recorrencias','revisao']){
               await page.locator('#fin-tab-'+sub).click();
               assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),width+' '+theme+' '+sub+' overflow');
               if(sub==='resumo'&&width>=1280&&!touch){
@@ -118,7 +118,54 @@ try{
       }
       assert.deepEqual(errors,[]);
       assert.equal(await page.evaluate(()=>localStorage.getItem('vidaplus.v2')),stored,'Navegação visual alterou a base V4');
-      console.log('PASS '+width+'×'+height+' — 5 áreas, 8 abas, claro/escuro, formulário, dados preservados');
+      if(width===1363||width===390){
+        const desktop=width>=1024&&!touch;
+        await page.locator('.tab[data-tab=home]').click();
+        await page.locator(desktop?'[data-desktop-action=add]':'#fab').click();
+        await page.locator('[data-add=expense]').click();
+        await page.locator('#tx-date').fill('2026-12-01');
+        await page.locator('#tx-amount').fill('17,23');
+        await page.locator('#tx-note').fill('QA produtividade');
+        const account=await page.locator('#tx-acc option').last().getAttribute('value');
+        await page.locator('#tx-acc').selectOption(account);
+        await page.locator('#tx-save-next').click();
+        assert.equal(await page.locator('#tx-date').inputValue(),'2026-12-01');
+        assert.equal(await page.locator('#tx-acc').inputValue(),account);
+        assert.equal(await page.locator('#tx-amount').inputValue(),'');
+        await page.locator('#tx-today').click();
+        assert.notEqual(await page.locator('#tx-date').inputValue(),'');
+        await page.locator('.sheet [data-close]').first().click();
+        await page.locator('.sheet').waitFor({state:'detached'});
+        await page.locator('.tab[data-tab=finance]').click();
+        await page.locator('#fin-tab-recorrencias').click();
+        await page.locator('[data-rec-new=expense]').click();
+        await page.locator('#rec-name').fill('QA assinatura mensal');
+        await page.locator('#rec-value').fill('120,00');
+        await page.locator('#rec-save').click();
+        await page.locator('.sheet').waitFor({state:'detached'});
+        const rule=await page.evaluate(()=>JSON.parse(localStorage.getItem('vidaplus.v2')).rules.find(r=>r.description==='QA assinatura mensal'));
+        assert.equal(rule.active,false);assert.equal(rule.schedule.enabled,true);assert.equal(rule.schedule.mode,'manual');
+        await page.locator('[data-rec-pay="'+rule.id+'"]').click();
+        await page.locator('#rec-pay-amount').fill('40,00');
+        await page.locator('#rec-pay-save').click();
+        await page.locator('.sheet').waitFor({state:'detached'});
+        const tx=await page.evaluate(id=>JSON.parse(localStorage.getItem('vidaplus.v2')).transactions.find(t=>t.ruleId===id),rule.id);
+        assert.equal(tx.amount,4000);assert.equal(tx.occurrenceExpected,12000);
+        assert.ok(await page.locator('[data-rec-pay="'+rule.id+'"]').isVisible());
+        await page.locator('#fin-tab-transacoes').click();
+        await page.locator('[data-fin-act=batch]').click();
+        await page.locator('.batch-value').fill('9,50');
+        await page.locator('.batch-note').fill('QA lote 1');
+        await page.locator('#batch-add').click();
+        await page.locator('.batch-type').last().selectOption('income');
+        await page.locator('.batch-value').last().fill('13,50');
+        await page.locator('.batch-note').last().fill('QA lote 2');
+        await page.locator('#batch-save').click();
+        await page.locator('.sheet').waitFor({state:'detached'});
+        assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('vidaplus.v2')).transactions.filter(t=>String(t.note).startsWith('QA lote')).length),2);
+        assert.deepEqual(errors,[]);
+      }
+      console.log('PASS '+width+'×'+height+' — 5 áreas, 9 abas, claro/escuro, formulário, dados preservados');
     }finally{await ctx.close();}
   }
 }finally{await browser.close();server.close();}

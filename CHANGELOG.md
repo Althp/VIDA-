@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.10.8 — Produtividade e recorrências V4 (candidata)
+
+- Última data e conta salvas localmente, Hoje, Salvar e lançar outro, sugestões históricas e lançamento em lote atômico.
+- Central de recorrências com receitas/despesas, periodicidade mensal/semanal/quinzenal/anual, vigência, modo manual/automático, estimativas variáveis, pagamentos e recebimentos parciais, calendário e indicadores.
+- Detecção de coincidências e sugestões de cadastro sem alterações automáticas. Novas ocorrências automáticas têm ID determinístico; recorrências legadas permanecem compatíveis.
+- Schema 4 e coleções existentes preservados; V5 desativado. Publicação condicionada a testes e autorização específica.
+
 ## 1.10.7 — Desktop compacto (candidata V4)
 
 - Densidade compacta padrão no PC: cabeçalho, menu, cartões, extrato, calendário, tarefas e formulários; sem alterar a interface por toque.

@@ -63,7 +63,8 @@ function openAddSheet() {
     ['event', 'Evento', 'blue', 'calendar-plus'],
     ['task', 'Tarefa', 'amber', 'check-square'],
     ['goal', 'Meta', 'green', 'target'],
-    ['rule', 'Conta fixa', 'amber', 'repeat'],
+    ['rule', 'Recorrência', 'amber', 'repeat'],
+    ...(!ISOLATED_V5_APP?[['batch','Lançar em lote','blue','layers']]:[]),
   ];
   openSheet(`${sheetHead('O que você quer adicionar?')}
     <div class="action-grid">
@@ -82,7 +83,8 @@ function openAddSheet() {
         else if (k === 'event') openEventSheet({ date: state.agDay || todayISO() });
         else if (k === 'task') openTaskSheet();
         else if (k === 'goal') openGoalSheet();
-        else if (k === 'rule') openRuleSheet();
+        else if (k === 'rule') ISOLATED_V5_APP?openRuleSheet():openEnhancedRuleSheet();
+        else if (k === 'batch') openBatchSheet();
       });
     },
   });

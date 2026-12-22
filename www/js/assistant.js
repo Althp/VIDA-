@@ -560,13 +560,14 @@ function answerQuestion(q, raw) {
 
   if (/\b(contas? fixas?|receitas? fixas?|fixos|recorrentes?)\b/.test(q)) {
     if (!db.rules.length) return 'Você ainda não cadastrou contas fixas. Ex.: "conta fixa de 1200 de aluguel todo dia 5".';
-    const active = db.rules.filter((r) => r.active);
-    const exp = active.filter((r) => r.type === 'expense').reduce((s, r) => s + r.amount, 0);
-    const inc = active.filter((r) => r.type === 'income').reduce((s, r) => s + r.amount, 0);
-    const lines = [`Você tem **${active.length}** ${active.length === 1 ? 'lançamento fixo' : 'lançamentos fixos'} por mês:`];
-    active.slice(0, 8).forEach((r) => lines.push(`- ${r.description || catDisplay(r.categoryId, r.type).name}: ${fmtMoney(r.amount)} todo dia ${r.day}`));
+    const active = db.rules.filter((r) => ISOLATED_V5_APP?r.active:VidaRecurringV4.enabled(r));
+    const occurrences=ruleOccurrencesBetween(mkStart,mkEnd);
+    const exp=occurrences.filter(o=>o.rule.type==='expense').reduce((sum,o)=>sum+o.rule.amount,0);
+    const inc=occurrences.filter(o=>o.rule.type==='income').reduce((sum,o)=>sum+o.rule.amount,0);
+    const lines = [`Você tem **${active.length}** ${active.length === 1 ? 'recorrência ativa' : 'recorrências ativas'}:`];
+    active.slice(0, 8).forEach((r) => lines.push(`- ${r.description || catDisplay(r.categoryId, r.type).name}: ${fmtMoney(r.amount)} · ${!ISOLATED_V5_APP&&VidaRecurringV4.config(r)?recurringFrequency[r.schedule.frequency]:'todo dia '+r.day}`));
     if (active.length > 8) lines.push(`- e mais ${active.length - 8}...`);
-    lines.push(`Total: **${fmtMoney(exp)}** em contas fixas${inc > 0 ? ` e **${fmtMoney(inc)}** em receitas fixas` : ''}.`);
+    lines.push(`Total previsto no mês: **${fmtMoney(exp)}** em contas fixas${inc > 0 ? ` e **${fmtMoney(inc)}** em receitas fixas` : ''}.`);
     return lines.join('\n');
   }
 

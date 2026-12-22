@@ -4,7 +4,7 @@
    Vida+ — núcleo: utilitários, armazenamento, cálculos, UI base
    ============================================================ */
 
-const APP_VERSION = '1.10.7';
+const APP_VERSION = '1.10.8';
 const STORAGE_KEY = 'vidaplus.v2';
 const DB_VERSION = 4;
 const AUTOBACKUP_KEY = 'vidaplus.autobackup';
@@ -735,12 +735,13 @@ function ruleOccurrence(rule, mk) {
 function ruleOccurrencesBetween(from, to) {
   const out = [];
   if (!db.rules.length) return out;
+  if(!ISOLATED_V5_APP)for(const rule of db.rules)if(VidaRecurringV4.config(rule))for(const date of VidaRecurringV4.dates(rule,from,to))out.push({date,rule});
   let mk = monthKey(from);
   const endMk = monthKey(to);
   let guard = 0;
   while (mk <= endMk && guard++ < 36) {
     for (const rule of db.rules) {
-      if (!rule.active) continue;
+      if (!rule.active || (!ISOLATED_V5_APP&&VidaRecurringV4.config(rule))) continue;
       const d = ruleOccurrence(rule, mk);
       if (d >= from && d <= to) out.push({ date: d, rule });
     }

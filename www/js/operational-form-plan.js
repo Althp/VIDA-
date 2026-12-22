@@ -70,7 +70,7 @@ globalThis.VidaOperationalPlan=Object.freeze((()=>{
     need(date(today),'Data inválida');const mk=today.slice(0,7),[year,month]=mk.split('-').map(Number),last=new Date(Date.UTC(year,month,0)).getUTCDate();
     const commands=[],ids=new Set(db.transactions.map(t=>t.id));
     for(const r of db.rules){
-      if(!r.active||!db.accounts.some(a=>a.id===r.accountId)||!integer(Number(r.amount))||Number(r.amount)<=0)continue;
+      if(r.schedule?.version===1||!r.active||!db.accounts.some(a=>a.id===r.accountId)||!integer(Number(r.amount))||Number(r.amount)<=0)continue;
       const day=Math.min(Math.max(1,Math.trunc(Number(r.day)||1)),last),when=mk+'-'+String(day).padStart(2,'0');
       if(when>today||db.transactions.some(t=>t.ruleId===r.id&&t.date?.slice(0,7)===mk))continue;
       const id=deterministic?'occurrence:'+JSON.stringify([r.id,mk]):uid();
@@ -107,4 +107,73 @@ globalThis.VidaOperationalPlan=Object.freeze((()=>{
     return [...commands,...recurring(apply(db,commands),today,{uid,deterministic,now})];
   }
   return {upsert,remove,apply,closing,recurring,taskToggle,deposit,assistantUndo,ruleAndOccurrences,settings};
+})());
+
+// Extended V4 schedules are stored on existing rules; active:false keeps old
+// V4 clients from accidentally materializing a weekly rule as monthly.
+globalThis.VidaRecurringV4=Object.freeze((()=>{
+  const validDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+  const add=(d,n)=>new Date(Date.parse(d)+n*86400000).toISOString().slice(0,10);
+  const monthly=(mk,day)=>mk+'-'+String(Math.min(day,new Date(Date.UTC(+mk.slice(0,4),+mk.slice(5,7),0)).getUTCDate())).padStart(2,'0');
+  const config=r=>r.schedule?.version===1?r.schedule:null;
+  const enabled=r=>config(r)?r.schedule.enabled===true:r.active===true;
+  function dates(r,from,to){
+    if(!enabled(r)||!validDate(from)||!validDate(to)||from>to)return [];
+    const s=config(r),out=[];
+    if(s&&(!validDate(s.start)||!['weekly','fortnightly','monthly','annual'].includes(s.frequency)||s.end&&(!validDate(s.end)||s.end<s.start)))return [];
+    const start=s&&s.start>from?s.start:from,end=s?.end&&s.end<to?s.end:to;
+    if(start>end)return [];
+    if(s&&['weekly','fortnightly'].includes(s.frequency)){
+      const step=s.frequency==='weekly'?7:14;
+      const delta=Math.round((Date.parse(start)-Date.parse(s.start))/86400000);
+      for(let d=add(s.start,Math.max(0,Math.ceil(delta/step))*step);d<=end;d=add(d,step))out.push(d);
+    }else{
+      const day=s?+s.start.slice(8):Math.max(1,Math.min(31,Math.trunc(Number(r.day)||1)));
+      for(let n=+start.slice(0,4)*12+ +start.slice(5,7)-1,e=+end.slice(0,4)*12+ +end.slice(5,7)-1;n<=e;n++){
+        const mk=String(Math.floor(n/12)).padStart(4,'0')+'-'+String(n%12+1).padStart(2,'0');
+        if(s?.frequency==='annual'&&mk.slice(5)!==s.start.slice(5,7))continue;
+        const d=monthly(mk,day);if(d>=start&&d<=end)out.push(d);
+      }
+    }
+    return out;
+  }
+  const occurrenceId=(r,d)=>'v4-occurrence:'+JSON.stringify([r.id,d]);
+  function status(db,r,d,today){
+    const rows=db.transactions.filter(t=>t.ruleId===r.id&&(config(r)?t.occurrenceDate===d:!t.occurrenceDate&&t.date?.slice(0,7)===d.slice(0,7)));
+    const paid=rows.reduce((n,t)=>n+(t.type===r.type&&Number.isSafeInteger(t.amount)&&t.amount>0?t.amount:0),0);
+    const expected=rows.find(t=>Number.isSafeInteger(t.occurrenceExpected)&&t.occurrenceExpected>0)?.occurrenceExpected??Number(r.amount);
+    const planned=rows.find(t=>Number.isSafeInteger(t.occurrencePlanned)&&t.occurrencePlanned>0)?.occurrencePlanned??Number(r.amount);
+    const remaining=Math.max(0,expected-paid);
+    return {rows,paid,expected,planned,remaining,state:paid>expected?'excess':remaining===0?'paid':paid>0?'partial':d<today?'overdue':'pending'};
+  }
+  function pay(db,r,d,{amount,expected,date,today,id,allowDuplicate=false}){
+    if(!config(r)||!dates(r,d,d).includes(d)||!validDate(date)||date>today||!db.accounts.some(a=>a.id===r.accountId)||!db.categories.some(c=>c.id===r.categoryId&&c.type===r.type))throw Error('Recorrência, conta, categoria ou data inválida');
+    const st=status(db,r,d,today);
+    if(st.rows.length)expected=st.expected;else if(!r.schedule.variable)expected=r.amount;
+    if(!Number.isSafeInteger(expected)||expected<=0||!Number.isSafeInteger(amount)||amount<=0||amount>expected-st.paid)throw Error('Valor excede a pendência ou é inválido');
+    if(!allowDuplicate&&db.transactions.some(t=>t.type===r.type&&t.accountId===r.accountId&&t.categoryId===r.categoryId&&t.date===date&&t.amount===amount&&((t.ruleId===r.id&&t.occurrenceDate===d)||fingerprint(t)===fingerprint({type:r.type,accountId:r.accountId,categoryId:r.categoryId,date,amount,note:r.description}))))throw Error('Possível duplicidade; revise antes de confirmar novamente');
+    if(db.transactions.some(t=>t.id===id)||db.meta?.sync?.tombstones?.transactions?.[id])throw Error('Identificador já utilizado');
+    return VidaOperationalPlan.upsert(db,'transactions',id,{type:r.type,amount,categoryId:r.categoryId,accountId:r.accountId,toAccountId:null,date,note:r.description||'Recorrência',ruleId:r.id,occurrenceDate:d,occurrenceExpected:expected,occurrencePlanned:st.planned,createdAt:Date.now()});
+  }
+  function automatic(db,today){
+    const commands=[];
+    for(const r of db.rules){
+      const s=config(r);
+      if(!s||!enabled(r)||s.mode!=='auto'||s.variable||!validDate(s.start)||!db.accounts.some(a=>a.id===r.accountId)||!db.categories.some(c=>c.id===r.categoryId&&c.type===r.type)||!Number.isSafeInteger(r.amount)||r.amount<=0)continue;
+      // Do not backfill historical months without a review. Older dues stay visible.
+      for(const d of dates(r,today.slice(0,7)+'-01',today)){
+        const id=occurrenceId(r,d),st=status(db,r,d,today);
+        if(st.rows.length||db.meta?.sync?.tombstones?.transactions?.[id]||db.transactions.some(t=>t.id===id||fingerprint(t)===fingerprint({type:r.type,accountId:r.accountId,categoryId:r.categoryId,date:d,amount:r.amount,note:r.description||'Recorrência'})))continue;
+        commands.push(...VidaOperationalPlan.upsert(db,'transactions',id,{type:r.type,amount:r.amount,categoryId:r.categoryId,accountId:r.accountId,toAccountId:null,date:d,note:r.description||'Recorrência',ruleId:r.id,occurrenceDate:d,occurrenceExpected:r.amount,occurrencePlanned:r.amount,createdAt:Date.parse(d+'T12:00:00Z')}));
+      }
+    }
+    return commands;
+  }
+  const fingerprint=t=>JSON.stringify([t.type,t.accountId,t.categoryId,t.date,t.amount,String(t.note||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().replace(/\s+/g,' ')]);
+  function duplicates(rows){const groups=new Map();for(const t of rows){if(!['expense','income'].includes(t.type))continue;const k=fingerprint(t);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(t)}return [...groups.values()].filter(g=>g.length>1)}
+  function suggestions(db){const groups=new Map();const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().replace(/\s+/g,' ');
+    for(const t of db.transactions){if(t.ruleId||t.installment||!['expense','income'].includes(t.type)||!norm(t.note)||!validDate(t.date)||!Number.isSafeInteger(t.amount)||t.amount<=0)continue;const k=JSON.stringify([t.type,t.accountId,t.categoryId,norm(t.note)]);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(t)}
+    return [...groups.values()].filter(g=>new Set(g.map(t=>t.date.slice(0,7))).size>=2&&!db.rules.some(r=>norm(r.description)===norm(g[0].note)&&r.type===g[0].type&&r.accountId===g[0].accountId)).map(g=>g.sort((a,b)=>b.date.localeCompare(a.date))[0]).slice(0,12);
+  }
+  return {config,enabled,dates,status,pay,automatic,fingerprint,duplicates,suggestions,occurrenceId};
 })());
