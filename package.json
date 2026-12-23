@@ -1,0 +1,35 @@
+{
+  "name": "vida-plus",
+  "version": "1.10.19",
+  "private": true,
+  "description": "Vida+ — controle de financas, agenda, tarefas e assessor pessoal",
+  "scripts": {
+    "preview": "node tools/serve.mjs",
+    "bump": "node tools/bump-version.mjs",
+    "csv": "node tools/export-csv.mjs",
+    "sync:ios": "cap sync ios",
+    "test": "node tools/pwa-integrity.mjs && node --test tools/pwa-recovery-test.mjs tools/financial-insights-test.mjs tools/productivity-v4-test.mjs tools/ledger-v4-test.mjs && node tools/smoke-test.mjs && node tools/ui-test.mjs && node --test tools/schema-v5-test.mjs tools/cards-v5-test.mjs tools/invoices-v5-test.mjs tools/vida-v5-runtime-test.mjs tools/drive-v5-test.mjs tools/vida-v5-actual-sync-test.mjs tools/migration-rc2-test.mjs tools/release-readiness-test.mjs tools/v5-pilot-checkpoint-test.mjs tools/v5-namespace-guard-test.mjs tools/v5-cutover-controller-test.mjs tools/aurora-style-test.mjs",
+    "test:smoke": "node tools/smoke-test.mjs",
+    "test:ui": "node tools/ui-test.mjs",
+    "test:schema-v5": "node --test tools/schema-v5-test.mjs",
+    "test:cards-v5": "node --test tools/cards-v5-test.mjs",
+    "test:invoices-v5": "node --test tools/invoices-v5-test.mjs",
+    "test:runtime-v5": "node --test tools/vida-v5-runtime-test.mjs",
+    "test:drive-v5": "node --test tools/drive-v5-test.mjs",
+    "preview:cards": "node tools/cards-lab-server.mjs",
+    "assets": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/make-assets.ps1",
+    "pwa:integrity": "node tools/pwa-integrity.mjs --write",
+    "test:pwa": "node tools/pwa-integrity.mjs && node --test tools/pwa-recovery-test.mjs"
+  },
+  "dependencies": {
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/haptics": "^7.0.0",
+    "@capacitor/ios": "^7.0.0",
+    "@capacitor/local-notifications": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^7.0.0",
+    "jsdom": "^26.0.0"
+  }
+}

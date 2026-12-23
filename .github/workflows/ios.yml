@@ -1,0 +1,55 @@
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm install --no-audit --no-fund
+
+      - name: Rodar testes
+        run: npm test
+
+      - name: Adicionar plataforma iOS
+        run: npx cap add ios
+
+      - name: Gerar icones e splash
+        run: npx capacitor-assets generate --ios || true
+
+      - name: Sincronizar web assets
+        run: npx cap sync ios
+
+      - name: Compilar (sem assinatura)
+        run: |
+          cd ios/App
+          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release \
+            -sdk iphoneos -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Empacotar IPA
+        run: |
+          cd ios/App/build/Build/Products/Release-iphoneos
+          mkdir -p Payload
+          cp -R App.app Payload/
+          zip -qry "$GITHUB_WORKSPACE/VidaPlus-unsigned.ipa" Payload
+          ls -lh "$GITHUB_WORKSPACE/VidaPlus-unsigned.ipa"
+
+      - name: Publicar artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: VidaPlus-unsigned-ipa
+          path: VidaPlus-unsigned.ipa
+          if-no-files-found: error
