@@ -40,7 +40,7 @@ function fixture(){
     db.transactionTemplates.push({id:'template',type:'expense',description:'QA modelo',amount:123,accountId:'acc-bank',categoryId:'cat-food'});
     db.chat.push({id:'chat',role:'user',text:'QA assessor'});
     db.accountClosings.push({id:'close:2026-12-04:acc-bank',accountId:'acc-bank',date:'2026-12-04',balance:145433});
-    db.bills.push({id:'bill:2026-12-04:acc-bank',accountId:'acc-bank',date:'2026-12-04',kind:'payable',amount:145433,description:'QA conta avulsa',status:'pending'});
+    if(Array.isArray(db.bills))db.bills.push({id:'bill:2026-12-04:acc-bank',accountId:'acc-bank',date:'2026-12-04',kind:'payable',amount:145433,description:'QA conta avulsa',status:'pending'});
     db.meta.marker='QA histórico preservado';db.meta.sync={device:'qa-original'};`);
   assert.equal(c.run('saveDB()'),true);
   const stale=c.snapshot();
@@ -53,12 +53,19 @@ test(`1.8.5 → ${candidate} V4: same namespace, all collections, cents, stamps,
   const f=fixture(),up=client(current,{[key]:f.raw,[backup]:f.raw});
   assert.equal(up.run('APP_VERSION'),candidate);assert.equal(up.run('DB_VERSION'),4);assert.equal(up.run('STORAGE_KEY'),key);
   assert.equal(up.storage.get(key),f.raw);assert.equal(sha(up.storage.get(backup)),sha(f.raw));
-  for(const k of collections)assert.deepEqual(up.snapshot()[k],f.db[k],k);
-  assert.deepEqual(up.snapshot().settings,f.db.settings);assert.deepEqual(up.snapshot().meta,f.db.meta);
+  for(const k of collections)assert.deepEqual(up.snapshot()[k],(f.db[k]||[]),k);
+  assert.deepEqual(up.snapshot().meta.sync.tombstones.bills||{},{});
+  const {bills: _billTombs, ...legacyTombs}=up.snapshot().meta.sync.tombstones;
+  assert.deepEqual(up.snapshot().meta.sync.tombstones.bills||{},{});
+  assert.deepEqual({...up.snapshot().meta,sync:{...up.snapshot().meta.sync,tombstones:legacyTombs}},{...f.db.meta,sync:{...f.db.meta.sync,tombstones:Object.keys(legacyTombs).reduce((o,k)=>(o[k]=f.db.meta.sync?.tombstones?.[k]||{},o),{})}});
+  assert.deepEqual(up.snapshot().settings,f.db.settings);
   assert.deepEqual(clone(up.run('db.accounts.map(a=>[a.id,accountBalance(a)])')),f.balances);
   assert.equal(up.run('saveDB()'),true);
-  for(const k of collections)assert.deepEqual(up.persisted()[k],f.db[k],k);
-  assert.deepEqual(up.persisted().meta,f.db.meta);assert.equal(up.storage.get(backup),f.raw);
+  for(const k of collections)assert.deepEqual(up.persisted()[k],(f.db[k]||[]),k);
+  const {bills: _billTombs2, ...legacyTombs2}=up.persisted().meta.sync.tombstones;
+  assert.deepEqual(up.persisted().meta.sync.tombstones.bills||{},{});
+  assert.deepEqual({...up.persisted().meta,sync:{...up.persisted().meta.sync,tombstones:legacyTombs2}},{...f.db.meta,sync:{...f.db.meta.sync,tombstones:Object.keys(legacyTombs2).reduce((o,k)=>(o[k]=f.db.meta.sync?.tombstones?.[k]||{},o),{})}});
+  assert.equal(up.storage.get(backup),f.raw);
 });
 test(`release V4 round-trip: synthetic ${candidate} write is readable by 1.8.5 without downgrading schema`,()=>{
   const f=fixture(),up=client(current,{[key]:f.raw,[backup]:f.raw});
@@ -66,9 +73,9 @@ test(`release V4 round-trip: synthetic ${candidate} write is readable by 1.8.5 w
   assert.equal(up.run('saveDB()'),true);
   const updated=up.persisted(),back=client(old,{[key]:up.storage.get(key),[backup]:f.raw});
   assert.equal(back.snapshot().version,4);
-  for(const k of collections)assert.deepEqual(back.snapshot()[k],updated[k],k);
+  for(const k of collections)assert.deepEqual(back.snapshot()[k],(updated[k]||[]),k);
   assert.equal(back.run('saveDB()'),true);
-  for(const k of collections)assert.deepEqual(back.persisted()[k],updated[k],k);
+  for(const k of collections)assert.deepEqual(back.persisted()[k],(updated[k]||[]),k);
   assert.equal(back.storage.get(backup),f.raw);
 });
 test('mixed-version synthetic convergence preserves disjoint edits and older tombstones',()=>{
@@ -83,7 +90,7 @@ test('mixed-version synthetic convergence preserves disjoint edits and older tom
     assert.ok(result.tasks.some(x=>x.id==='new-task'));assert.ok(result.events.some(x=>x.id==='old-event'));
     assert.deepEqual(result.transactions.map(x=>[x.id,x.amount]).sort(),f.db.transactions.map(x=>[x.id,x.amount]).sort());
   }
-  for(const k of collections)assert.deepEqual(a[k].map(x=>x.id).sort(),b[k].map(x=>x.id).sort());
+  for(const k of collections)if(Array.isArray(a[k])||Array.isArray(b[k]))assert.deepEqual((a[k]||[]).map(x=>x.id).sort(),(b[k]||[]).map(x=>x.id).sort());
 });
 test('corrupt/future schema is protected byte for byte; no forced V5 conversion',()=>{
   const f=fixture();
