@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.16 — Parcelas futuras e comparação de períodos (candidata V4)
+
+- Painel de parcelas futuras em Projeção, totais por mês/conta e detalhes paginados; despesas, receitas, compras em cartão e demais contas separados. Não infere pagamentos ou vencimentos de fatura e não cria lançamentos.
+- Comparação personalizada de períodos de igual duração (1 a 366 dias), sem sobreposição, com os filtros do painel e transferências neutras.
+- Schema V4 preservado, V5 inativo e distribuição bloqueada até CI e autorização específica.
+
 ## 1.10.15 — Reclassificação revisável e inteligência financeira (candidata V4)
 
 - Sugestões de categoria baseadas em histórico anterior da mesma descrição normalizada, conta e tipo, com pelo menos três datas distintas e categoria unânime nos últimos 180 dias. Seleção individual, apenas categoria alterada, confirmação atômica.

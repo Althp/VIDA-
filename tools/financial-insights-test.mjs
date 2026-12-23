@@ -190,3 +190,14 @@ test('P26.3/P26.4: weekday totals and normalized descriptions reconcile filtered
  assert.equal(p.days[2].total,100);assert.equal(p.days[3].total,500);assert.equal(p.ranked[0].total,300);assert.equal(p.unnamed,300);
  assert.equal(p.days.reduce((sum,d)=>sum+d.total,0),600);assert.equal(p.ranked.reduce((sum,g)=>sum+g.total,0)+p.unnamed,600);assert.equal(h.run('JSON.stringify(db)'),before);
 });
+
+test('P26.2 custom equal inclusive periods compare filtered flows including leap day and reject overlap',()=>{
+ const h=harness();
+ h.setup([tx('prior','2024-02-29','expense',100),tx('current','2024-03-02','expense',150),tx('out','2024-03-03','expense',999),tx('transfer','2024-03-01','transfer',500,'bank','',{toAccountId:'card'})],[],accounts);
+ const before=h.run('JSON.stringify(db)');
+ const r=h.json("insightComparePeriods({from:'2024-03-01',to:'2024-03-02',previousFrom:'2024-02-28'},'2024-03-02')");
+ assert.equal(r.duration,2);assert.equal(r.previousTo,'2024-02-29');assert.equal(r.current.expense,150);assert.equal(r.previous.expense,100);assert.equal(r.current.transfers,1);
+ assert.equal(r.metrics.find(m=>m.key==='expense').percent,50);assert.equal(r.current.net,-150);
+ assert(h.run("(()=>{try{insightComparePeriods({from:'2024-03-01',to:'2024-03-02',previousFrom:'2024-02-29'},'2024-03-02');return false}catch(e){return true}})()"));
+ assert.equal(h.run('JSON.stringify(db)'),before);
+});

@@ -1,4 +1,4 @@
-const CACHE = 'vidaplus-1.10.15';
+const CACHE = 'vidaplus-1.10.16';
 const ASSETS = [
   './',
   './index.html',
@@ -27,13 +27,13 @@ const ASSETS = [
 const INTEGRITY = {
   "./": "a62fc060ee0954df81f43d885d4f97aedadbc98100264562d32bb4f259a4c6d7",
   "./index.html": "a62fc060ee0954df81f43d885d4f97aedadbc98100264562d32bb4f259a4c6d7",
-  "./styles.css": "ffc951065497481fc5285cf5ed35583f7e92c6dd0926facf4651ba00e41502d4",
+  "./styles.css": "e51b84e9d0cfa814c59f69a4bff90ee38726e228442f512e89df6939cc54360b",
   "./manifest.webmanifest": "6d73ec3b59a9e3ffb8487d37f930e6a09e0bb1be03492733e742e92471f114ff",
-  "./js/core.js": "2fcd6a5bf35682023250b85c740901ce7c43a638ae188b0e5a58218778fa3251",
-  "./js/operational-form-plan.js": "6a7e08282bb4670716c6725dc3a501319585a71f6eb4f972997449c15625ce6f",
+  "./js/core.js": "211065747ea66e4b56e37fc8d28f25e78722700a742292c6490be93fc0f5ba29",
+  "./js/operational-form-plan.js": "1d188ebbf227b4e48a97807c50f67afcdf44ea3b2db9502285a8f668dc0eb79b",
   "./js/transaction-form-plan.js": "67bd8f86658b1062a008bf7f7548ad53cd441f776da0f02e544806e491a203d8",
-  "./js/finance.js": "dd57c6aed0150102622e3682450164d47c953f0c1b99aebbf2eb6c8b962255a3",
-  "./js/financial-insights.js": "14f3b1a45aaea9af2bb972eec252110036e00000c50c625546e542a27556df83",
+  "./js/finance.js": "e7b616dd6859fda1ecafda8e248f95760f4a2c3131f48883a6d72994a5db9ff9",
+  "./js/financial-insights.js": "0fc46b13ce3a7a4d85ffc899558fe9e0881a764129a1485d8d6584109185c07f",
   "./js/agenda.js": "46a526e85b1edb1e5293c02f5ec5eb90f933eb7d1e4c48570afc22c8b111032a",
   "./js/tasks.js": "b852192cbf610031507b97b9e7a099948c104a0e33a6cf20a1e072829811c7c7",
   "./js/search.js": "adb215e02c55d287da730c2e842f45c206f9696007548ad262ed23e7cd2228b9",

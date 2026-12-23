@@ -1093,6 +1093,21 @@ await check('P24.6/P25/P26: sugestões explícitas e inteligência financeira se
   assert(run("db.transactions.find(t=>t.id==='reclass-target').categoryId==='cat-food' && db.transactions.find(t=>t.id==='reclass-target').amount===200 && db.transactions.length===4"),'reclassificação incorreta');
   run("closeSheet(true)");
 });
+await check('P25.2/P26.2: painel de parcelas e comparação de períodos não alteram registros',async()=>{
+  run("closeSheet(true);db=defaultDB();db.transactions=[{id:'p1',type:'expense',accountId:'acc-bank',categoryId:'cat-food',date:addDays(todayISO(),2),amount:100,note:'Parcela QA',installment:{group:'test',index:1,total:2}},{id:'p2',type:'expense',accountId:'acc-bank',categoryId:'cat-food',date:addDays(todayISO(),32),amount:200,note:'Parcela QA',installment:{group:'test',index:2,total:2}}];saveDB();state.finTab='projecao';switchTab('finance');renderFinance()");
+  const before=run('JSON.stringify(db)');
+  $('[data-projection-installments]').click();
+  assert($$('[data-installment-open]').length===2&&$('#installment-summary').textContent.includes('Comprometimento mensal'),'parcelas não exibidas');
+  $('#installment-account').value='acc-cash';$('#installment-account').dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert($$('[data-installment-open]').length===0,'filtro de conta não aplicado');
+  assert(run('JSON.stringify(db)')===before,'relatório alterou registros');
+  run("closeSheet(true);state.finTab='inteligencia';Object.assign(financialInsightView,{month:'2025-03',account:'',category:'',alert:'all',limit:50});renderFinance()");
+  $('[data-intel-compare]').click();
+  assert($('#intel-compare-result').textContent.includes('31 dia(s)'),'comparação equivalente não exibida');
+  $('#intel-compare-prior').value='2025-03-01';$('#intel-compare-apply').click();
+  assert($('#intel-compare-result').textContent.includes('terminar antes'),'sobreposição aceita');
+  assert(run('JSON.stringify(db)')===before,'comparativo alterou registros');run("closeSheet(true)");
+});
 let fail = 0;
 for (const r of results) {
   if (!r.ok) fail++;
