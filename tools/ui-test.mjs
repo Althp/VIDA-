@@ -1108,6 +1108,23 @@ await check('P25.2/P26.2: painel de parcelas e comparação de períodos não al
   assert($('#intel-compare-result').textContent.includes('terminar antes'),'sobreposição aceita');
   assert(run('JSON.stringify(db)')===before,'comparativo alterou registros');run("closeSheet(true)");
 });
+await check('P25.1: devolução explícita vinculada, limite, edição protegida e falha de armazenamento',async()=>{
+  run("closeSheet(true);db=defaultDB();db.transactions=[{id:'refund-source',type:'expense',accountId:'acc-bank',categoryId:'cat-food',date:todayISO(),amount:1000,note:'Compra QA'}];saveDB();openTransactionSheet({id:'refund-source'})");
+  const before=run('JSON.stringify(db)');
+  $('#tx-refund').click();
+  $('#refund-amount').value='11,00';$('#refund-save').click();assert(run('JSON.stringify(db)')===before,'devolução superior ao gasto aceita');
+  $('#refund-amount').value='4,00';
+  const proto=window.Storage.prototype,original=proto.setItem;
+  try{proto.setItem=function(k,v){if(k==='vidaplus.v2')throw new Error('storage unavailable');return original.call(this,k,v);};$('#refund-save').click();assert(run('JSON.stringify(db)')===before&&$('#refund-save'),'falha alterou dados');}
+  finally{proto.setItem=original;}
+  $('#refund-save').click();
+  assert(run("db.transactions.length===2&&db.transactions.find(t=>t.refundOf==='refund-source').amount===400&&db.transactions.find(t=>t.id==='refund-source').amount===1000"),'vínculo ou montantes incorretos');
+  run("closeSheet(true);openTransactionSheet({id:'refund-source'})");
+  assert($('[data-refund-linked]')&&!$('#tx-save'),'edição do original não protegida');
+  $('[data-refund-linked]').click();assert($('#refund-save'),'devolução não acessível');
+  $('#refund-amount').value='5,00';$('#refund-save').click();assert(run("db.transactions.length===2&&db.transactions.find(t=>t.refundOf==='refund-source').amount===500"),'correção do crédito duplicou registro');
+  run("closeSheet(true)");
+});
 let fail = 0;
 for (const r of results) {
   if (!r.ok) fail++;

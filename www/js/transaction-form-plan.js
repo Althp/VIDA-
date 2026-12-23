@@ -35,6 +35,7 @@ globalThis.VidaTransactionPlan=Object.freeze((()=>{
       return {commands,amounts};
     }
     const existing=rows.find(t=>t.id===id);need(existing,'Lançamento não encontrado');
+    need(!existing.refundOf&&!rows.some(t=>t.refundOf===id),'Use o formulário de devolução vinculada antes de editar ou excluir este lançamento.');
     const inst=existing.installment;
     const group=inst?.group?rows.filter(t=>t.installment?.group===inst.group).sort((a,b)=>(a.installment.index||0)-(b.installment.index||0)):[existing];
     if(action==='delete')return {commands:group.map(t=>command('delete',t.id)),snapshot:copy(group)};

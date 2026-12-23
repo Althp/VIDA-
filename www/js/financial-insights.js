@@ -43,7 +43,8 @@ function insightRows(from, to, filter) {
 function insightTotals(rows) {
   const income = insightSum(rows.filter(t=>t.type==='income').map(t=>Number(t.amount)));
   const expense = insightSum(rows.filter(t=>t.type==='expense').map(t=>Number(t.amount)));
-  return { income, expense, net: insightSum([income,-expense]), transactions: rows.length,
+  const refundIncome=insightSum(rows.filter(t=>t.type==='income'&&t.refundOf).map(t=>Number(t.amount)));
+  return { income, expense, refundIncome, net: insightSum([income,-expense]), transactions: rows.length,
     expenses: rows.filter(t=>t.type==='expense').length, transfers: rows.filter(t=>t.type==='transfer').length };
 }
 function insightChange(current, previous) {
@@ -419,7 +420,7 @@ function finIntelligenceHTML() {
     return '<div class="intel-dashboard"><section class="card intel-head"><h2>Inteligência financeira</h2><p class="hint">Calculado dos registros deste aparelho em '+esc(displayDateBR(r.calculatedAt))+' · '+esc(sync)+'.</p>'+filters+'<p class="hint" id="intel-period">'+esc(info)+'</p>'+
       (r.quality?'<p role="status" class="intel-warning">Há registros que precisam de revisão; os indicadores podem divergir do extrato. Nenhum dado foi corrigido.</p><button class="btn ghost block" type="button" data-fintab="revisao">Abrir revisão financeira</button>':'')+
       '<div class="intel-metrics">'+insightMetric('Receitas',fmtMoney(r.current.income))+insightMetric('Despesas',fmtMoney(r.current.expense))+insightMetric('Resultado',fmtMoney(r.current.net))+insightMetric('Despesas vs. anterior',insightSignedMoney(r.change.delta),r.change.percent===null?'Sem base percentual':r.change.percent+'%')+'</div>'+
-      '<p class="hint">Transferências não contam como receita ou despesa; estornos seguem o tipo registrado no V4. Futuro excluído do mês atual.</p></section>'+
+      '<p class="hint">Transferências não contam como receita ou despesa; devoluções vinculadas integram as receitas registradas, sem reduzir a despesa original duas vezes. '+(r.current.refundIncome?'Devoluções no período: '+esc(fmtMoney(r.current.refundIncome))+'. ':'')+'Futuro excluído do mês atual.</p></section>'+
       '<section class="card intel-assets"><h2>Patrimônio financeiro registrado</h2><p class="hint">Saldos calculados até '+esc(displayDateBR(f.to))+', considerando os saldos iniciais e o histórico de lançamentos. Filtro de conta aplicado; categoria não altera saldo. Não é avaliação patrimonial nem saldo bancário ao vivo.</p>'+
       '<div class="intel-net"><span>Saldo líquido registrado</span><strong>'+esc(value)+'</strong><small>Variação no período: '+esc(delta)+'</small></div>'+
       (b?'<div class="intel-metrics">'+insightMetric('Caixa registrado',fmtMoney(b.cash),'Bancos, carteiras e poupanças')+insightMetric('Investimentos registrados',fmtMoney(b.investments))+insightMetric('Dívida de cartões',fmtMoney(b.debt),'Saldo negativo dos cartões')+insightMetric('Crédito nos cartões',fmtMoney(b.cardCredit),'Não é limite disponível')+'</div>':'<p class="hint">Nenhuma conta cadastrada.</p>')+

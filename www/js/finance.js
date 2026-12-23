@@ -54,7 +54,7 @@ const financeReviewView = { filter: 'all', limit: 40 };
 const financeReviewLabels = {
   invalidAmount: 'Valor inválido', invalidDate: 'Data inválida', invalidAccount: 'Conta inválida',
   invalidCategory: 'Categoria incompatível', invalidType: 'Tipo inválido',
-  duplicateId: 'Identificador ausente ou repetido', legacy: 'Possível pagamento de fatura'
+  duplicateId: 'Identificador ausente ou repetido', invalidRefund: 'Devolução vinculada inconsistente', legacy: 'Possível pagamento de fatura'
 };
 function financialReviewReport() {
   const {counts, rows} = financeIntegrityReport(true);
@@ -960,7 +960,7 @@ function txnRowHTML(t,ledgerAfter=null) {
     <span class="txn-ic" style="background:${hexToRgba(cat.color, 0.16)};color:${cat.color}">${icon(cat.icon || 'layers')}</span>
     <span class="txn-main">
       <span class="txn-title">${esc(title)}</span>
-      <span class="txn-sub">${esc(cat.name)} · ${esc(accountLabel(t.accountId))}${esc(inst)}</span>${balanceHTML}
+      <span class="txn-sub">${esc(cat.name)} · ${esc(accountLabel(t.accountId))}${esc(inst)}${!ISOLATED_V5_APP&&t.refundOf?' · Devolução vinculada':''}</span>${balanceHTML}
     </span>
     <span class="txn-amt ${income ? 'in' : 'out'}">${income ? '+' : '−'} ${esc(fmtMoney(t.amount))}</span>
   </button>`;
@@ -1331,7 +1331,7 @@ function suggestTransaction(note, type) {
   const matches = [];
   const groups = new Set();
   for (const tx of db.transactions) {
-    if (tx.type !== type || !getAccount(tx.accountId) || getCategory(tx.categoryId)?.type !== type) continue;
+    if (tx.refundOf || tx.type !== type || !getAccount(tx.accountId) || getCategory(tx.categoryId)?.type !== type) continue;
     const description = key(stripInstallmentSuffix(tx.note, tx));
     if (!description) continue;
     const words = new Set(description.split(' '));
@@ -1382,7 +1382,7 @@ function duplicateTransactionSource(id) {
   if (ISOLATED_V5_APP || !id) return null;
   const matches = db.transactions.filter(t => t.id === id);
   const t = matches.length === 1 ? matches[0] : null;
-  if (!t || !['expense','income'].includes(t.type) || t.installment || t.ruleId || t.occurrenceDate ||
+  if (!t || !['expense','income'].includes(t.type) || t.installment || t.ruleId || t.occurrenceDate || t.refundOf || db.transactions.some(r=>r.refundOf===t.id) ||
       !getAccount(t.accountId) || getAccount(t.accountId).type === 'credit' ||
       getCategory(t.categoryId)?.type !== t.type || !Number.isSafeInteger(t.amount) || t.amount <= 0) return null;
   return {type:t.type, accountId:t.accountId, categoryId:t.categoryId, amount:t.amount, description:String(t.note || '').slice(0,60)};
@@ -1403,9 +1403,59 @@ function toggleFavoriteTemplate(id) {
   try { localStorage.setItem(favoriteTemplateKey,JSON.stringify(next)); return true; }
   catch (_) { toast('Não foi possível salvar favoritos neste dispositivo'); return false; }
 }
+
+function openRefundSheet(sourceId,refundId=null){
+  if(ISOLATED_V5_APP)return;
+  const unique=id=>{const rows=db.transactions.filter(t=>t.id===id);return rows.length===1?rows[0]:null;};
+  const source=unique(sourceId),existing=refundId?unique(refundId):null;
+  const validSource=VidaRefundV4.eligible(db,source,todayISO());
+  const sourceCopy=source?JSON.parse(JSON.stringify(source)):null,existingCopy=existing?JSON.parse(JSON.stringify(existing)):null;
+  const canSave=validSource&&(!refundId||existing?.refundOf===sourceId)&&(!existing||existing.id===VidaRefundV4.idFor(sourceId)&&existing.type==='income'&&!existing.installment&&!existing.ruleId&&!existing.occurrenceDate&&!existing.toAccountId);
+  const categories=db.categories.filter(c=>c.type==='income');
+  const category=existing?.categoryId||categories.find(c=>c.id==='cat-other-in')?.id||categories[0]?.id||'';
+  if(!canSave&&!existing){toast('Despesa indisponível para devolução vinculada.');return;}
+  openSheet(`${sheetHead(existing?'Devolução vinculada':'Registrar estorno ou reembolso')}
+    <p class="hint">Registre somente uma devolução efetivamente recebida. A despesa original permanece no histórico; a devolução entra como crédito (receita) na mesma conta. Esta versão aceita uma devolução integral ou parcial por despesa simples, sem cartão, parcela ou recorrência.</p>
+    ${source?`<div class="close-account"><strong>${esc(source.note||'Despesa original')}</strong><div class="row-sub">${esc(displayDateBR(source.date))} · ${esc(accountLabel(source.accountId))}</div><b>${esc(fmtMoney(source.amount))}</b></div>`:'<p role="alert" class="intel-warning">Despesa original indisponível. Confira o histórico e o dispositivo de origem.</p>'}
+    ${canSave?`<label class="field-label">Valor devolvido<input class="input" id="refund-amount" inputmode="decimal" value="${esc(amountToInput(existing?.amount??source.amount))}"></label>
+    <label class="field-label">Data da devolução<input class="input" id="refund-date" type="date" min="${esc(source.date)}" max="${todayISO()}" value="${esc(existing?.date||todayISO())}"></label>
+    <label class="field-label">Categoria da receita<select class="input" id="refund-category">${categories.map(c=>`<option value="${esc(c.id)}" ${c.id===category?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label>
+    <label class="field-label">Descrição<input class="input" id="refund-note" maxlength="60" value="${esc(existing?.note||('Reembolso: '+(source.note||'Despesa')).slice(0,60))}"></label>
+    <p class="hint" id="refund-preview" aria-live="polite"></p><button type="button" class="btn primary block" id="refund-save">Confirmar devolução recebida</button>`:'<p class="hint">Vínculo inconsistente. Edição bloqueada; é possível excluir o registro incorreto mediante confirmação.</p>'}
+    ${existing?`<button type="button" class="btn danger block" id="refund-remove">Excluir somente devolução</button>`:''}`,{onMount(sh){
+      const q=id=>sh.querySelector(id);
+      if(canSave){
+        const update=()=>{const amount=parseMoneyField(q('#refund-amount').value);q('#refund-preview').textContent=amount!==null&&amount>0&&amount<=source.amount?'Despesa não reembolsada: '+fmtMoney(source.amount-amount):'Informe um valor entre R$ 0,01 e '+fmtMoney(source.amount);};
+        q('#refund-amount').addEventListener('input',update);update();
+        q('#refund-save').onclick=()=>{
+          try{const commands=VidaRefundV4.plan(db,sourceCopy,{amount:parseMoneyField(q('#refund-amount').value),date:q('#refund-date').value,categoryId:q('#refund-category').value,note:q('#refund-note').value.trim()},{today:todayISO(),existing:existingCopy});
+            if(commitOperationalPlan(commands)){closeSheet(true);refresh();toast('Devolução registrada sem modificar a despesa original');}
+          }catch(e){toast(e.message);}
+        };
+      }
+      if(existing)q('#refund-remove').onclick=()=>confirmSheet({title:'Excluir devolução?',message:'Somente este crédito será excluído. A despesa original permanece e o saldo será recalculado.',confirmLabel:'Excluir devolução',danger:true,onConfirm(){
+        try{if(commitOperationalPlan(VidaRefundV4.remove(db,existingCopy))){closeSheet(true);refresh();toast('Devolução excluída');}}
+        catch(e){toast(e.message);}
+      }});
+    }});
+}
+function openRefundSourceSheet(source,links){
+  openSheet(`${sheetHead('Despesa com devolução')}
+    <p class="hint">A despesa não pode ser editada ou excluída enquanto houver devolução vinculada. Corrija ou exclua a devolução primeiro, se necessário.</p>
+    <div class="close-account"><strong>${esc(source.note||'Despesa original')}</strong><div class="row-sub">${esc(displayDateBR(source.date))} · ${esc(accountLabel(source.accountId))}</div><b>${esc(fmtMoney(source.amount))}</b></div>
+    ${links.map(t=>`<button type="button" class="btn ghost block" data-refund-linked="${esc(t.id)}">Abrir devolução · ${esc(fmtMoney(t.amount))}</button>`).join('')}`,{onMount(sh){
+      sh.addEventListener('click',e=>{const b=e.target.closest('[data-refund-linked]');if(b)openRefundSheet(source.id,b.dataset.refundLinked);});
+    }});
+}
+
 function openTransactionSheet(opts = {}) {
   const memory=quickEntryDefaults();
   const existing = opts.id ? db.transactions.find((t) => t.id === opts.id) : null;
+  if(!ISOLATED_V5_APP&&existing){
+    if(existing.refundOf){openRefundSheet(existing.refundOf,existing.id);return;}
+    const linked=VidaRefundV4.linked(db,existing.id);
+    if(linked.length){openRefundSourceSheet(existing,linked);return;}
+  }
 
   const duplicate = !existing && opts.duplicateId ? duplicateTransactionSource(opts.duplicateId) : null;
   if (opts.duplicateId && !duplicate) { toast('Lançamento indisponível para duplicação'); return; }
@@ -1473,6 +1523,7 @@ function openTransactionSheet(opts = {}) {
     </div>
     ${!ISOLATED_V5_APP&&!existing?`<datalist id="tx-history">${[...new Set(db.transactions.map(t=>stripInstallmentSuffix(t.note,t)).filter(Boolean))].slice(-100).reverse().map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist>`:''}
     ${!existing && !template ? '<div id="tx-suggestion" class="tx-suggestion" hidden><p id="tx-suggestion-label" aria-live="polite"></p><button type="button" class="btn small ghost" id="tx-suggestion-use">Usar sugestão</button></div>' : ''}
+    ${!ISOLATED_V5_APP&&existing&&VidaRefundV4.eligible(db,existing,todayISO())?'<button class="btn ghost block" type="button" id="tx-refund">Registrar estorno ou reembolso</button>':''}
     ${existing && duplicateTransactionSource(existing.id) ? '<button class="btn ghost block" type="button" id="tx-duplicate">Duplicar lançamento original</button>' : ''}
     <div class="form-actions">
       ${existing ? `<button class="btn danger" type="button" id="tx-del" aria-label="Excluir">${icon('trash')}</button>` : ''}
@@ -1552,6 +1603,7 @@ function openTransactionSheet(opts = {}) {
         const grid = b.closest('.cat-grid');
         $$('.cat-opt', grid).forEach((o) => o.classList.toggle('active', o === b));
       });
+      sh.querySelector('#tx-refund')?.addEventListener('click',()=>openRefundSheet(existing.id));
       sh.querySelector('#tx-duplicate')?.addEventListener('click',()=>openTransactionSheet({duplicateId:existing.id}));
       let saveNext=false,duplicateAcknowledged='';
       sh.querySelector('#tx-today')?.addEventListener('click',()=>{sh.querySelector('#tx-date').value=todayISO();});
@@ -1618,6 +1670,7 @@ function openTransactionSheet(opts = {}) {
                 label: 'Desfazer',
                 fn() {
                   performOperationalUndo(receipt, () => {
+                    if(!ISOLATED_V5_APP&&db.transactions.some(t=>created.includes(t.refundOf))){toast('Há devolução vinculada. Exclua a devolução antes de desfazer.');return;}
                     const undoBefore = JSON.stringify(db);
                     db.transactions = db.transactions.filter((t) => !created.includes(t.id));
                     if (saveFinanceChange(undoBefore)) refresh();

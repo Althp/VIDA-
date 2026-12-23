@@ -4,7 +4,7 @@
    Vida+ — núcleo: utilitários, armazenamento, cálculos, UI base
    ============================================================ */
 
-const APP_VERSION = '1.10.16';
+const APP_VERSION = '1.10.17';
 const STORAGE_KEY = 'vidaplus.v2';
 const DB_VERSION = 4;
 const AUTOBACKUP_KEY = 'vidaplus.autobackup';
@@ -633,13 +633,15 @@ function financeIntegrityReport(details = false) {
   const accountIds = new Set(db.accounts.map((a) => a.id));
   const categories = new Map(db.categories.map((c) => [c.id, c.type]));
   const seen = new Set();
-  const result = { invalidAmount: 0, invalidDate: 0, invalidAccount: 0, invalidCategory: 0, invalidType: 0, duplicateId: 0 };
+  const result = { invalidAmount: 0, invalidDate: 0, invalidAccount: 0, invalidCategory: 0, invalidType: 0, duplicateId: 0, invalidRefund: 0 };
   const rows = [], occurrences = new Map();
+  const invalidRefunds=typeof VidaRefundV4!=='undefined'&&!ISOLATED_V5_APP?VidaRefundV4.invalidIds(db,todayISO()):new Set();
   if (details) for (const tx of db.transactions) occurrences.set(tx.id, (occurrences.get(tx.id) || 0) + 1);
   for (const tx of db.transactions) {
     const issues = [];
     const flag = key => { result[key]++; if (details) issues.push(key); };
     if (!tx.id || seen.has(tx.id)) flag('duplicateId');
+    if(invalidRefunds.has(tx.id)&&tx.refundOf)flag('invalidRefund');
     seen.add(tx.id);
     if (!Number.isSafeInteger(Number(tx.amount)) || Number(tx.amount) <= 0) flag('invalidAmount');
     if (!isValidDateISO(tx.date)) flag('invalidDate');

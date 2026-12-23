@@ -85,7 +85,7 @@ globalThis.VidaOperationalPlan=Object.freeze((()=>{
   function deposit(db,id,cents,sign){const g=find(db,'goals',id);need(g&&integer(cents)&&cents>0&&[1,-1].includes(sign)&&integer(g.saved)&&g.saved>=0,'Valor inválido');need(sign>0||g.saved>0,'Meta sem valor guardado');const saved=Math.max(0,g.saved+sign*cents);need(integer(saved),'Valor fora da faixa');return upsert(db,'goals',id,{saved},{edit:true})}
   function assistantUndo(db,msgId){
     const msg=find(db,'chat',msgId),a=msg?.action;need(a&&!a.undone,'Ação já desfeita ou ausente');
-    const cmds=[],del=(key,id)=>{if(find(db,key,id))cmds.push(...remove(db,key,id))};
+    const cmds=[],del=(key,id)=>{if(find(db,key,id)){if(key==='transactions')need(!db.transactions.some(t=>(t.id===id&&t.refundOf)||t.refundOf===id),'Gerencie a devolução vinculada em Finanças antes de desfazer.');cmds.push(...remove(db,key,id))}};
     const restore=t=>{if(t&&!find(db,'transactions',t.id))cmds.push(...upsert(db,'transactions',t.id,t))};
     switch(a.entity){
       case 'transaction':del('transactions',a.entityId);break;
@@ -241,7 +241,7 @@ globalThis.VidaBulkEditV4=Object.freeze((()=>{
   const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
   const unique=(rows,id)=>{const found=rows.filter(r=>r.id===id);return found.length===1?found[0]:null};
   function eligible(db,t){
-    if(!t||typeof t.id!=='string'||!t.id||!['expense','income'].includes(t.type)||t.installment||t.ruleId||t.occurrenceDate||t.toAccountId||!Number.isSafeInteger(t.amount)||t.amount<=0||!validDate(t.date))return false;
+    if(!t||typeof t.id!=='string'||!t.id||!['expense','income'].includes(t.type)||t.installment||t.ruleId||t.occurrenceDate||t.toAccountId||t.refundOf||db.transactions.some(r=>r.refundOf===t.id)||!Number.isSafeInteger(t.amount)||t.amount<=0||!validDate(t.date))return false;
     if(Object.keys(t).some(k=>/^(occurrence|invoice|cardPayment|paymentId|recurrence|transferId)/i.test(k)&&t[k]!=null))return false;
     const a=unique(db.accounts,t.accountId),c=unique(db.categories,t.categoryId);
     return !!a&&a.type!=='credit'&&c?.type===t.type&&!!unique(db.transactions,t.id);
@@ -303,4 +303,54 @@ globalThis.VidaInstallmentsReportV4=Object.freeze((()=>{
     return {today,accountId,summary,months:[...months.values()].sort((a,b)=>a.month.localeCompare(b.month)),rows:rows.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id)),excluded};
   }
   return {report};
+})());
+
+// P25.1 V4: um crédito de devolução por despesa simples, sem alterar o débito original.
+// ID determinístico evita duas cópias do mesmo vínculo no merge V4.
+globalThis.VidaRefundV4=Object.freeze((()=>{
+  const need=(ok,msg)=>{if(!ok)throw Error(msg)};
+  const date=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+  const unique=(rows,id)=>{const matches=rows.filter(t=>t.id===id);return matches.length===1?matches[0]:null;};
+  const idFor=id=>'refund:'+id;
+  const linked=(db,id)=>db.transactions.filter(t=>t.refundOf===id);
+  function eligible(db,t,today){
+    if(!t||typeof t.id!=='string'||!t.id||!unique(db.transactions,t.id)||t.type!=='expense'||t.refundOf||t.installment||t.ruleId||t.occurrenceDate||t.toAccountId||!Number.isSafeInteger(t.amount)||t.amount<=0||!date(t.date)||t.date>today)return false;
+    if(Object.keys(t).some(k=>/^(occurrence|invoice|cardPayment|paymentId|recurrence|transferId)/i.test(k)&&t[k]!=null))return false;
+    const a=unique(db.accounts,t.accountId),c=unique(db.categories,t.categoryId);
+    return !!a&&a.type!=='credit'&&c?.type==='expense';
+  }
+  function plan(db,source,draft,{today,existing=null,now=Date.now()}){
+    const original=unique(db.transactions,source?.id);
+    need(eligible(db,original,today)&&JSON.stringify(original)===JSON.stringify(source),'Despesa original alterada ou protegida. Reabra o lançamento.');
+    const rows=linked(db,original.id),id=idFor(original.id),live=unique(db.transactions,id);
+    need(existing?rows.length===1&&live&&live.refundOf===original.id&&live.type==='income'&&!live.installment&&!live.ruleId&&!live.occurrenceDate&&!live.toAccountId&&JSON.stringify(live)===JSON.stringify(existing):rows.length===0&&!db.transactions.some(t=>t.id===id),'Já existe devolução ou o vínculo foi alterado.');
+    need(Number.isSafeInteger(draft.amount)&&draft.amount>0&&draft.amount<=original.amount,'Valor deve ser maior que zero e não superar a despesa original.');
+    need(date(draft.date)&&draft.date>=original.date&&draft.date<=today,'Informe a data efetiva da devolução entre a despesa e hoje.');
+    need(unique(db.categories,draft.categoryId)?.type==='income','Escolha uma categoria de receita válida.');
+    const record={...(live||{}),id,type:'income',accountId:original.accountId,toAccountId:null,categoryId:draft.categoryId,date:draft.date,amount:draft.amount,
+      note:String(draft.note||('Reembolso: '+(original.note||'Despesa'))).slice(0,60),refundOf:original.id,createdAt:live?.createdAt??now};
+    return [{collection:'transactions',action:existing?'edit':'create',id,record}];
+  }
+  function remove(db,snapshot){
+    const current=unique(db.transactions,snapshot?.id);
+    need(current&&typeof current.refundOf==='string'&&current.refundOf&&JSON.stringify(current)===JSON.stringify(snapshot),'Devolução alterada ou não encontrada. Reabra o lançamento.');
+    return [{collection:'transactions',action:'delete',id:current.id}];
+  }
+  function invalidIds(db,today){
+    const invalid=new Set(),byId=new Map(),bySource=new Map(),accounts=new Map(),categories=new Map();
+    for(const t of db.transactions){byId.set(t.id,byId.has(t.id)?null:t);if(t.refundOf)bySource.set(t.refundOf,(bySource.get(t.refundOf)||0)+1);}
+    for(const a of db.accounts)accounts.set(a.id,accounts.has(a.id)?null:a);
+    for(const c of db.categories)categories.set(c.id,categories.has(c.id)?null:c);
+    for(const t of db.transactions){if(!t.refundOf)continue;
+      const original=byId.get(t.refundOf);
+      if(!original||byId.get(t.id)!==t||bySource.get(t.refundOf)!==1||t.id!==idFor(t.refundOf)||
+        original.type!=='expense'||original.refundOf||original.installment||original.ruleId||original.occurrenceDate||
+        t.type!=='income'||t.installment||t.ruleId||t.occurrenceDate||t.toAccountId||t.accountId!==original.accountId||!accounts.get(t.accountId)||accounts.get(t.accountId).type==='credit'||
+        categories.get(t.categoryId)?.type!=='income'||categories.get(original.categoryId)?.type!=='expense'||
+        !Number.isSafeInteger(t.amount)||t.amount<=0||!Number.isSafeInteger(original.amount)||t.amount>original.amount||
+        !date(t.date)||!date(original.date)||t.date<original.date||t.date>today)invalid.add(t.id);
+    }
+    return invalid;
+  }
+  return {eligible,linked,idFor,plan,remove,invalidIds};
 })());
