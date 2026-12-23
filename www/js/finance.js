@@ -15,6 +15,89 @@ function performRuleAndOccurrences(id,fields,edit,success) {
   catch(e) { toast(e.message); }
 }
 
+/* 1.10.19 — Contas avulsas a pagar/receber (coleção própria, sem lançamento automático). */
+function billStatusLabel(bill){
+  if(bill.status==='settled')return 'Baixada';
+  if(bill.status==='cancelled')return 'Cancelada';
+  return bill.dueDate<todayISO()?'Em atraso':'Pendente';
+}
+function billsCenterHTML(){
+  const summary=VidaBillV4.summary(db,todayISO());
+  const bills=[...db.bills].sort((a,b)=>String(a.dueDate).localeCompare(String(b.dueDate))||String(a.id).localeCompare(String(b.id)));
+  const row=b=>{
+    const status=billStatusLabel(b), cls=status==='Em atraso'?'late':status==='Pendente'?'pending':status==='Baixada'?'settled':'cancelled';
+    const kind=b.kind==='receivable'?'A receber':'A pagar', amountSign=b.kind==='receivable'?'+':'−';
+    return `<div class="recurring-row bill-row" data-bill-id="${esc(b.id)}">
+      <div><strong>${esc(b.description)}</strong><small>${kind} · ${esc(fmtMoney(b.amount))} · vence ${esc(displayDateBR(b.dueDate))} · ${esc(accountLabel(b.accountId))}</small><small><span class="bill-status ${cls}">${esc(status)}</span>${b.status==='settled'&&b.settledDate?` · baixa em ${esc(displayDateBR(b.settledDate))}`:''}</small></div>
+      <div class="bill-actions">
+        <button class="btn small ghost" type="button" data-bill-edit="${esc(b.id)}">Editar</button>
+        ${b.status==='pending'?`<button class="btn small primary" type="button" data-bill-settle="${esc(b.id)}" aria-label="Baixar ${esc(b.description)}">${b.kind==='receivable'?'Receber':'Pagar'}</button><button class="btn small ghost" type="button" data-bill-cancel="${esc(b.id)}">Cancelar</button>`:''}
+        ${b.status!=='pending'?`<button class="btn small ghost" type="button" data-bill-reopen="${esc(b.id)}" aria-label="Reabrir ${esc(b.description)}">Reabrir</button>`:''}
+        <button class="btn small danger" type="button" data-bill-delete="${esc(b.id)}" aria-label="Excluir ${esc(b.description)}">Excluir</button>
+      </div>
+    </div>`;
+  };
+  return `<section aria-label="Contas avulsas a pagar e receber">
+    <div class="card tiles recurring-metrics">
+      <div class="tile down"><span class="tile-label">A pagar pendente (no prazo)</span><strong class="tile-value">${esc(fmtMoney(summary.open.payable))}</strong></div>
+      <div class="tile"><span class="tile-label">A receber pendente (no prazo)</span><strong class="tile-value">${esc(fmtMoney(summary.open.receivable))}</strong></div>
+      <div class="tile down"><span class="tile-label">Em atraso a pagar</span><strong class="tile-value">${esc(fmtMoney(summary.late.payable))}</strong></div>
+      <div class="tile"><span class="tile-label">Em atraso a receber</span><strong class="tile-value">${esc(fmtMoney(summary.late.receivable))}</strong></div>
+    </div>
+    <p class="hint">Contas avulsas ficam separadas dos lançamentos efetivos: saldos, relatórios e projeções não são alterados automaticamente. Baixar registra apenas a situação da conta; se o pagamento ou recebimento já ocorreu, lance a movimentação no extrato.</p>
+    <div class="recurring-toolbar"><button class="btn primary" type="button" data-bill-new="payable">${icon('plus')}Nova conta avulsa</button><span class="hint" role="status">${summary.pending} pendente(s) · ${summary.lateCount} em atraso</span></div>
+    <div class="card">${bills.length?bills.map(row).join(''):'<div class="empty compact"><p>Nenhuma conta avulsa a pagar ou receber. Ela não gera lançamento nem altera saldos ao ser baixada.</p></div>'}</div>
+  </section>`;
+}
+function openBillSheet(id){
+  const existing=id?db.bills.find(b=>b.id===id):null;
+  const today=todayISO();
+  openSheet(`${sheetHead(existing?'Editar conta avulsa':'Nova conta avulsa')}
+    <p class="sheet-lead">Fica separada de lançamentos efetivos. Não altera saldos, relatórios nem projeções.</p>
+    <div class="form-row"><label class="field-label" for="bill-kind">Tipo</label><select class="input" id="bill-kind" ${existing&&['settled','cancelled'].includes(existing.status)?'disabled':''}><option value="payable" ${(existing?.kind||'payable')==='payable'?'selected':''}>Conta a pagar</option><option value="receivable" ${existing?.kind==='receivable'?'selected':''}>Conta a receber</option></select></div>
+    <div class="form-row"><label class="field-label" for="bill-description">Descrição</label><input class="input" id="bill-description" maxlength="80" autocomplete="off" value="${esc(existing?.description||'')}"></div>
+    <div class="form-row two"><div><label class="field-label" for="bill-amount">Valor (R$)</label><input class="input" id="bill-amount" inputmode="decimal" autocomplete="off" value="${existing?esc(amountToInput(existing.amount)):''}"></div><div><label class="field-label" for="bill-due">Vencimento</label><input class="input" id="bill-due" type="date" value="${esc(existing?.dueDate||today)}"></div></div>
+    <div class="form-row"><label class="field-label" for="bill-account">Conta</label><select class="input" id="bill-account">${accountOptionsHTML(existing?.accountId||quickEntryDefaults().accountId||db.accounts[0]?.id)}</select></div>
+    ${existing?`<p class="hint">Situação atual: ${esc(billStatusLabel(existing))}. Para baixar, use o botão na lista.</p>`:''}
+    <div class="form-actions"><button class="btn ghost" type="button" data-close="1">Cancelar</button><button class="btn primary" type="button" id="bill-save">Salvar</button></div>`,{onMount(sh){
+      const q=sel=>sh.querySelector('#'+sel);
+      q('bill-save').onclick=()=>{
+        try{
+          const fields={description:q('bill-description').value.trim(),kind:q('bill-kind').value,amount:parseMoneyField(q('bill-amount').value),dueDate:q('bill-due').value,accountId:q('bill-account').value,status:existing?existing.status:'pending',settledDate:existing?existing.settledDate:null};
+          if(existing&&['settled','cancelled'].includes(existing.status))fields.kind=existing.kind;
+          const cmds=existing?VidaBillV4.edit(db,existing.id,fields):VidaBillV4.create(db,uid(),fields);
+          performOperationalPlan(cmds,()=>{closeSheet(true);refresh();toast(existing?'Conta avulsa atualizada':'Conta avulsa salva');});
+        }catch(e){toast(e.message);}
+      };
+    }});
+}
+function openBillSettleSheet(id,forCancel=false){
+  const bill=db.bills.find(b=>b.id===id);if(!bill){toast('Conta avulsa não encontrada');return;}
+  if(forCancel){
+    confirmSheet({title:'Cancelar conta avulsa',message:`Cancelar "${bill.description}"? Nenhum lançamento efetivo será alterado.`,confirmLabel:'Cancelar conta',danger:true,onConfirm(){try{performOperationalPlan(VidaBillV4.cancel(db,bill.id),()=>{refresh();toast('Conta avulsa cancelada');});}catch(e){toast(e.message);}}});
+    return;
+  }
+  const label=bill.kind==='receivable'?'Receber':'Pagar';
+  openSheet(`${sheetHead(label+' conta avulsa')}
+    <p>${esc(bill.description)} · ${esc(fmtMoney(bill.amount))} · vence ${esc(displayDateBR(bill.dueDate))}</p>
+    <div class="form-row"><label class="field-label" for="bill-settle-date">Data da baixa</label><input class="input" id="bill-settle-date" type="date" value="${todayISO()}"></div>
+    <p class="hint">A baixa registra apenas a situação da conta avulsa. Nenhum lançamento efetivo é criado e o saldo da conta não muda. Se o movimento já ocorreu, registre-o separadamente no extrato.</p>
+    <p class="hint"><button class="link-btn" type="button" data-bill-quick="${bill.kind==='receivable'?'income':'expense'}">Já ocorreu? Lançar movimentação no extrato ${icon('chevron-right')}</button></p>
+    <div class="form-actions"><button class="btn ghost" type="button" data-close="1">Cancelar</button><button class="btn primary" type="button" id="bill-settle-save">${label} (marcar baixada)</button></div>`,{onMount(sh){
+      sh.querySelector('#bill-settle-save').onclick=()=>{try{performOperationalPlan(VidaBillV4.settle(db,bill.id,sh.querySelector('#bill-settle-date').value),()=>{closeSheet(true);state.billSuccess={label:'Baixa da conta avulsa',kind:bill.kind};refresh();});}catch(e){toast(e.message);}};
+    }});
+}
+function handleBillsClick(e){
+  if(ISOLATED_V5_APP)return false;
+  if(e.target.closest('[data-bill-new]')){openBillSheet();return true;}
+  const edit=e.target.closest('[data-bill-edit]');if(edit){openBillSheet(edit.dataset.billEdit);return true;}
+  const settle=e.target.closest('[data-bill-settle]');if(settle){openBillSettleSheet(settle.dataset.billSettle);return true;}
+  const cancel=e.target.closest('[data-bill-cancel]');if(cancel){openBillSettleSheet(cancel.dataset.billCancel,true);return true;}
+  const reopen=e.target.closest('[data-bill-reopen]');if(reopen){try{performOperationalPlan(VidaBillV4.reopen(db,reopen.dataset.billReopen),()=>{refresh();toast('Conta avulsa reaberta');});}catch(err){toast(err.message);}return true;}
+  const del=e.target.closest('[data-bill-delete]');if(del){const bill=db.bills.find(b=>b.id===del.dataset.billDelete);if(!bill)return true;confirmSheet({title:'Excluir conta avulsa',message:`Excluir "${bill.description}"? Nenhum lançamento efetivo será alterado.`,confirmLabel:'Excluir',danger:true,onConfirm(){try{performOperationalPlan(VidaOperationalPlan.remove(db,'bills',bill.id),()=>{refresh();toast('Conta avulsa excluída');});}catch(err){toast(err.message);}}});return true;}
+  return false;
+}
+
 function pendingRecurringHTML() {
   try { const n=VidaOperationalPlan.recurring(db,todayISO(),{deterministic:true}).length;
     return n ? `<button class="btn ghost block" type="button" data-review-recurring>Revisar ${n} lançamento(s) recorrente(s) pendente(s)</button>` : '';
@@ -92,6 +175,7 @@ function finReviewHTML() {
 const FIN_PRIMARY_SECTIONS = [['resumo','Resumo','Resumo'],['transacoes','Transações','Extrato'],['recorrencias','Recorrências','Fixas'],['fechamentos','Fechamentos','Fechar']];
 function financeSecondarySections(){
   return [
+    ['Acompanhamento',[['contas','Contas avulsas','list']]],
     ['Planejamento',[['orcamentos','Orçamentos','wallet'],['metas','Metas','target'],['projecao','Projeção','chart']]],
     ['Análise', [...(typeof finIntelligenceHTML==='function'?[['inteligencia','Inteligência','chart']]:[]),['revisao','Revisão','check']]]
   ];
@@ -127,11 +211,15 @@ function renderFinance() {
     ${!ISOLATED_V5_APP ? reviewLink : legacy.slice(0,5).map(t=>`<button class="list-row-btn" type="button" data-tx-id="${esc(t.id)}"><span class="list-row-main"><span class="list-row-title">${esc(t.note || 'Pagamento')}</span><span class="list-row-sub">${esc(humanDate(t.date))} · ${esc(fmtMoney(t.amount))}</span></span>${icon('chevron-right')}</button>`).join('')}
     ${ISOLATED_V5_APP && legacy.length>5 ? '<p>Há outros candidatos no histórico de transações.</p>' : ''}</div>` : '';
   const tabs = [['resumo', 'Resumo'], ['transacoes', 'Transações'], ['orcamentos', 'Orçamentos'], ['metas', 'Metas'], ['fechamentos', 'Fechamentos'], ['projecao', 'Projeção']];
+  if (!ISOLATED_V5_APP) tabs.push(['recorrencias','Recorrências']);
   if (!ISOLATED_V5_APP && typeof finIntelligenceHTML === 'function') tabs.splice(1,0,['inteligencia','Inteligência']);
   if (!ISOLATED_V5_APP) tabs.splice(tabs.length-1,0,['recorrencias','Recorrências'],['revisao','Revisão']);
   if (ISOLATED_V5_APP) tabs.push(['cartoes','Cartões'],['faturas','Faturas']);
-  if(!tabs.some(([id])=>id===state.finTab))state.finTab='resumo';
-  const activeSecondary=!ISOLATED_V5_APP&&!FIN_PRIMARY_SECTIONS.some(([id])=>id===state.finTab)?tabs.find(([id])=>id===state.finTab):null;
+  const secondaryItems=financeSecondarySections().flatMap(([,items])=>items);
+  const secondaryIds=secondaryItems.map(([id])=>id);
+  if(!ISOLATED_V5_APP&&!tabs.some(([id])=>id===state.finTab)&&!secondaryIds.includes(state.finTab))state.finTab='resumo';
+  else if(ISOLATED_V5_APP&&!tabs.some(([id])=>id===state.finTab))state.finTab='resumo';
+  const activeSecondary=!ISOLATED_V5_APP&&!FIN_PRIMARY_SECTIONS.some(([id])=>id===state.finTab)?(tabs.find(([id])=>id===state.finTab)||(secondaryIds.includes(state.finTab)?[state.finTab,financeSecondarySections().flatMap(([,items])=>items).find(([id])=>id===state.finTab)?.[1]||state.finTab]:null)):null;
   const visibleTabs=ISOLATED_V5_APP?tabs:[...FIN_PRIMARY_SECTIONS,...(activeSecondary?[activeSecondary]:[])];
   el.innerHTML = `
     <div class="page-head">
@@ -186,6 +274,7 @@ function renderFinBody() {
   else if (state.finTab === 'inteligencia' && !ISOLATED_V5_APP && typeof finIntelligenceHTML === 'function') body.innerHTML = finIntelligenceHTML();
   else if (state.finTab === 'revisao' && !ISOLATED_V5_APP) body.innerHTML = finReviewHTML();
   else if (state.finTab === 'recorrencias' && !ISOLATED_V5_APP) body.innerHTML = recurringCenterHTML();
+  else if (state.finTab === 'contas' && !ISOLATED_V5_APP) body.innerHTML = billsCenterHTML();
   else if (state.finTab === 'transacoes') body.innerHTML = finTransacoesHTML();
   else if (state.finTab === 'orcamentos') body.innerHTML = finOrcamentosHTML();
   else if (state.finTab === 'metas') body.innerHTML = finMetasHTML();
@@ -194,6 +283,10 @@ function renderFinBody() {
 }
 
 function onFinanceClick(e) {
+  const moreBtn = e.target.closest('[data-fin-more]');
+  if(moreBtn&&!ISOLATED_V5_APP){openFinanceSectionsSheet(moreBtn);return;}
+  if (!ISOLATED_V5_APP && e.target.closest('[data-bill-quick]')) { openTransactionSheet({ type: e.target.closest('[data-bill-quick]').dataset.billQuick }); return; }
+  if (!ISOLATED_V5_APP && handleBillsClick(e)) return;
   if (!ISOLATED_V5_APP && handleRecurringClick(e)) return;
   if (!ISOLATED_V5_APP && state.finTab === 'revisao') {
     const filter = e.target.closest('[data-fin-review-filter]');
@@ -217,8 +310,6 @@ function onFinanceClick(e) {
   if (!ISOLATED_V5_APP && typeof insightFinanceClick === 'function' && insightFinanceClick(e)) return;
   if (ISOLATED_V5_APP && e.target.closest('[data-review-recurring]')) { reviewPendingRecurring(); return; }
   if (ISOLATED_V5_APP && e.target.closest('#cards-lab,#invoices-lab')) return;
-  const moreBtn = e.target.closest('[data-fin-more]');
-  if(moreBtn&&!ISOLATED_V5_APP){openFinanceSectionsSheet(moreBtn);return;}
   const tabBtn = e.target.closest('[data-fintab]');
   if (tabBtn) { if (ISOLATED_V5_APP && globalThis.VidaV5Panels?.canNavigate?.()===false) { toast('Salve ou descarte o rascunho primeiro'); return; } const keyboardTab=tabBtn.getAttribute('role')==='tab';state.finTab = tabBtn.dataset.fintab; renderFinance(); if(keyboardTab&&!ISOLATED_V5_APP)document.getElementById('fin-tab-'+state.finTab)?.focus();return; }
   if(!ISOLATED_V5_APP && e.target.closest('[data-close-preferences]')) { openClosingPreferences(); return; }
@@ -1404,6 +1495,81 @@ function toggleFavoriteTemplate(id) {
   catch (_) { toast('Não foi possível salvar favoritos neste dispositivo'); return false; }
 }
 
+// P24.4: rascunho local do formulário de novo lançamento. Nunca entra na base
+// financeira, nos backups/sincronização nem cria movimentações.
+const transactionDraftKey = 'vidaplus.transaction-draft.v1';
+function normalizeTransactionDraft(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !['expense', 'income', 'transfer'].includes(raw.type)) return null;
+  const updatedAt = Number.isFinite(raw.updatedAt) ? Math.floor(raw.updatedAt) : 0;
+  if (updatedAt <= 0) return null;
+  const text = (value, max) => typeof value === 'string' ? value.slice(0, max) : '';
+  const id = (value) => value === null || value === '' ? null : text(value, 100) || null;
+  return {
+    type: raw.type,
+    amount: text(raw.amount, 24),
+    categoryId: id(raw.categoryId),
+    accountId: text(raw.accountId, 100),
+    toAccountId: text(raw.toAccountId, 100),
+    date: text(raw.date, 10),
+    note: text(raw.note, 60),
+    parts: Number.isInteger(raw.parts) && raw.parts >= 1 && raw.parts <= 24 ? raw.parts : 1,
+    amountMode: raw.amountMode === 'total' ? 'total' : 'unit',
+    updatedAt,
+  };
+}
+function readTransactionDraft() {
+  if (ISOLATED_V5_APP) return null;
+  try {
+    const raw = localStorage.getItem(transactionDraftKey);
+    return raw ? normalizeTransactionDraft(JSON.parse(raw)) : null;
+  } catch (_) { return null; }
+}
+function saveTransactionDraft(fields, now = Date.now()) {
+  if (ISOLATED_V5_APP) return false;
+  const draft = normalizeTransactionDraft({ ...fields, updatedAt: now });
+  if (!draft) return false;
+  try {
+    const serialized = JSON.stringify(draft);
+    localStorage.setItem(transactionDraftKey, serialized);
+    return localStorage.getItem(transactionDraftKey) === serialized;
+  } catch (_) { return false; }
+}
+function clearTransactionDraft() {
+  if (ISOLATED_V5_APP) return false;
+  try {
+    localStorage.removeItem(transactionDraftKey);
+    return localStorage.getItem(transactionDraftKey) == null;
+  } catch (_) { return false; }
+}
+// Revalida o rascunho contra a base atual antes de preencher o formulário:
+// referências removidas/ambíguas não são aplicadas silenciosamente.
+function transactionDraftValues(draft) {
+  const normalized = normalizeTransactionDraft(draft);
+  if (!normalized) return null;
+  const accounts = db.accounts || [], categories = db.categories || [];
+  const validAccount = (accountId) => accounts.filter((a) => a.id === accountId).length === 1;
+  const accountId = validAccount(normalized.accountId) ? normalized.accountId : '';
+  const toAccountId = normalized.type === 'transfer' && validAccount(normalized.toAccountId) && normalized.toAccountId !== accountId ? normalized.toAccountId : '';
+  let categoryId = null;
+  if (normalized.type !== 'transfer' && normalized.categoryId) {
+    const matches = categories.filter((c) => c.id === normalized.categoryId);
+    if (matches.length === 1 && matches[0].type === normalized.type) categoryId = matches[0].id;
+  }
+  const validDate = typeof normalized.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(normalized.date) &&
+    Number.isFinite(Date.parse(normalized.date)) && new Date(normalized.date).toISOString().slice(0, 10) === normalized.date;
+  return {
+    type: normalized.type,
+    amount: normalized.amount,
+    categoryId,
+    accountId,
+    toAccountId,
+    date: validDate ? normalized.date : '',
+    note: normalized.note,
+    parts: normalized.parts,
+    amountMode: normalized.amountMode,
+  };
+}
+
 function openRefundSheet(sourceId,refundId=null){
   if(ISOLATED_V5_APP)return;
   const unique=id=>{const rows=db.transactions.filter(t=>t.id===id);return rows.length===1?rows[0]:null;};
@@ -1460,6 +1626,12 @@ function openTransactionSheet(opts = {}) {
   const duplicate = !existing && opts.duplicateId ? duplicateTransactionSource(opts.duplicateId) : null;
   if (opts.duplicateId && !duplicate) { toast('Lançamento indisponível para duplicação'); return; }
   const template = duplicate || (!existing && opts.templateId ? db.transactionTemplates.find((t) => t.id === opts.templateId) : null);
+  const draftEnabled = !ISOLATED_V5_APP && !existing && !opts.id && !opts.duplicateId && !opts.templateId;
+  const pendingDraft = draftEnabled ? readTransactionDraft() : null;
+  const draftSavedLabel = pendingDraft ? (() => {
+    const d = new Date(pendingDraft.updatedAt);
+    return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  })() : '';
   const form = {
     type: existing ? existing.type : (template ? template.type : (opts.type || 'expense')),
     categoryId: null,
@@ -1479,6 +1651,13 @@ function openTransactionSheet(opts = {}) {
   const sheet = openSheet(`
     ${sheetHead(existing ? (instInfo ? `Editar parcela ${instInfo.index}/${instInfo.total}` : 'Editar lançamento') : duplicate ? 'Duplicar lançamento' : template ? 'Usar modelo de lançamento' : 'Novo lançamento')}
     ${duplicate ? '<p class="hint">Novo lançamento com a data de hoje. Confira antes de salvar; o original não será alterado.</p>' : template ? '<p class="hint">Confira e ajuste os dados antes de salvar. O modelo continuará disponível.</p>' : ''}
+    ${pendingDraft ? `<div class="tx-draft" id="tx-draft" role="status">
+      <p>Rascunho local salvo${draftSavedLabel ? ' em ' + esc(draftSavedLabel) : ''}. Nada foi gravado no histórico; recupere ou descarte.</p>
+      <div class="tx-draft-actions">
+        <button class="btn small primary" type="button" id="tx-draft-recover">Recuperar rascunho</button>
+        <button class="btn small ghost" type="button" id="tx-draft-discard">Descartar</button>
+      </div>
+    </div>` : ''}
     ${instInfo ? `<p class="hint" id="tx-inst-hint" style="margin:-4px 2px 10px">Alterações e exclusão valem para todas as ${instInfo.total} parcelas da compra. Mantenha o valor para preservar a divisão original; alterar o valor aplica o novo valor a todas.</p>` : ''}
     <div class="type-seg" id="tx-type">
       <button class="type-btn ${form.type === 'expense' ? 'active' : ''}" type="button" data-type="expense">Despesa</button>
@@ -1603,13 +1782,89 @@ function openTransactionSheet(opts = {}) {
         const grid = b.closest('.cat-grid');
         $$('.cat-opt', grid).forEach((o) => o.classList.toggle('active', o === b));
       });
+      // P24.4: salva somente campos do formulário em chave local separada.
+      let draftDirty = false;
+      const draftFields = () => ({
+        type: form.type,
+        amount: sh.querySelector('#tx-amount').value,
+        categoryId: form.type === 'transfer' ? null : form.categoryId,
+        accountId: sh.querySelector('#tx-acc').value,
+        toAccountId: form.type === 'transfer' ? (sh.querySelector('#tx-toacc')?.value || '') : '',
+        date: sh.querySelector('#tx-date').value,
+        note: sh.querySelector('#tx-note').value.slice(0, 60),
+        parts: Math.min(24, Math.max(1, parseInt(sh.querySelector('#tx-inst')?.value, 10) || 1)),
+        amountMode: sh.querySelector('#tx-inst-mode')?.value === 'total' ? 'total' : 'unit',
+      });
+      const hasDraftContent = () => {
+        const fields = draftFields();
+        return !!(fields.amount.trim() || fields.note.trim() || fields.type !== 'expense');
+      };
+      const persistDraft = (force = false) => {
+        if (!draftEnabled || (!draftDirty && !force)) return false;
+        return saveTransactionDraft(draftFields());
+      };
+      const applyDraft = (values) => {
+        if (!values) return;
+        setType(values.type);
+        const cat = values.type !== 'transfer' && values.categoryId ? getCategory(values.categoryId) : null;
+        if (cat && cat.type === values.type) {
+          form.categoryId = cat.id;
+          const grid = sh.querySelector(values.type === 'expense' ? '#tx-exp' : '#tx-inc');
+          $$('.cat-opt', grid).forEach((o) => o.classList.toggle('active', o.dataset.catId === form.categoryId));
+        }
+        const accSel = sh.querySelector('#tx-acc');
+        if (values.accountId && [...accSel.options].some((o) => o.value === values.accountId)) accSel.value = values.accountId;
+        const toSel = sh.querySelector('#tx-toacc');
+        if (toSel && values.toAccountId && [...toSel.options].some((o) => o.value === values.toAccountId)) toSel.value = values.toAccountId;
+        sh.querySelector('#tx-date').value = values.date || todayISO();
+        sh.querySelector('#tx-note').value = values.note;
+        sh.querySelector('#tx-amount').value = values.amount;
+        const instSel = sh.querySelector('#tx-inst');
+        if (instSel) instSel.value = String(values.parts);
+        const modeSel = sh.querySelector('#tx-inst-mode');
+        if (modeSel) modeSel.value = values.amountMode;
+        updateSuggestion();
+        updateInstallmentPreview();
+      };
+      if (draftEnabled) {
+        const draftBox = sh.querySelector('#tx-draft');
+        if (draftBox) {
+          sh.querySelector('#tx-draft-recover').addEventListener('click', () => {
+            const values = transactionDraftValues(readTransactionDraft() || pendingDraft);
+            if (!values) {
+              clearTransactionDraft();
+              draftBox.remove();
+              toast('Rascunho local indisponível ou corrompido');
+              return;
+            }
+            applyDraft(values);
+            draftDirty = true;
+            draftBox.remove();
+            toast('Rascunho recuperado; nada foi gravado');
+          });
+          sh.querySelector('#tx-draft-discard').addEventListener('click', () => {
+            clearTransactionDraft();
+            draftDirty = false;
+            draftBox.remove();
+            toast('Rascunho descartado');
+          });
+        }
+        const markDraftDirty = () => { draftDirty = true; persistDraft(); };
+        sh.addEventListener('input', markDraftDirty);
+        sh.addEventListener('change', markDraftDirty);
+        sh.addEventListener('click', (e) => {
+          if (e.target.closest('#tx-type [data-type], .cat-grid .cat-opt')) markDraftDirty();
+        });
+        sh.querySelector('#tx-suggestion-use')?.addEventListener('click', markDraftDirty);
+      }
       sh.querySelector('#tx-refund')?.addEventListener('click',()=>openRefundSheet(existing.id));
       sh.querySelector('#tx-duplicate')?.addEventListener('click',()=>openTransactionSheet({duplicateId:existing.id}));
       let saveNext=false,duplicateAcknowledged='';
-      sh.querySelector('#tx-today')?.addEventListener('click',()=>{sh.querySelector('#tx-date').value=todayISO();});
+      sh.querySelector('#tx-today')?.addEventListener('click',()=>{sh.querySelector('#tx-date').value=todayISO();if(draftEnabled){draftDirty=true;persistDraft();}});
       sh.querySelector('#tx-save-next')?.addEventListener('click',()=>{saveNext=true;sh.querySelector('#tx-save').click();saveNext=false;});
       sh.querySelector('#tx-save').addEventListener('click', () => {
         if (sh.querySelector('#tx-save').disabled) return;
+        if (draftEnabled && (draftDirty || hasDraftContent())) persistDraft(true);
         const amount = parseMoneyField(sh.querySelector('#tx-amount').value);
         if (amount === null || amount <= 0) { toast('Informe um valor maior que zero'); sh.querySelector('#tx-amount').focus(); return; }
         const dateVal = sh.querySelector('#tx-date').value;
@@ -1625,6 +1880,7 @@ function openTransactionSheet(opts = {}) {
           if (!toAccountId || !getAccount(toAccountId)) { toast('Escolha a conta de destino'); return; }
           if (toAccountId === accountId) { toast('Escolha contas diferentes'); return; }
           if (!existing && getAccount(accountId).type !== 'credit' && getAccount(toAccountId).type === 'credit' && date <= todayISO()) {
+            if (draftEnabled) clearTransactionDraft();
             closeSheet(true);
             openAssistantFinanceReview({ id:uid(), kind:'payment', date, accountId,toAccountId,amount,note:note || 'Pagamento de cartão',parts:1 },false);
             return;
@@ -1661,6 +1917,7 @@ function openTransactionSheet(opts = {}) {
           }
           performOperationalPlan(plan.commands, receipt => {
             sh.querySelector('#tx-save').disabled = true;
+            if (draftEnabled) clearTransactionDraft();
             rememberQuickEntry(date,accountId);
             if(!saveNext)closeSheet();
             refresh();
@@ -2275,7 +2532,7 @@ function openGoalSheet(id) {
     </div>
     <div class="form-row">
       <label class="field-label" for="goal-target">Valor da meta</label>
-      <div class="select-wrap" style="display:flex;gap:8px;align-items:center">
+      <div style="display:flex;gap:8px;align-items:center;min-width:0">
         <div class="amount-field" style="margin-bottom:0;flex:1">
           <span class="cur">R$</span>
           <input id="goal-target" inputmode="decimal" placeholder="0,00" value="${existing ? esc(amountToInput(existing.target)) : ''}" autocomplete="off" style="font-size:24px">

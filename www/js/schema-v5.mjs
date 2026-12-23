@@ -3,7 +3,7 @@
 export const ACTIVE_SCHEMA = 4;
 export const TARGET_SCHEMA = 5;
 export const V5_ACTIVATION_ENABLED = false;
-export const LEGACY_COLLECTIONS = Object.freeze(['accounts','categories','transactions','events','tasks','goals','rules','transactionTemplates','chat','accountClosings']);
+export const LEGACY_COLLECTIONS = Object.freeze(['accounts','categories','transactions','events','tasks','goals','rules','transactionTemplates','chat','accountClosings','bills']);
 export const CARD_COLLECTIONS = Object.freeze(['cardProfiles','cardTerms','cardInvoices','cardInvoiceItems','cardPaymentAllocations','cardOpeningAssignments','cardLimitAdjustments']);
 export const ALL_COLLECTIONS = Object.freeze([...LEGACY_COLLECTIONS,...CARD_COLLECTIONS]);
 const clone = x => JSON.parse(JSON.stringify(x));

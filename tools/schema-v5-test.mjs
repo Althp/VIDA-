@@ -16,7 +16,7 @@ const fixture=()=>({
     {id:'p2',type:'transfer',accountId:'bank',toAccountId:'c1',date:'2026-12-18',amount:30000}],
   events:[{id:'event',title:'Agenda'}],tasks:[{id:'task',title:'Tarefa'}],goals:[{id:'goal',target:123}],
   rules:[{id:'rule',accountId:'bank'}],transactionTemplates:[{id:'template',accountId:'bank'}],
-  chat:[{id:'chat',text:'Mensagem'}],accountClosings:[{id:'closing',accountId:'bank',balance:500000}],
+  chat:[{id:'chat',text:'Mensagem'}],accountClosings:[{id:'closing',accountId:'bank',balance:500000}],bills:[{id:'bill',accountId:'bank',kind:'payable',amount:1000,dueDate:'2026-12-20',status:'pending'}],
   meta:{sync:{device:'a',clock:42,tombstones:{transactions:{removed:{at:41,device:'b'}},accounts:{gone:{at:2,device:'b'}}}},custom:'preserve'},futureExtension:{a:[2,1],b:true}
 });
 const raw=()=>JSON.stringify(fixture());

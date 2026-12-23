@@ -7,7 +7,7 @@ vm.runInContext(fs.readFileSync(new URL('../www/js/operational-form-plan.js',imp
 const R=context.VidaRecurringV4,P=context.VidaOperationalPlan;
 const plain=x=>JSON.parse(JSON.stringify(x));
 const rule=(over={})=>({id:'bill',type:'expense',description:'Energia',accountId:'bank',categoryId:'power',amount:10000,day:31,active:false,schedule:{version:1,enabled:true,frequency:'monthly',start:'2026-01-31',end:null,variable:false,mode:'manual',...over}});
-const db=(r=rule())=>({rules:[r],accounts:[{id:'bank'}],categories:[{id:'power',type:'expense'}],transactions:[],events:[],tasks:[],goals:[],transactionTemplates:[],chat:[],accountClosings:[],meta:{sync:{tombstones:{transactions:{}}}}});
+const db=(r=rule())=>({rules:[r],accounts:[{id:'bank'}],categories:[{id:'power',type:'expense'}],transactions:[],events:[],tasks:[],goals:[],transactionTemplates:[],chat:[],accountClosings:[],bills:[],meta:{sync:{tombstones:{transactions:{}}}}});
 test('monthly/annual clamp, leap year, weekly, fortnightly and end limits',()=>{
  assert.deepEqual(plain(R.dates(rule(),'2026-02-01','2026-04-30')),['2026-02-28','2026-03-31','2026-04-30']);
  assert.deepEqual(plain(R.dates(rule({start:'2024-02-29',frequency:'annual'}),'2025-01-01','2025-12-31')),['2025-02-28']);
@@ -43,8 +43,9 @@ test('duplicate detection is read-only and recurring suggestions require two mon
 
 const financeSource=fs.readFileSync(new URL('../www/js/finance.js',import.meta.url),'utf8');
 function financeContext() {
- const data={transactions:[{id:'tx',type:'expense',accountId:'bank',categoryId:'power',amount:1000,note:'Energia',date:'2026-12-01',_sync:{rev:1}}],transactionTemplates:[{id:'a'},{id:'b'}]};
- const storage=new Map(),ctx=vm.createContext({db:data,ISOLATED_V5_APP:false,getAccount:id=>id==='bank'?{id,type:'checking'}:id==='card'?{id,type:'credit'}:null,getCategory:id=>id==='power'?{id,type:'expense'}:null,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},toast:()=>{}});
+ const data={transactions:[{id:'tx',type:'expense',accountId:'bank',categoryId:'power',amount:1000,note:'Energia',date:'2026-12-01',_sync:{rev:1}}],transactionTemplates:[{id:'a'},{id:'b'}],
+  accounts:[{id:'bank',type:'checking'},{id:'cash',type:'cash'},{id:'card',type:'credit'}],categories:[{id:'power',type:'expense'},{id:'salary',type:'income'}]};
+ const storage=new Map(),ctx=vm.createContext({db:data,ISOLATED_V5_APP:false,getAccount:id=>id==='bank'?{id,type:'checking'}:id==='card'?{id,type:'credit'}:null,getCategory:id=>id==='power'?{id,type:'expense'}:null,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},toast:()=>{}});
  vm.runInContext(financeSource,ctx);
  return {ctx,data,storage};
 }
@@ -111,4 +112,37 @@ test('bulk V4 edit is atomic, limits scope to simple transactions and retains al
  assert.throws(()=>B.plan(d,[snap[0],snap[0]],{date:'2026-12-02'}));
  d.transactions[1].amount=999;assert.throws(()=>B.plan(d,snap,{date:'2026-12-02'}));
  d.transactions.push({...t});assert.equal(B.eligible(d,t),false);
+});
+
+test('P24.4 automatic transaction draft stays device-local, is disposable/recoverable and revalidates references',()=>{
+ const {ctx,data,storage}=financeContext(),original=JSON.stringify(data);
+ assert.equal(ctx.readTransactionDraft(),null);
+ const fields={type:'expense',amount:'123,45',categoryId:'power',accountId:'bank',toAccountId:'',date:'2026-12-10',note:'Rascunho QA',parts:3,amountMode:'total'};
+ assert.equal(ctx.saveTransactionDraft(fields,1000),true);
+ assert.deepEqual(plain(ctx.readTransactionDraft()),{...fields,updatedAt:1000});
+ assert.equal(JSON.stringify(data),original);
+ assert.equal([...storage.keys()].includes('vidaplus.transaction-draft.v1'),true);
+ assert.equal(storage.has('vidaplus.v2'),false);
+ assert.deepEqual(plain(ctx.transactionDraftValues(ctx.readTransactionDraft())),fields);
+ const withStamp={...fields,updatedAt:1000};
+ assert.equal(ctx.transactionDraftValues({...withStamp,accountId:'missing',categoryId:'missing',date:'2026-02-30'}).accountId,'');
+ assert.equal(ctx.transactionDraftValues({...withStamp,accountId:'missing',categoryId:'missing',date:'2026-02-30'}).categoryId,null);
+ assert.equal(ctx.transactionDraftValues({...withStamp,accountId:'missing',categoryId:'missing',date:'2026-02-30'}).date,'');
+ assert.equal(ctx.transactionDraftValues({...withStamp,categoryId:'salary'}).categoryId,null);
+ assert.equal(ctx.transactionDraftValues({...withStamp,type:'transfer',categoryId:'power',accountId:'bank',toAccountId:'card',amount:'10',note:'',date:'2026-12-10',parts:1,amountMode:'unit'}).categoryId,null);
+ assert.equal(ctx.transactionDraftValues({...withStamp,type:'transfer',accountId:'bank',toAccountId:'bank',amount:'10',note:'',date:'2026-12-10',parts:1,amountMode:'unit'}).toAccountId,'');
+ assert.equal(ctx.saveTransactionDraft({...fields,amount:'x'.repeat(40)},2000),true);
+ assert.equal(plain(ctx.readTransactionDraft()).amount,'x'.repeat(24));
+ storage.set('vidaplus.transaction-draft.v1','{invalid');
+ assert.equal(ctx.readTransactionDraft(),null);
+ storage.set('vidaplus.transaction-draft.v1',JSON.stringify({type:'expense',amount:'1'}));
+ assert.equal(ctx.readTransactionDraft(),null);
+ assert.equal(ctx.saveTransactionDraft(fields,3000),true);
+ assert.equal(ctx.clearTransactionDraft(),true);
+ assert.equal(ctx.readTransactionDraft(),null);
+ ctx.ISOLATED_V5_APP=true;
+ assert.equal(ctx.saveTransactionDraft(fields,4000),false);
+ assert.equal(ctx.readTransactionDraft(),null);
+ assert.equal(ctx.clearTransactionDraft(),false);
+ assert.equal(JSON.stringify(data),original);
 });

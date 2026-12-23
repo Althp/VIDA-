@@ -104,7 +104,7 @@ async function boot(){
     const list=dialog.querySelector('ul');
     list.replaceChildren();
     const actions={create:'Criar',edit:'Editar',delete:'Excluir'};
-    const labels={tasks:'tarefa',events:'evento',transactions:'lançamento',accounts:'conta',categories:'categoria/orçamento',goals:'meta',rules:'recorrência',transactionTemplates:'modelo',accountClosings:'fechamento',settings:'configuração',chat:'mensagem'};
+    const labels={tasks:'tarefa',events:'evento',transactions:'lançamento',accounts:'conta',categories:'categoria/orçamento',goals:'meta',rules:'recorrência',transactionTemplates:'modelo',accountClosings:'fechamento',bills:'conta avulsa',settings:'configuração',chat:'mensagem'};
     const amountFields=new Set(['amount','initial','budget','target','saved','balance']);
     const typeLabels={expense:'Despesa',income:'Receita',transfer:'Transferência',checking:'Conta corrente',savings:'Poupança',cash:'Dinheiro',invest:'Investimentos'};
     const fieldLabels={text:'Mensagem',role:'Autor',title:'Título',name:'Nome',note:'Descrição',description:'Descrição',type:'Tipo',date:'Data',due:'Prazo',time:'Hora',start:'Início',end:'Fim',location:'Local',notes:'Notas',priority:'Prioridade',done:'Concluída',active:'Ativa',accountId:'Conta',toAccountId:'Destino',categoryId:'Categoria',amount:'Valor',initial:'Saldo inicial',budget:'Limite',target:'Objetivo',saved:'Guardado',balance:'Saldo informado',deadline:'Prazo',day:'Dia',installment:'Parcela',color:'Cor',icon:'Ícone',reminder:'Lembrete',ruleId:'Recorrência vinculada',theme:'Tema',notifications:'Lembretes',haptics:'Vibração'};
@@ -145,6 +145,8 @@ async function boot(){
     canNavigate:()=>!adapter.busy()&&canRefreshActualUI(document,state.tab,{manual:true}),
     readLayout:()=>storage.getItem(layoutKey),
     writeLayout:raw=>{storage.setItem(layoutKey,raw);if(storage.getItem(layoutKey)!==raw)throw Error('Preferências não persistidas');},
+    readIndicators:()=>storage.getItem(LAB_PREFIX+device+'.home-indicators'),
+    writeIndicators:raw=>{const key=LAB_PREFIX+device+'.home-indicators';storage.setItem(key,raw);if(storage.getItem(key)!==raw)throw Error('Indicadores não persistidos');},
     syncLabel:()=>{const last=runtime.get().lastSync;return last?'Último envio confirmado: '+new Date(last).toLocaleString('pt-BR'):'Nenhum envio confirmado neste aparelho';},
     sync:()=>{if(connection?.transport)document.getElementById('actual-sync-now').click();else toast('Conecte o Drive no ambiente HTTPS de homologação');},
     security:()=>openSecurity(),

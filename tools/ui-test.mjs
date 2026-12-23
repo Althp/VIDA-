@@ -825,7 +825,7 @@ await check('P27: navegação compacta mantém as nove seções e acessibilidade
   const before=run('JSON.stringify(db)'), stored=run("localStorage.getItem(STORAGE_KEY)");
   assert($$('#fin-seg [role="tab"]').map(b=>b.dataset.fintab).join(',')==='resumo,transacoes,recorrencias,fechamentos','acessos principais incorretos');
   const more=$('[data-fin-more]');more.focus();more.click();
-  assert($('.sheet[role="dialog"]')&&$$('[data-fin-section]').map(b=>b.dataset.finSection).join(',')==='orcamentos,metas,projecao,inteligencia,revisao,settings','menu perdeu alguma seção');
+  assert($('.sheet[role="dialog"]')&&$$('[data-fin-section]').map(b=>b.dataset.finSection).join(',')==='contas,orcamentos,metas,projecao,inteligencia,revisao,settings','menu perdeu alguma seção');
   $('.sheet [data-close]').click();run('closeSheet(true)');assert(doc.activeElement===more,'cancelar não retornou foco');
   for(const id of ['orcamentos','metas','projecao','inteligencia','revisao']){
     $('[data-fin-more]').click();$('[data-fin-section="'+id+'"]').click();
@@ -1125,6 +1125,146 @@ await check('P25.1: devolução explícita vinculada, limite, edição protegida
   $('#refund-amount').value='5,00';$('#refund-save').click();assert(run("db.transactions.length===2&&db.transactions.find(t=>t.refundOf==='refund-source').amount===500"),'correção do crédito duplicou registro');
   run("closeSheet(true)");
 });
+await check('P24.4: rascunho automático local, descarte, recuperação e falha de gravação sem movimentar dados', async () => {
+  run("closeSheet(true);localStorage.removeItem('vidaplus.transaction-draft.v1');db=defaultDB();saveDB();openTransactionSheet({type:'expense'});");
+  const storedBefore = run('localStorage.getItem(STORAGE_KEY)'), dbBefore = run('JSON.stringify(db)');
+  assert(!$('#tx-draft'), 'rascunho inicial inesperado');
+  const fire = (el, ev) => el.dispatchEvent(new window.Event(ev, { bubbles: true }));
+  $('#tx-type [data-type="income"]').click();
+  $('#tx-inc [data-cat-id="cat-salary"]').click();
+  $('#tx-acc').value = 'acc-cash'; fire($('#tx-acc'), 'change');
+  const amount = $('#tx-amount'); amount.value = '123,45'; fire(amount, 'input');
+  const note = $('#tx-note'); note.value = 'Rascunho QA'; fire(note, 'input');
+  const date = $('#tx-date'); date.value = '2026-12-10'; fire(date, 'change');
+  const savedDraft = run("JSON.parse(localStorage.getItem('vidaplus.transaction-draft.v1'))");
+  assert(savedDraft && savedDraft.note === 'Rascunho QA' && savedDraft.amount === '123,45' && savedDraft.type === 'income', 'rascunho não salvo: ' + JSON.stringify(savedDraft));
+  assert(run('JSON.stringify(db)') === dbBefore && run('localStorage.getItem(STORAGE_KEY)') === storedBefore && run("localStorage.getItem('vidaplus.transaction-draft.v1') !== localStorage.getItem('vidaplus.v2')"), 'rascunho gravou movimentação ou base');
+  $('.sheet .form-actions [data-close]').click(); run('closeSheet(true)');
+  assert(run('db.transactions.length') === 0, 'cancelar gravou lançamento');
+  run("openTransactionSheet({type:'expense'})");
+  assert($('#tx-draft') && /Rascunho local/.test($('#tx-draft').textContent), 'aviso de rascunho ausente');
+  assert($('#tx-note').value === '' && $('#tx-amount').value === '', 'rascunho aplicado sem confirmação');
+  $('#tx-draft-recover').click();
+  assert($('#tx-note').value === 'Rascunho QA' && $('#tx-amount').value === '123,45' && $('#tx-date').value === '2026-12-10' && $('#tx-acc').value === 'acc-cash', 'recuperação incompleta');
+  assert($('#tx-type [data-type="income"]').classList.contains('active') && $('#tx-inc [data-cat-id="cat-salary"]').classList.contains('active') && $('#tx-exp').style.display === 'none', 'tipo/categoria não recuperados');
+  assert(run('db.transactions.length') === 0 && run('JSON.stringify(db)') === dbBefore, 'recuperar gravou movimentação');
+  const proto = window.Storage.prototype, original = proto.setItem;
+  try {
+    proto.setItem = function (k, v) { if (k === 'vidaplus.v2') throw new Error('storage unavailable'); return original.call(this, k, v); };
+    $('#tx-save').click();
+    assert(run('db.transactions.length') === 0 && $('#tx-note').value === 'Rascunho QA' && $('#tx-save'), 'falha perdeu o formulário ou gravou parcial');
+  } finally { proto.setItem = original; }
+  assert(run("localStorage.getItem('vidaplus.transaction-draft.v1')"), 'falha apagou o rascunho');
+  $('#tx-save').click();
+  assert(run("db.transactions.length===1 && db.transactions[0].note==='Rascunho QA' && db.transactions[0].amount===12345 && db.transactions[0].type==='income' && db.transactions[0].accountId==='acc-cash' && db.transactions[0].categoryId==='cat-salary'"), 'retry não gravou corretamente');
+  assert(run("localStorage.getItem('vidaplus.transaction-draft.v1')") === null, 'rascunho não limpo após salvar');
+  run("openTransactionSheet({type:'expense'})");
+  const amount2 = $('#tx-amount'); amount2.value = '5,00'; fire(amount2, 'input');
+  run("closeSheet(true);openTransactionSheet({type:'expense'})");
+  assert($('#tx-draft'), 'segundo rascunho ausente');
+  $('#tx-draft-discard').click();
+  assert(run("localStorage.getItem('vidaplus.transaction-draft.v1')") === null && !$('#tx-draft') && $('#tx-amount').value === '', 'descarte falhou');
+  run("closeSheet(true);openTransactionSheet({id:db.transactions[0].id})");
+  assert(!$('#tx-draft'), 'edição não deve oferecer rascunho de novo lançamento');
+  run("closeSheet(true);localStorage.setItem('vidaplus.transaction-draft.v1',JSON.stringify({type:'income',amount:'9,99',categoryId:'cat-removed',accountId:'acc-removed',toAccountId:'',date:'2026-02-30',note:'Antigo',parts:1,amountMode:'unit',updatedAt:1}));openTransactionSheet({type:'expense'})");
+  $('#tx-draft-recover').click();
+  assert($('#tx-note').value === 'Antigo' && $('#tx-acc').value !== 'acc-removed' && $('#tx-inc [data-cat-id="cat-removed"]') === null, 'referência removida aplicada ou recuperação falhou');
+  assert($('#tx-inc .cat-opt.active') && $('#tx-date').value === run('todayISO()'), 'fallback de categoria/data ausente');
+  run("closeSheet(true);localStorage.removeItem('vidaplus.transaction-draft.v1')");
+});
+
+await check('P26.5: indicadores financeiros personalizáveis dentro dos cartões existentes',async()=>{
+  run("closeSheet(true);localStorage.removeItem(HOME_INDICATORS_KEY);db=defaultDB();db.transactions=[{id:'hi',type:'income',accountId:'acc-bank',categoryId:'cat-salary',amount:50000,date:todayISO()}];db.categories[0].budget=20000;db.goals=[{id:'hg',name:'Reserva',target:100000,saved:25000}];saveDB();switchTab('home');renderHome()");
+  const before=run('JSON.stringify(db)');
+  assert($$('[data-home-card="balance"] [data-home-indicator]').length===0 || $$('[data-home-card="balance"] [data-home-indicator]').length<=2,'cartão saldo inválido');
+  assert($$('[data-home-card="insights"] [data-home-indicator]').length===2,'cartão insights sem indicadores padrão');
+  $('[data-home-customize]').click();
+  assert($('#home-indicator-list'),'controles de indicadores ausentes');
+  const locked=$('[data-home-indicator-toggle="balance"]');assert(locked.checked&&locked.disabled,'saldo deve ser fundamental');
+  const goals=$('[data-home-indicator-toggle="goals"]');goals.checked=true;goals.dispatchEvent(new window.Event('change',{bubbles:true}));
+  const bills=$('[data-home-indicator-toggle="bills"]');bills.checked=true;bills.dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert(run('homeIndicators().length')===2,'indicação local antes de salvar');
+  $('#home-layout-save').click();
+  assert(run("homeIndicators().join('|')")==='balance|monthBalance|goals|bills','preferência não salva');
+  assert($('[data-home-card="insights"] [data-home-indicator="goals"]'),'indicador metas ausente no cartão');
+  assert(run('JSON.stringify(db)')===before,'indicadores alteraram base');
+  run('localStorage.setItem(HOME_INDICATORS_KEY,JSON.stringify(["balance","monthBalance","x","goals","objetivo","extra"]))');
+  assert(run('homeIndicators().length')===3,'lista inválida deveria limitar e filtrar');
+  run('localStorage.setItem(HOME_INDICATORS_KEY,"{bad");localStorage.removeItem(HOME_INDICATORS_KEY);renderHome()');
+  $('[data-home-customize]').click();$('#home-layout-reset').click();$('#home-layout-save').click();
+  assert(run("homeIndicators().join('|')")==='balance|monthBalance','restaurar padrão falhou');
+  run('localStorage.removeItem(HOME_INDICATORS_KEY)');
+});
+await check('P26.6: atalhos de teclado no PC preservam digitação, diálogos, acessibilidade e dados',async()=>{
+  run('closeSheet(true);switchTab("home")');
+  const before=run('JSON.stringify(db.transactions)')+'|'+run('JSON.stringify(db.bills)');
+  const key=(k,opts={})=>doc.dispatchEvent(new window.KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true,...opts}));
+  // Digitação: teclas simples não abrem nada.
+  const input=doc.createElement('input');doc.body.append(input);input.focus();
+  for(const k of ['n','e','1','?','/']) input.dispatchEvent(new window.KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));
+  assert(!$('.sheet'),'atalhou durante digitação');input.remove();
+  // Abre ajuda e fecha com Esc.
+  key('?');assert($('#sheet-root .shortcut-list'),'ajuda ausente');assert($('#app').hasAttribute('inert'),'fundo não isolado');
+  doc.getElementById('sheet-root').querySelector('[data-close]').click();run('closeSheet(true)');
+  // Ctrl+K preserva busca.
+  key('k',{ctrlKey:true});assert($('#global-search-input'),'Ctrl+K quebrou');run('closeSheet(true)');
+  // / abre busca e Ctrl+N abre menu de novo.
+  key('/');assert($('#global-search-input'),'/ não abriu busca');run('closeSheet(true)');
+  key('n',{ctrlKey:true});assert($('[data-add="expense"]'),'Ctrl+N não abriu menu');run('closeSheet(true)');
+  // 1-5 trocam abas.
+  key('2');assert(doc.body.dataset.tab==='finance','atalho 2');key('3');assert(doc.body.dataset.tab==='agenda','atalho 3');
+  key('4');assert(doc.body.dataset.tab==='tasks','atalho 4');key('5');assert(doc.body.dataset.tab==='assistant','atalho 5');
+  // '?' com e.shiftKey (teclado real) também abre.
+  key('?',{shiftKey:true});assert($('.shortcut-list'),'? com shift');run('closeSheet(true)');
+  // E/I/B em Finanças.
+  key('2');assert(doc.body.dataset.tab==='finance','aba finanças');
+  key('e');assert($('#tx-amount'),'E não abriu despesa');assert(run("state.finTab")==='transacoes','aba transações');run('closeSheet(true)');
+  key('i');assert($('#tx-amount') && /Receita/.test($('.sheet').textContent),'I não abriu receita');run('closeSheet(true)');
+  key('b');assert($('#bill-description'),'B não abriu conta avulsa');run('closeSheet(true)');
+  key('1');assert(doc.body.dataset.tab==='home','atalho 1');
+  key('c');assert($('#home-layout-list'),'C não abriu personalização');run('closeSheet(true)');
+  // Modificadores/repetição/composição não disparam.
+  key('1',{repeat:true});assert(doc.body.dataset.tab==='home','repeat disparou');
+  key('2',{isComposing:true});assert(doc.body.dataset.tab==='home','composição disparou');
+  key('2',{altKey:true});assert(doc.body.dataset.tab==='home','alt disparou');
+  assert(run('JSON.stringify(db.transactions)')+'|'+run('JSON.stringify(db.bills)')===before,'atalhos alteraram dados');
+});
+await check('P25.3: contas avulsas a pagar/receber separadas dos lançamentos efetivos',async()=>{
+  run("closeSheet(true);switchTab('home');db=defaultDB();db.transactions=[];db.bills=[];saveDB();switchTab('finance');renderFinance()");
+$('[data-fin-more]').click();assert($('[data-fin-section=contas]'),'sem escolha contas: '+$$('[data-fin-section]').map(x=>x.dataset.finSection).join(','));$('[data-fin-section=contas]').click();
+  assert($('[data-bill-new]') && run("state.finTab")==='contas','seção contas avulsas ausente: '+JSON.stringify({tab:run('state.tab'),finTab:run('state.finTab'),sheet:!!$('.sheet'),body:run("document.getElementById('fin-body')?.innerHTML.slice(0,120)")}));
+  $('[data-bill-new]').click();
+  $('#bill-description').value='Internet residencial';
+  $('#bill-amount').value='120,50';$('#bill-due').value='2026-12-20';
+  const snapBefore=run('JSON.stringify(db.transactions)'),balanceBefore=run('totalBalance()');
+  $('#bill-save').click();
+  assert(run('db.bills.length')===1 && run('db.bills[0].status')==='pending','conta avulsa não salva');
+  assert(run('JSON.stringify(db.transactions)')===snapBefore && run('totalBalance()')===balanceBefore,'salvar criou lançamento ou alterou saldo');
+  assert($('[data-bill-settle]'),'sem ação de baixa');
+  $('[data-bill-settle]').click();
+  assert($('#bill-settle-date'),'diálogo de baixa ausente');
+  $('#bill-settle-date').value='2026-12-19';$('#bill-settle-save').click();
+  assert(run("db.bills[0].status")==='settled' && run("db.bills[0].settledDate")==='2026-12-19','baixa não registrada');
+  assert(run('JSON.stringify(db.transactions)')===snapBefore && run('totalBalance()')===balanceBefore,'baixa criou lançamento ou alterou saldo');
+  // Reabrir e cancelar
+  $('[data-bill-reopen]').click();
+  assert(run("db.bills[0].status")==='pending','reabrir falhou');
+  $('[data-bill-cancel]').click();$('[data-confirm]').click();
+  assert(run("db.bills[0].status")==='cancelled','cancelar falhou');
+  // Excluir
+  $('[data-bill-delete]').click();$('[data-confirm]').click();
+  assert(run('db.bills.length')===0,'excluir falhou');
+  // Validação: valor inválido não grava
+  assert($('[data-bill-new]'),'lista não voltou após excluir');
+  $('[data-bill-new]').click();$('#bill-description').value='Energia';$('#bill-amount').value='abc';$('#bill-due').value='2026-12-20';$('#bill-save').click();
+  assert(run('db.bills.length')===0,'valor inválido gravou conta avulsa');run('closeSheet(true)');
+  // Conta vinculada não pode ser removida
+  run("db.bills=[{id:'bl',kind:'payable',description:'Luz',amount:5000,dueDate:'2026-12-20',accountId:'acc-cash',status:'pending'}];saveDB()");
+  assert(run("(()=>{try{VidaOperationalPlan.remove(db,'accounts','acc-cash');return false}catch(e){return true}})()"),'conta vinculada removida');
+  assert(run("SYNC_COLLECTIONS.includes('bills')"),'bills fora da sincronização');
+  run("localStorage.removeItem(HOME_INDICATORS_KEY)");
+});
+
 let fail = 0;
 for (const r of results) {
   if (!r.ok) fail++;

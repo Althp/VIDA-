@@ -23,6 +23,10 @@ const state = {
 
 function renderCurrent() {
   if (typeof document === 'undefined') return;
+  if (state.billSuccess) {
+    const { label, kind } = state.billSuccess; state.billSuccess = null;
+    toast(label + ' apenas registrada como efetivada. Nenhum lançamento foi criado.', { action: { label: 'Lançar movimentação', fn() { state.finTab = 'transacoes'; state.txnFilter = 'all'; switchTab('finance'); openTransactionSheet({ type: kind === 'receivable' ? 'income' : 'expense' }); } } });
+  }
   if (state.tab === 'home') renderHome();
   else if (state.tab === 'finance') renderFinance();
   else if (state.tab === 'agenda') renderAgenda();
@@ -38,6 +42,10 @@ function refresh() {
 function switchTab(tab) {
   if (ISOLATED_V5_APP && tab!==state.tab && globalThis.VidaV5Panels?.canNavigate?.()===false) { toast('Salve ou descarte o rascunho antes de mudar de área'); return; }
   if (!['home', 'finance', 'agenda', 'tasks', 'assistant'].includes(tab)) tab = 'home';
+  // Atalho de teclado: "N" na Agenda/Tarefas abre o formulário correspondente,
+  // preservando uma data já selecionada; não afeta Início/Finanças/Assessor.
+  if (!ISOLATED_V5_APP && state.tab === tab && tab === 'agenda') { openEventSheet({ date: state.agDay || todayISO() }); return; }
+  if (!ISOLATED_V5_APP && state.tab === tab && tab === 'tasks' && typeof openTaskSheet === 'function') { openTaskSheet(); return; }
   state.tab = tab;
   haptic('light');
   if (typeof document === 'undefined') return;
@@ -302,8 +310,9 @@ function initAuroraDesktop() {
   header.setAttribute('aria-label','Atalhos do Vida+');
   header.innerHTML = '<span class="aurora-desktop-brand">VIDA+</span><div class="aurora-desktop-actions">' +
     '<button class="btn ghost" type="button" data-desktop-action="search" aria-keyshortcuts="Control+K Meta+K">' + icon('search') + 'Buscar <kbd class="desktop-search-key">Ctrl/⌘ K</kbd></button>' +
-    '<div class="aurora-desktop-sync"><small id="desktop-sync-last"></small><button class="btn ghost" type="button" data-desktop-action="sync" aria-describedby="desktop-sync-last">' + icon('cloud') + 'Sincronizar</button></div>' +
-    '<button class="btn primary" type="button" data-desktop-action="add">' + icon('plus') + 'Novo</button></div>';
+    '<div class="aurora-desktop-sync"><small id="desktop-sync-last"></small><button class="btn ghost" type="button" data-desktop-action="sync" aria-keyshortcuts="Control+S Meta+S" aria-describedby="desktop-sync-last">' + icon('cloud') + 'Sincronizar</button></div>' +
+    '<button class="btn ghost" type="button" data-desktop-action="shortcuts" aria-haspopup="dialog" aria-keyshortcuts="?">' + icon('list') + 'Atalhos <kbd class="desktop-search-key">?</kbd></button>' +
+    '<button class="btn primary" type="button" data-desktop-action="add" aria-keyshortcuts="Control+N Meta+N">' + icon('plus') + 'Novo <kbd class="desktop-search-key">Ctrl/⌘ N</kbd></button></div>';
   const stamp = header.querySelector('#desktop-sync-last');
   stamp.textContent = typeof driveLastSyncLabel === 'function' ? driveLastSyncLabel() : 'Sincronização indisponível';
   header.addEventListener('click', e => {
@@ -313,18 +322,80 @@ function initAuroraDesktop() {
     if (button.dataset.desktopAction === 'search') openGlobalSearch();
     else if (button.dataset.desktopAction === 'sync' && typeof openDriveSyncSheet === 'function') openDriveSyncSheet();
     else if (button.dataset.desktopAction === 'add') openAddSheet();
+    else if (button.dataset.desktopAction === 'shortcuts') openShortcutsSheet();
   });
   app.insertBefore(header, views);
   app.classList.add('aurora-desktop-ready');
-  document.addEventListener('keydown', e => {
-    if (e.defaultPrevented || e.repeat || e.isComposing || e.altKey || e.shiftKey ||
-        e.ctrlKey === e.metaKey || String(e.key).toLowerCase() !== 'k') return;
-    // Nunca interceptar digitação, diálogo ativo, rascunho ou aplicativo protegido.
-    if (e.target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])') ||
-        app.hasAttribute('inert') || document.querySelector('#sheet-root .sheet') || document.hidden) return;
+  if (!document.body.dataset.keyboardReady) {
+    document.body.dataset.keyboardReady = '1';
+    document.addEventListener('keydown', onDesktopShortcutKeydown);
+  }
+}
+
+// P26.6 — atalhos de teclado no PC. Nunca interceptam digitação, edição,
+// diálogo aberto, rascunho protegido, repetição ou combinações do navegador.
+function openShortcutsSheet() {
+  if (document.querySelector('#sheet-root .sheet')) return;
+  const rows = [
+    ['?', 'Mostrar esta lista de atalhos'],
+    ['1 a 5', 'Alternar entre Início, Finanças, Agenda, Tarefas e Assessor'],
+    ['Control/⌘ K, /', 'Buscar no Vida+'],
+    ['N ou Control/⌘ N', 'Abrir o menu de novo registro'],
+    ['Control/⌘ S', 'Abrir a sincronização do Google Drive'],
+    ['E', 'Novo lançamento (despesa) em Finanças'],
+    ['I', 'Nova receita em Finanças'],
+    ['B', 'Nova conta avulsa a pagar/receber em Finanças'],
+    ['C', 'Personalizar indicadores e cartões no Início'],
+    ['Esc', 'Fechar a janela ou diálogo atual'],
+    ['Tab / Shift+Tab', 'Navegar pelos controles; o foco fica contido nas janelas'],
+  ];
+  openSheet(`${sheetHead('Atalhos de teclado')}
+    <p class="sheet-lead">Disponíveis no computador quando você não está digitando em um campo. Respeitam janelas abertas, rascunhos e o modo protegido.</p>
+    <dl class="shortcut-list">${rows.map(([keys, label]) => `<div class="shortcut-row"><dt><kbd>${esc(keys)}</kbd></dt><dd>${esc(label)}</dd></div>`).join('')}</dl>
+    <p class="hint">Em Mac use ⌘ no lugar de Control. Atalhos não alteram nem substituem rascunhos.</p>
+    <div class="form-actions"><button class="btn primary" type="button" data-close="1">Fechar</button></div>`, { onMount(sh) { sh.querySelector('[data-close]')?.focus(); } });
+}
+function desktopShortcutAllowed(e) {
+  const app = document.getElementById('app');
+  if (!app || app.hasAttribute('inert') || document.hidden) return false;
+  if (document.querySelector('#sheet-root .sheet')) return false;
+  const target = e.target;
+  if (target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return false;
+  // Modo protegido substitui toda a tela; não há atalhos funcionais.
+  if (!document.getElementById('views') || document.getElementById('protected-export')) return false;
+  return true;
+}
+function onDesktopShortcutKeydown(e) {
+  if (e.defaultPrevented || e.repeat || e.isComposing || e.altKey) return;
+  if (!desktopShortcutAllowed(e)) return;
+  const key = String(e.key || '').toLowerCase(), mod = e.ctrlKey || e.metaKey;
+  if (e.ctrlKey && e.metaKey) return;
+  // Combinações Ctrl/Cmd primeiro; não capturar combinações do navegador.
+  if (mod) {
+    if (e.shiftKey) return;
+    if (key === 'k') { e.preventDefault(); openGlobalSearch(); return; }
+    if (key === 'n') { e.preventDefault(); openAddSheet(); return; }
+    if (key === 's') { if (typeof openDriveSyncSheet === 'function') { e.preventDefault(); openDriveSyncSheet(); } return; }
+    return;
+  }
+  if (e.shiftKey) {
+    if (e.key === '?') { e.preventDefault(); openShortcutsSheet(); }
+    return;
+  }
+  if (key === 'n') { e.preventDefault(); openAddSheet(); return; }
+  if (key === '/') { e.preventDefault(); openGlobalSearch(); return; }
+  if (e.key === '?') { e.preventDefault(); openShortcutsSheet(); return; }
+  if (/^[1-5]$/.test(e.key)) {
     e.preventDefault();
-    openGlobalSearch();
-  });
+    switchTab(['home', 'finance', 'agenda', 'tasks', 'assistant'][Number(e.key) - 1]);
+    return;
+  }
+  if (state.tab === 'finance') {
+    if (key === 'b') { e.preventDefault(); state.finTab = 'contas'; renderFinance(); openBillSheet(); return; }
+    if (key === 'e') { e.preventDefault(); state.finTab = 'transacoes'; openTransactionSheet({ type: 'expense' }); return; }
+    if (key === 'i') { e.preventDefault(); state.finTab = 'transacoes'; openTransactionSheet({ type: 'income' }); return; }
+  }
+  if (state.tab === 'home' && key === 'c') { e.preventDefault(); openHomeLayoutSheet(); return; }
 }
 
 function init() {

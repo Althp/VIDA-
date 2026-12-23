@@ -4,7 +4,7 @@
 globalThis.VidaOperationalPlan=Object.freeze((()=>{
   const clone=x=>JSON.parse(JSON.stringify(x));
   const need=(ok,msg)=>{if(!ok)throw Error(msg)};
-  const collections=['accounts','categories','transactions','events','tasks','goals','rules','transactionTemplates','chat','accountClosings'];
+  const collections=['accounts','categories','transactions','events','tasks','goals','rules','transactionTemplates','chat','accountClosings','bills'];
   const date=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
   const integer=Number.isSafeInteger;
   const nonempty=v=>typeof v==='string'&&v.trim().length>0;
@@ -21,7 +21,7 @@ globalThis.VidaOperationalPlan=Object.freeze((()=>{
     const old=find(db,collection,id);need(old,'Registro não encontrado');
     if(collection==='accounts'){
       need(db.accounts.length>1,'Mantenha pelo menos uma conta');
-      need(!db.transactions.some(t=>t.accountId===id||t.toAccountId===id)&&!['rules','transactionTemplates','accountClosings'].some(k=>db[k].some(r=>r.accountId===id)),'Conta vinculada a outros registros');
+      need(!db.transactions.some(t=>t.accountId===id||t.toAccountId===id)&&!['rules','transactionTemplates','accountClosings','bills'].some(k=>(db[k]||[]).some(r=>r.accountId===id)),'Conta vinculada a outros registros');
     }
     if(collection==='categories'){
       need(db.categories.filter(r=>r.type===old.type).length>1,'Mantenha pelo menos uma categoria deste tipo');
@@ -180,6 +180,62 @@ globalThis.VidaRecurringV4=Object.freeze((()=>{
 
 // Pure V4 ledger: use complete history, independent of visible rows.
 // Same-day ordering is recorded order, not bank time.
+// V4: contas avulsas (a pagar/receber) ficam em coleção própria, sincronizada
+// e independente de transações/saldos. "Baixa" altera apenas o estado da conta.
+globalThis.VidaBillV4=Object.freeze((()=>{
+  const need=(ok,msg)=>{if(!ok)throw Error(msg)};
+  const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+  const kinds=['payable','receivable'], statuses=['pending','settled','cancelled'];
+  function validate(db,fields,id){
+    const description=typeof fields.description==='string'?fields.description.trim():'';
+    need(description.length>=1&&description.length<=80,'Informe uma descrição de até 80 caracteres');
+    need(kinds.includes(fields.kind),'Escolha conta a pagar ou a receber');
+    need(validDate(fields.dueDate),'Informe um vencimento válido');
+    need(Number.isSafeInteger(fields.amount)&&fields.amount>0,'Informe um valor maior que zero');
+    need(!!(fields.accountId&&db.accounts.some(a=>a.id===fields.accountId)),'Escolha uma conta existente');
+    need(statuses.includes(fields.status),'Situação inválida');
+    if(fields.status==='settled')need(validDate(fields.settledDate),'Informe a data da baixa');
+    return {description,kind:fields.kind,amount:fields.amount,dueDate:fields.dueDate,accountId:fields.accountId,status:fields.status,settledDate:fields.status==='settled'?fields.settledDate:null};
+  }
+  function requireId(db,id){
+    need(typeof id==='string'&&id.length>0,'ID de conta avulsa inválido');
+    need(!db.bills.some(b=>b.id===id),'ID de conta avulsa já utilizado');
+  }
+  function create(db,id,fields,now=Date.now()){
+    requireId(db,id);
+    const clean=validate(db,fields,id);
+    return VidaOperationalPlan.upsert(db,'bills',id,{...clean,createdAt:now,updatedAt:now});
+  }
+  function edit(db,id,fields,now=Date.now()){
+    const old=db.bills.find(b=>b.id===id);need(old,'Conta avulsa não encontrada');
+    const clean=validate(db,fields,id);
+    need(!['settled','cancelled'].includes(old.status)||clean.kind===old.kind,'Reabra ou cancele antes de mudar o tipo de uma conta encerrada');
+    return VidaOperationalPlan.upsert(db,'bills',id,{...old,...clean,createdAt:old.createdAt||now,updatedAt:now},{edit:true});
+  }
+  function settle(db,id,date,now=Date.now()){
+    const old=db.bills.find(b=>b.id===id);need(old,'Conta avulsa não encontrada');
+    need(old.status==='pending','Somente contas pendentes podem ser baixadas');
+    need(validDate(date),'Informe uma data de baixa válida');
+    return VidaOperationalPlan.upsert(db,'bills',id,{status:'settled',settledDate:date,updatedAt:now},{edit:true});
+  }
+  function cancel(db,id,now=Date.now()){
+    const old=db.bills.find(b=>b.id===id);need(old,'Conta avulsa não encontrada');
+    need(old.status==='pending','Somente contas pendentes podem ser canceladas');
+    return VidaOperationalPlan.upsert(db,'bills',id,{status:'cancelled',settledDate:null,updatedAt:now},{edit:true});
+  }
+  function reopen(db,id,now=Date.now()){
+    const old=db.bills.find(b=>b.id===id);need(old,'Conta avulsa não encontrada');
+    return VidaOperationalPlan.upsert(db,'bills',id,{status:'pending',settledDate:null,updatedAt:now},{edit:true});
+  }
+  function summary(db,asOf=todayISO()){
+    const rows=(db.bills||[]).filter(b=>b&&b.status==='pending'&&kinds.includes(b.kind)&&Number.isSafeInteger(b.amount)&&b.amount>0);
+    const open=rows.filter(b=>b.dueDate>=asOf), late=rows.filter(b=>b.dueDate<asOf);
+    const sum=list=>list.reduce((acc,b)=>{acc[b.kind]+=b.amount;return acc},{payable:0,receivable:0});
+    return {open:sum(open),late:sum(late),pending:rows.length,openCount:open.length,lateCount:late.length};
+  }
+  return {create,edit,settle,cancel,reopen,summary,kinds,statuses};
+})());
+
 globalThis.VidaLedgerV4=Object.freeze((()=>{
   const validDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
   const addDay=(d,n)=>new Date(Date.parse(d)+n*86400000).toISOString().slice(0,10);

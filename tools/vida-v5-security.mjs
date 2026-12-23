@@ -31,7 +31,7 @@ export function inspectSelectiveSource(current,raw){
         else if(!Number.isSafeInteger(record.amount)||record.amount<=0)blocked='Valor inválido';
         else if(old?.installment?.group&&old.installment.group!==record.installment?.group)blocked='Alteração de identidade parcelada';
       }
-      if(['rules','transactionTemplates','accountClosings'].includes(collection)&&[record.accountId,old?.accountId].some(id=>credit.has(id)))blocked='Registro de cartão: revisão especializada';
+      if(['rules','transactionTemplates','accountClosings','bills'].includes(collection)&&[record.accountId,old?.accountId].some(id=>credit.has(id)))blocked='Registro de cartão: revisão especializada';
       // A restored executable chat undo must not accidentally match a future
       // local revision or act on another record with the same ID.
       if(collection==='chat'&&(record.action||old?.action))blocked='Mensagem com ação vinculada: exporte o histórico; não reimporte a ação';
@@ -62,7 +62,7 @@ export function selectiveCommands(current,inspection,selected){
   return rows.map(r=>({collection:r.collection,action:r.before?'edit':'create',id:r.id,record:copy(r.after)}));
 }
 
-const collectionLabels={accounts:'Contas',categories:'Categorias',transactions:'Lançamentos',events:'Agenda',tasks:'Tarefas',goals:'Metas',rules:'Recorrências',transactionTemplates:'Modelos',chat:'Histórico',accountClosings:'Fechamentos'};
+const collectionLabels={accounts:'Contas',categories:'Categorias',transactions:'Lançamentos',events:'Agenda',tasks:'Tarefas',goals:'Metas',rules:'Recorrências',transactionTemplates:'Modelos',chat:'Histórico',accountClosings:'Fechamentos',bills:'Contas avulsas'};
 const title=r=>r.title||r.name||r.note||r.description||r.text||r.id;
 const size=n=>(n/1024).toLocaleString('pt-BR',{maximumFractionDigits:1})+' KiB';
 export function mountSecurityPanel(root,{runtime,adapter,download,onCommitted=()=>{}}){

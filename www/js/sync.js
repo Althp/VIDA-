@@ -94,7 +94,7 @@ const DRIVE_AUTO_KEY = 'vidaplus.drive.auto.v1';
 const DRIVE_HISTORY_LIMIT = 30;
 const DRIVE_RECOVERY_LIMIT = 3;
 const DRIVE_INTERVAL = 60000;
-const DRIVE_COLLECTION_LABELS = { accounts:'Contas', categories:'Categorias', transactions:'Lançamentos', events:'Eventos', tasks:'Tarefas', goals:'Metas', rules:'Contas fixas', transactionTemplates:'Modelos', chat:'Assessor', accountClosings:'Fechamentos' };
+const DRIVE_COLLECTION_LABELS = { accounts:'Contas', categories:'Categorias', transactions:'Lançamentos', events:'Eventos', tasks:'Tarefas', goals:'Metas', rules:'Contas fixas', transactionTemplates:'Modelos', chat:'Assessor', accountClosings:'Fechamentos', bills:'Contas avulsas' };
 let driveAccess = null;
 let driveAuthBusy = false;
 let driveRecoveryBusy = false;
@@ -459,7 +459,7 @@ function driveApplyMerged(snapshots, firstSync) {
       syncIsSeed(key, r) && !merged[key].some(m => m.id === r.id)).map(r => r.id));
     const removedAccounts = removedSeeds('accounts');
     const removedCategories = removedSeeds('categories');
-    for (const key of removedAccounts.size || removedCategories.size ? ['transactions', 'rules', 'transactionTemplates', 'accountClosings'] : []) {
+    for (const key of removedAccounts.size || removedCategories.size ? ['transactions', 'rules', 'transactionTemplates', 'accountClosings', 'bills'] : []) {
       const localIds = new Set(local[key].map(r => r.id));
       if (merged[key].some(r => localIds.has(r.id) &&
         (removedAccounts.has(r.accountId) || removedAccounts.has(r.toAccountId) || removedCategories.has(r.categoryId)))) {

@@ -4,3 +4,7 @@ dist/
 .DS_Store
 Thumbs.db
 *.log
+
+# Roadmaps ficam fora do repositório enviado ao GitHub
+ROADMAP.md
+ROADMAP_OTIMIZADO.md

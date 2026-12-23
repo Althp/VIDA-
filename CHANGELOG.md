@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.10.19 — Indicadores personalizáveis, atalhos no PC e contas avulsas (candidata V4)
+
+- **P26.5** Início: indicadores financeiros personalizáveis (saldo, resultado do mês, orçamento restante, metas, compromissos até 7 dias e taxa de economia) exibidos dentro dos cartões de saldo e de indicadores existentes. Até 4 indicadores por dispositivo em chave local separada (`vidaplus.home.indicators.v1`), com fallback seguro; nenhuma alteração em lançamentos, saldos ou backups.
+- **P26.6** Atalhos de teclado no PC (1–5 para áreas, N para novo registro, `/` ou Ctrl/⌘ K para busca, Ctrl/⌘ N, Ctrl/⌘ S, E/I/B em Finanças, C no Início e `?` para a lista de atalhos). Respeitam digitação, campos editáveis, diálogos abertos, rascunhos, modo protegido, repetição, composição e modificadores; ajuda acessível com foco contido.
+- **P25.3** Contas avulsas a pagar e receber em coleção própria e sincronizada (`bills`), separadas de lançamentos efetivos: criar, editar, baixar, reabrir, cancelar e excluir sem gerar transações nem alterar saldos, relatórios ou projeções. Seção “Contas avulsas” em Finanças › Mais; conta vinculada protegida contra exclusão.
+- Schema V4 preservado, dados existentes intactos, sincronização e recuperação atualizadas, V5 desativado; distribuição condicionada ao CI e autorização específica.
+
+## 1.10.18 — Rascunhos automáticos locais (candidata V4)
+
+- O formulário de novo lançamento salva automaticamente os campos digitados em chave local separada (`vidaplus.transaction-draft.v1`), fora da base financeira, dos backups e da sincronização; nenhuma movimentação é gravada.
+- Ao reabrir o formulário, oferece recuperar ou descartar o rascunho. A recuperação restaura tipo, valor, parcelas, conta, categoria, data e descrição, revalidando referências atuais e ignorando contas, categorias ou datas removidas/inválidas.
+- O rascunho é limpo apenas após gravação confirmada, descarte explícito ou envio para revisão de pagamento de cartão; falha de gravação preserva o formulário e o rascunho para nova tentativa. Edição, duplicação e modelos não consomem nem sobrescrevem o rascunho.
+- Correção de layout no formulário de meta: valor da meta deixa de gerar rolagem horizontal em telas de 320 a 390 px e de exibir seta de seleção indevida.
+- V4 preservado, V5 desativado; distribuição condicionada a CI e autorização específica.
+
 ## 1.10.17 — Estornos e reembolsos vinculados (candidata V4)
 
 - Um crédito integral ou parcial por despesa simples efetiva, na mesma conta não crédito, com vínculo opcional V4 e ID determinístico. Limite da despesa original, data efetiva e confirmação explícita.

@@ -12,6 +12,11 @@ function violations(db){
   for(const a of db.accounts)if(!text(a.name)||!money(a.initial??0))add('accounts',a,'nome ou saldo inicial inválido');
   if(!db.accounts.length)add('accounts',{id:'all'},'mantenha ao menos uma conta');
   for(const c of db.categories)if(!text(c.name)||!types.includes(c.type)||!money(c.budget??0)||(c.budget??0)<0)add('categories',c,'categoria ou orçamento inválido');
+  for(const r of db.bills||[]){
+    if(!accounts.has(r.accountId))add('bills',r,'conta vinculada ausente',r.accountId);
+    if(!text(r.description)||!['payable','receivable'].includes(r.kind)||!money(r.amount)||r.amount<=0||!civil(r.dueDate)||!['pending','settled','cancelled'].includes(r.status)||(r.status==='settled'&&!civil(r.settledDate)))
+      add('bills',r,'conta avulsa inválida');
+  }
   for(const key of ['rules','transactionTemplates','accountClosings'])for(const r of db[key]){
     if(!accounts.has(r.accountId))add(key,r,'conta vinculada ausente',r.accountId);
     if(key==='accountClosings'){

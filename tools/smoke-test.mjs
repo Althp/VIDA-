@@ -370,6 +370,7 @@ check('backup automático antes de migração', () => {
   assert(loaded.transactions.length === 1 && loaded.transactions[0].note === 'Antigo', 'tx perdida');
   assert(loaded.accounts.length === 3, 'contas padrão ausentes: ' + loaded.accounts.length);
   assert(Array.isArray(loaded.accountClosings) && loaded.accountClosings.length === 0, 'fechamentos não inicializados');
+  assert(Array.isArray(loaded.bills) && loaded.bills.length === 0, 'contas avulsas não inicializadas');
   assert(localStorage.getItem('vidaplus.autobackup') === rawOld, 'autobackup diferente do bruto');
   const rawCur = JSON.stringify({ ...old, version: run('DB_VERSION'), marker: 'x' });
   localStorage.setItem('vidaplus.v2', rawCur);
@@ -399,7 +400,7 @@ check('migração v2 → schema atual preserva dados e backup bruto', () => {
   localStorage.removeItem('vidaplus.autobackup');
   const loaded = run('loadDB()');
   assert(loaded.version === run('DB_VERSION'), 'schema: ' + loaded.version);
-  assert(loaded.accountClosings.length === 0, 'coleção não criada');
+  assert(loaded.accountClosings.length === 0 && loaded.bills.length === 0, 'coleção não criada');
   assert(loaded.accounts[0].id === 'acc-bank' && loaded.transactions[0].id === 'keep-tx', 'dados v2 alterados');
   assert(localStorage.getItem('vidaplus.autobackup') === raw, 'backup bruto v2 ausente');
   if (previousBackup == null) localStorage.removeItem('vidaplus.autobackup');
@@ -626,8 +627,8 @@ checkAsync('Google Drive combina backups de PC e celular e preserva o backup loc
   const drive = makeFakeDrive();
   const phone = makeSyncContext(drive.fetch);
   const pc = makeSyncContext(drive.fetch);
-  phone.run(`db = defaultDB('Celular'); db.transactions.push({ id: 'tx-phone', amount: 100, type: 'expense', categoryId: 'cat-food', accountId: 'acc-bank', date: '2026-12-10' }); db.accountClosings.push({ id: 'close:2026-12-10:acc-bank', date: '2026-12-10', accountId: 'acc-bank', balance: 900 }); saveDB();`);
-  pc.run(`db = defaultDB('PC'); db.transactions.push({ id: 'tx-pc', amount: 200, type: 'income', categoryId: 'cat-salary', accountId: 'acc-bank', date: '2026-12-10' }); db.accountClosings.push({ id: 'close:2026-12-11:acc-bank', date: '2026-12-11', accountId: 'acc-bank', balance: 1100 }); saveDB();`);
+  phone.run(`db = defaultDB('Celular'); db.transactions.push({ id: 'tx-phone', amount: 100, type: 'expense', categoryId: 'cat-food', accountId: 'acc-bank', date: '2026-12-10' }); db.accountClosings.push({ id: 'close:2026-12-10:acc-bank', date: '2026-12-10', accountId: 'acc-bank', balance: 900 }); db.bills.push({ id: 'bill-phone', kind: 'payable', description: 'Internet', amount: 12000, dueDate: '2026-12-20', accountId: 'acc-bank', status: 'pending' }); saveDB();`);
+  pc.run(`db = defaultDB('PC'); db.transactions.push({ id: 'tx-pc', amount: 200, type: 'income', categoryId: 'cat-salary', accountId: 'acc-bank', date: '2026-12-10' }); db.accountClosings.push({ id: 'close:2026-12-11:acc-bank', date: '2026-12-11', accountId: 'acc-bank', balance: 1100 }); db.bills.push({ id: 'bill-pc', kind: 'receivable', description: 'Reembolso', amount: 5000, dueDate: '2026-12-21', accountId: 'acc-bank', status: 'pending' }); saveDB();`);
 
   await phone.run("driveSyncWithToken('fake-token')");
   assert(drive.files.size === 2, 'a pasta e o primeiro backup não foram criados');
@@ -639,6 +640,7 @@ checkAsync('Google Drive combina backups de PC e celular e preserva o backup loc
   await phone.run("driveSyncWithToken('fake-token')");
   assert(phone.run("db.transactions.length === 2 && db.transactions.some(x => x.id === 'tx-phone') && db.transactions.some(x => x.id === 'tx-pc')"), 'o celular não recebeu o backup do PC');
   assert(phone.run("db.accountClosings.length === 2"), 'o celular não recebeu os fechamentos do PC');
+  assert(phone.run("db.bills.length === 2 && db.bills.some(x => x.id === 'bill-pc') && db.bills.some(x => x.id === 'bill-phone')"), 'contas avulsas não mesclaram');
   const backups = Array.from(drive.files.values()).filter((file) => file.name.startsWith('vida-plus-device-'));
   assert(backups.length === 2, 'deveria existir um arquivo por aparelho');
   assert(backups.every((file) => JSON.parse(file.content).transactions.length === 2 && JSON.parse(file.content).accountClosings.length === 2), 'os dois arquivos do Drive não convergiram');
@@ -994,6 +996,35 @@ check('layout: admite somente cartões conhecidos, sem duplicatas; recupera pref
   run("localStorage.setItem(HOME_LAYOUT_KEY,'{invalid')");
   assert(run('homeLayout().every(x=>x.visible)'),'fallback');
   run('localStorage.removeItem(HOME_LAYOUT_KEY)');
+});
+check('P26.5: indicadores financeiros personalizáveis são locais e não alteram dados',()=>{
+  run("localStorage.removeItem(HOME_INDICATORS_KEY);db=defaultDB();db.transactions=[{id:'i1',type:'income',accountId:'acc-bank',categoryId:'cat-salary',amount:50000,date:todayISO()},{id:'e1',type:'expense',accountId:'acc-bank',categoryId:'cat-food',amount:12000,date:todayISO()}];db.categories[0].budget=20000;db.goals=[{id:'g1',name:'Reserva',target:100000,saved:25000}];db.rules=[{id:'r1',type:'expense',description:'Aluguel',amount:10000,day:1,active:true,accountId:'acc-bank',categoryId:'cat-home',schedule:{version:1,enabled:true,frequency:'monthly',start:todayISO(),end:null,variable:false,mode:'manual'}}];");
+  const before=run('JSON.stringify(db)');
+  const metrics=JSON.parse(run('JSON.stringify(homeIndicatorMetrics())'));
+  assert(/R\$/.test(metrics.budget.value),'orçamento restante ausente');
+  assert(/R\$/.test(metrics.goals.value)&&/%/.test(metrics.goals.hint),'metas ausentes');
+  assert(/R\$/.test(metrics.bills.value)&&/não efetivadas/.test(metrics.bills.hint),'compromissos sinalizados');
+  assert(metrics.savings.value==='76%','taxa de economia incorreta: '+metrics.savings.value);
+  assert(run("normalizeHomeIndicators(['goals','goals','unknown','budget','savings','bills','balance']).length")===4,'limite/duplicatas');
+  assert(run("normalizeHomeIndicators(null).join('|')")==='balance|monthBalance','padrão');
+  run("localStorage.setItem(HOME_INDICATORS_KEY,'{bad')");
+  assert(run("homeIndicators().join('|')")==='balance|monthBalance','fallback inválido');
+  run("localStorage.setItem(HOME_INDICATORS_KEY,JSON.stringify(['balance','goals','bills']))");
+  const html=run('homeHTML()');
+  assert(!html.includes('Não foi possível'),'erro ao renderizar');
+  assert(run('JSON.stringify(db)')===before,'preferência alterou dados');
+  run('localStorage.removeItem(HOME_INDICATORS_KEY)');
+});
+check('P25.3: contas avulsas criam/baixam sem lançamento efetivo e sincronizam',()=>{
+  const B=run('VidaBillV4'),d=JSON.parse(run('JSON.stringify(defaultDB())'));
+  const created=B.create(d,'b1',{description:'Internet',kind:'payable',amount:9900,dueDate:'2026-12-20',accountId:'acc-bank',status:'pending',settledDate:null},1);
+  const d1=run('VidaOperationalPlan.apply('+JSON.stringify(d)+','+JSON.stringify(created)+')');
+  assert(d1.bills.length===1&&d1.transactions.length===0&&d1.bills[0].status==='pending','criação');
+  const settled=B.settle(d1,'b1','2026-12-19',2),d2=run('VidaOperationalPlan.apply('+JSON.stringify(d1)+','+JSON.stringify(settled)+')');
+  assert(d2.bills[0].status==='settled'&&d2.bills[0].settledDate==='2026-12-19','baixa');
+  assert(JSON.stringify(d2.transactions)===JSON.stringify(d1.transactions),'baixa criou lançamento efetivo');
+  assert(B.summary(d2,'2026-12-22').pending===0,'resumo');
+  let threw=false;try{B.cancel(d2,'b1',3)}catch(_){threw=true}assert(threw,'cancelar conta já baixada deveria falhar');
 });
 check('zoom: viewport acessível, gestos limitados e fonte de campos',()=>{
   const html=fs.readFileSync(path.join(root,'www','index.html'),'utf8');

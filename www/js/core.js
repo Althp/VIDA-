@@ -4,7 +4,7 @@
    Vida+ — núcleo: utilitários, armazenamento, cálculos, UI base
    ============================================================ */
 
-const APP_VERSION = '1.10.17';
+const APP_VERSION = '1.10.19';
 const STORAGE_KEY = 'vidaplus.v2';
 const DB_VERSION = 4;
 const AUTOBACKUP_KEY = 'vidaplus.autobackup';
@@ -212,6 +212,7 @@ function defaultDB(name = '') {
     transactionTemplates: [],
     chat: [],
     accountClosings: [],
+    bills: [],
     meta: { lastBriefing: '', createdAt: Date.now() },
   };
 }
@@ -232,7 +233,7 @@ function assertCompatibleDB(raw) {
   if (mode === 'v5-protected' || mode === 'future') throw new Error('Dados de uma versão mais recente do Vida+. Atualize o aplicativo antes de continuar.');
   if (mode !== 'legacy') throw new Error('Schema desconhecido ou inválido; dados preservados.');
   if (!Array.isArray(raw.transactions) || !Array.isArray(raw.categories) ||
-      ['accounts','events','tasks','goals','rules','transactionTemplates','chat','accountClosings'].some(k=>k in raw && raw[k]!==undefined && !Array.isArray(raw[k]))) {
+      ['accounts','events','tasks','goals','rules','transactionTemplates','chat','accountClosings','bills'].some(k=>k in raw && raw[k]!==undefined && !Array.isArray(raw[k]))) {
     throw new Error('Coleções incompatíveis; dados preservados.');
   }
 }
@@ -271,7 +272,7 @@ function normalizeDB(raw) {
   out.categories = Array.isArray(raw.categories) && raw.categories.length
     ? raw.categories.map((c) => ({ budget: 0, color: '#8e8e93', icon: 'layers', type: 'expense', ...c }))
     : d.categories;
-  for (const k of ['transactions', 'events', 'tasks', 'goals', 'rules', 'transactionTemplates', 'chat', 'accountClosings']) {
+  for (const k of ['transactions', 'events', 'tasks', 'goals', 'rules', 'transactionTemplates', 'chat', 'accountClosings', 'bills']) {
     out[k] = Array.isArray(raw[k]) ? raw[k] : [];
   }
   out.version = DB_VERSION;
@@ -339,7 +340,7 @@ function backupStale() {
   if (!last) return 'never';
   return dayDiff(todayISO(), last) > 7 ? 'old' : '';
 }
-const SYNC_COLLECTIONS = ['accounts', 'categories', 'transactions', 'events', 'tasks', 'goals', 'rules', 'transactionTemplates', 'chat', 'accountClosings'];
+const SYNC_COLLECTIONS = ['accounts', 'categories', 'transactions', 'events', 'tasks', 'goals', 'rules', 'transactionTemplates', 'chat', 'accountClosings', 'bills'];
 let SYNC_APPLYING_REMOTE = false;
 
 function syncMeta(dbValue) {
@@ -903,6 +904,11 @@ function openSheet(innerHtml, opts = {}) {
     } else sheet.setAttribute('aria-label', 'Vida+');
     app?.setAttribute('inert', '');
     sheet.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing) {
+        e.preventDefault();
+        closeSheet();
+        return;
+      }
       if (e.key !== 'Tab' || e.defaultPrevented) return;
       const stops = sheetTabStops(sheet), current = document.activeElement;
       const first = stops[0], last = stops[stops.length - 1];

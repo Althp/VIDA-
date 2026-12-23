@@ -34,10 +34,18 @@ function backupNudgeHTML() {
 }
 
 const HOME_LAYOUT_KEY = 'vidaplus.home.layout.v1';
+const HOME_INDICATORS_KEY = 'vidaplus.home.indicators.v1';
 const HOME_CARDS = [
   ['balance', 'Saldo e resumo mensal'], ['insights', 'Indicadores financeiros'],
   ['quick', 'Ações rápidas'], ['agenda', 'Próximos 7 dias'],
   ['goals', 'Metas'], ['assistant', 'Assessor'],
+];
+// Indicadores são preferência local (por dispositivo), separada dos cartões e
+// da base financeira. Os dois primeiros preservam o resumo mensal do cartão.
+const HOME_INDICATORS = [
+  ['balance', 'Saldo total'], ['monthBalance', 'Resultado do mês'],
+  ['budget', 'Orçamento restante'], ['goals', 'Metas guardadas'],
+  ['bills', 'Compromissos até 7 dias'], ['savings', 'Taxa de economia'],
 ];
 function normalizeHomeLayout(value) {
   const ids = new Set(HOME_CARDS.map(([id]) => id));
@@ -54,16 +62,65 @@ function homeLayout() {
   try { return normalizeHomeLayout(JSON.parse(ISOLATED_V5_APP ? globalThis.VidaV5Panels?.readLayout() : localStorage.getItem(HOME_LAYOUT_KEY))); }
   catch (_) { return normalizeHomeLayout(null); }
 }
+function normalizeHomeIndicators(value) {
+  const ids = new Set(HOME_INDICATORS.map(([id]) => id));
+  const selected = Array.isArray(value) ? value.filter((id, index) => ids.has(id) && value.indexOf(id) === index).slice(0, 4) : [];
+  return selected.length ? selected : HOME_INDICATORS.slice(0, 2).map(([id]) => id);
+}
+function homeIndicators() {
+  try { return normalizeHomeIndicators(JSON.parse(ISOLATED_V5_APP ? globalThis.VidaV5Panels?.readIndicators?.() : localStorage.getItem(HOME_INDICATORS_KEY))); }
+  catch (_) { return normalizeHomeIndicators(null); }
+}
+function homeIndicatorMetrics() {
+  const mk = currentMonth(), totals = monthTotals(mk), budget = budgetSummary(mk);
+  const goals = db.goals.reduce((acc, g) => {
+    if (Number.isSafeInteger(g.target) && g.target > 0 && Number.isSafeInteger(g.saved) && g.saved >= 0) { acc.saved += g.saved; acc.target += g.target; }
+    return acc;
+  }, { saved: 0, target: 0 });
+  const bills = upcomingItems(7).filter((item) => item.kind === 'bill' && ['expense', 'income'].includes(item.ref?.type) && Number.isSafeInteger(item.ref.amount) && item.ref.amount > 0);
+  const billsExpense = bills.filter((item) => item.ref.type === 'expense').reduce((sum, item) => sum + item.ref.amount, 0);
+  const billsIncome = bills.filter((item) => item.ref.type === 'income').reduce((sum, item) => sum + item.ref.amount, 0);
+  const savings = totals.income > 0 ? Math.round(((totals.income - totals.expense) / totals.income) * 100) : null;
+  return {
+    balance: { label: 'Saldo total', value: fmtMoney(totalBalance()), hint: 'Inclui lançamentos futuros' },
+    monthBalance: { label: 'Resultado do mês', value: fmtMoney(totals.net), hint: `${monthLabel(mk)} · ${totals.net >= 0 ? 'superávit' : 'déficit'} registrado` },
+    budget: { label: 'Orçamento restante', value: budget.budget > 0 ? fmtMoney(budget.remaining) : 'Sem orçamento', hint: budget.budget > 0 ? `${budget.pct}% usado de ${fmtMoney(budget.budget)}` : 'Defina orçamentos nas categorias' },
+    goals: { label: 'Metas guardadas', value: fmtMoney(goals.saved), hint: goals.target > 0 ? `de ${fmtMoney(goals.target)} · ${Math.min(100, Math.round((goals.saved / goals.target) * 100))}%` : 'Nenhuma meta com objetivo' },
+    bills: { label: 'Compromissos até 7 dias', value: fmtMoney(billsExpense), hint: billsIncome > 0 ? `Contas fixas previstas · +${fmtMoney(billsIncome)} a receber` : 'Contas fixas previstas · não efetivadas' },
+    savings: { label: 'Taxa de economia', value: savings === null ? 'Sem receitas' : `${savings}%`, hint: savings === null ? 'Registre receitas para calcular' : 'Da renda registrada neste mês' },
+  };
+}
+function homeIndicatorsHTML(current) {
+  const metrics = homeIndicatorMetrics();
+  const rows = current.map((id) => `<button class="home-indicator" type="button" data-home-indicator="${id}" data-home-go="${id === 'balance' || id === 'monthBalance' ? 'finance' : id === 'goals' ? 'goals' : id === 'bills' ? 'bills' : id === 'budget' ? 'budget' : 'finance'}"><small>${esc(metrics[id].label)}</small><strong>${esc(metrics[id].value)}</strong><span>${esc(metrics[id].hint)}</span></button>`).join('');
+  return `<div class="home-indicators">${rows}</div>`;
+}
 function openHomeLayoutSheet() {
-  let draft = homeLayout();
+  let draft = homeLayout(), indicators = homeIndicators();
+  const usesIndicators = () => draft.some((entry) => entry.visible && (entry.id === 'balance' || entry.id === 'insights'));
   openSheet(`
     ${sheetHead('Personalizar início')}
     <p class="sheet-lead">Escolha os cartões e a ordem. Sincronização e avisos de backup ficam sempre disponíveis.</p>
+    <h3 class="home-config-title">Cartões</h3>
     <div id="home-layout-list"></div>
+    <div id="home-indicator-config">
+      <h3 class="home-config-title">Indicadores financeiros</h3>
+      <p class="home-config-hint" id="home-indicator-lead">Até 4 indicadores, exibidos no saldo e no cartão de indicadores. Saldo e resultado do mês sempre permanecem em resumo; esta preferência é local e não altera lançamentos.</p>
+      <div id="home-indicator-list"></div>
+    </div>
     <button class="btn ghost" type="button" id="home-layout-reset">Restaurar padrão</button>
     <div class="form-actions"><button class="btn ghost" type="button" data-close="1">Cancelar</button><button class="btn primary" type="button" id="home-layout-save">Salvar</button></div>
   `, { onMount(sh) {
     const list = sh.querySelector('#home-layout-list');
+    const indicatorList = sh.querySelector('#home-indicator-list');
+    const indicatorConfig = sh.querySelector('#home-indicator-config');
+    const drawIndicators = () => {
+      indicatorList.innerHTML = HOME_INDICATORS.map(([id, label]) => {
+        const checked = indicators.includes(id), locked = id === 'balance' || id === 'monthBalance', full = indicators.length >= 4;
+        return `<label class="home-layout-row home-indicator-row"><span class="home-indicator-choice"><input type="checkbox" data-home-indicator-toggle="${id}" ${checked ? 'checked' : ''} ${locked || (!checked && full) ? 'disabled' : ''}> ${esc(label)}</span>${locked ? '<small class="home-indicator-lock">Sempre</small>' : ''}</label>`;
+      }).join('');
+      indicatorConfig.hidden = !usesIndicators();
+    };
     const draw = () => {
       list.innerHTML = draft.map((entry, i) => {
         const label = HOME_CARDS.find(([id]) => id === entry.id)[1];
@@ -71,10 +128,11 @@ function openHomeLayoutSheet() {
           <button class="btn small ghost" type="button" data-home-move="-1" data-index="${i}" aria-label="Subir ${esc(label)}" ${i === 0 ? 'disabled' : ''}>↑</button>
           <button class="btn small ghost" type="button" data-home-move="1" data-index="${i}" aria-label="Descer ${esc(label)}" ${i === draft.length - 1 ? 'disabled' : ''}>↓</button></div>`;
       }).join('');
+      drawIndicators();
     };
     list.addEventListener('change', (e) => {
       const id = e.target.dataset.homeVisible;
-      if (id) draft.find((entry) => entry.id === id).visible = e.target.checked;
+      if (id) { draft.find((entry) => entry.id === id).visible = e.target.checked; drawIndicators(); }
     });
     list.addEventListener('click', (e) => {
       const b = e.target.closest('[data-home-move]');
@@ -85,10 +143,27 @@ function openHomeLayoutSheet() {
       draw();
       list.querySelector('[data-index="' + to + '"][data-home-move="' + b.dataset.homeMove + '"]')?.focus();
     });
-    sh.querySelector('#home-layout-reset').onclick = () => { draft = normalizeHomeLayout(null); draw(); };
+    indicatorList.addEventListener('change', (e) => {
+      const id = e.target.dataset.homeIndicatorToggle;
+      if (!id) return;
+      if (e.target.checked) {
+        if (!indicators.includes(id) && indicators.length < 4) indicators.push(id);
+      } else if (!['balance', 'monthBalance'].includes(id)) {
+        indicators = indicators.filter((entry) => entry !== id);
+      }
+      drawIndicators();
+    });
+    sh.querySelector('#home-layout-reset').onclick = () => { draft = normalizeHomeLayout(null); indicators = normalizeHomeIndicators(null); draw(); };
     sh.querySelector('#home-layout-save').onclick = () => {
-      try { if (ISOLATED_V5_APP) globalThis.VidaV5Panels.writeLayout(JSON.stringify(draft)); else localStorage.setItem(HOME_LAYOUT_KEY, JSON.stringify(draft)); }
-      catch (_) { toast('Não foi possível salvar as preferências'); return; }
+      try {
+        if (ISOLATED_V5_APP) {
+          globalThis.VidaV5Panels.writeLayout(JSON.stringify(draft));
+          if (typeof globalThis.VidaV5Panels.writeIndicators === 'function') globalThis.VidaV5Panels.writeIndicators(JSON.stringify(indicators));
+        } else {
+          localStorage.setItem(HOME_LAYOUT_KEY, JSON.stringify(draft));
+          localStorage.setItem(HOME_INDICATORS_KEY, JSON.stringify(indicators));
+        }
+      } catch (_) { toast('Não foi possível salvar as preferências'); return; }
       closeSheet(); renderHome(); toast('Início personalizado');
     };
     draw();
@@ -127,9 +202,12 @@ function homeHTML() {
     savingsHtml = `<div class="hero-savings">${icon('info')}Gastos de ${esc(fmtMoney(totals.expense))} registrados em ${esc(monthLabel(mk))}</div>`;
   }
 
+  const currentIndicators = homeIndicators();
+  const heroIndicators = currentIndicators.filter((id) => id !== 'balance' && id !== 'monthBalance');
   const tips = insights().slice(0, 3);
-  const tipHtml = tips.length
+  const tipHtml = tips.length || currentIndicators.length
     ? `<div class="card insight-card" data-home-card="insights">
+        ${homeIndicatorsHTML(currentIndicators)}
         ${tips.map((it) => `<div class="insight-item"><span class="insight-ic">${icon(it.icon)}</span><span>${formatRich(it.text)}</span></div>`).join('')}
         <div class="insight-foot"><button class="link-btn" type="button" data-home-go="finance">Ver finanças ${icon('chevron-right')}</button>${!ISOLATED_V5_APP && typeof finIntelligenceHTML==='function'?'<button class="link-btn" type="button" data-home-go="intelligence">Inteligência financeira '+icon('chevron-right')+'</button>':''}</div>
       </div>`
@@ -190,6 +268,7 @@ function homeHTML() {
           <span><small>Despesas do mês</small><b>${esc(fmtMoney(totals.expense))}</b></span>
         </div>
       </div>
+      ${heroIndicators.length ? homeIndicatorsHTML(heroIndicators) : ''}
       ${savingsHtml}
     </div>
 
@@ -280,6 +359,8 @@ function onHomeClick(e) {
     if (dest === 'finance') switchTab('finance');
     else if (dest === 'intelligence' && !ISOLATED_V5_APP && typeof finIntelligenceHTML==='function') { state.finTab='inteligencia'; switchTab('finance'); }
     else if (dest === 'goals') { state.finTab = 'metas'; switchTab('finance'); }
+    else if (dest === 'bills' && !ISOLATED_V5_APP) { state.finTab = 'contas'; switchTab('finance'); }
+    else if (dest === 'budget') { state.finTab = 'orcamentos'; switchTab('finance'); }
     else if (dest === 'agenda') switchTab('agenda');
     else if (dest === 'assistant') switchTab('assistant');
     else if (dest === 'tasks') { state.taskFilter = 'open'; switchTab('tasks'); }

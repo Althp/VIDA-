@@ -66,7 +66,7 @@ try{
               if(await direct.count())await direct.click();
               else {
                 await page.locator('[data-fin-more]').click();
-                assert.equal(await page.locator('[data-fin-section]').count(),6);
+                assert.equal(await page.locator('[data-fin-section]').count(),7);
                 if(sub==='metas')await snap(theme+'-fin-more');
                 await page.locator('[data-fin-section="'+sub+'"]').click();
               }

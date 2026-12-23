@@ -15,7 +15,7 @@ const candidate=JSON.parse(readFileSync(new URL('../package.json',import.meta.ur
 assert.match(candidate,/^\d+\.\d+\.\d+$/);
 const candidateCache='vidaplus-'+candidate;
 const key='vidaplus.v2',backup='vidaplus.autobackup';
-const collections=['accounts','categories','transactions','events','tasks','goals','rules','transactionTemplates','chat','accountClosings'];
+const collections=['accounts','categories','transactions','events','tasks','goals','rules','transactionTemplates','chat','accountClosings','bills'];
 const clone=x=>JSON.parse(JSON.stringify(x));
 const sha=s=>createHash('sha256').update(s).digest('hex');
 function client(code,entries={}){
@@ -40,6 +40,7 @@ function fixture(){
     db.transactionTemplates.push({id:'template',type:'expense',description:'QA modelo',amount:123,accountId:'acc-bank',categoryId:'cat-food'});
     db.chat.push({id:'chat',role:'user',text:'QA assessor'});
     db.accountClosings.push({id:'close:2026-12-04:acc-bank',accountId:'acc-bank',date:'2026-12-04',balance:145433});
+    db.bills.push({id:'bill:2026-12-04:acc-bank',accountId:'acc-bank',date:'2026-12-04',kind:'payable',amount:145433,description:'QA conta avulsa',status:'pending'});
     db.meta.marker='QA histórico preservado';db.meta.sync={device:'qa-original'};`);
   assert.equal(c.run('saveDB()'),true);
   const stale=c.snapshot();

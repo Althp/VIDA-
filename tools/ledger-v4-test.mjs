@@ -11,7 +11,7 @@ const db=()=>({accounts:[{id:'a',name:'Banco A',type:'checking',initial:10000},{
  {id:'x',date:'2026-12-01',createdAt:1,type:'expense',accountId:'a',amount:1000},
  {id:'payment',date:'2026-12-02',type:'transfer',accountId:'b',toAccountId:'c',amount:800},
  {id:'future',date:'2026-12-31',type:'income',accountId:'a',amount:1000}
-],accountClosings:[],categories:[],rules:[],transactionTemplates:[],tasks:[],goals:[],events:[],chat:[]});
+],accountClosings:[],bills:[],categories:[],rules:[],transactionTemplates:[],tasks:[],goals:[],events:[],chat:[]});
 test('complete history, stable recorded order, transfer neutral in net, separate cash and card',()=>{
  const d=db(),raw=JSON.stringify(d),l=L.calculate(d,['2026-11-30','2026-12-01','2026-12-02','2026-12-03']);
  assert.equal(l.daily.get('2026-11-30').net,7500);
